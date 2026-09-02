@@ -1,0 +1,64 @@
+{
+ "chinigura-rice": {
+  "shop": "bd-daraz",
+  "url": "https://img.drz.lazcdn.com/static/bd/p/7701d0a42f2b8761a2f2014fb9185879.png_200x200q80.avif",
+  "shopName": "Daraz Mart",
+  "from": "Fresh Chinigura Rice - 1kg"
+ },
+ "teer-atta": {
+  "shop": "bd-daraz",
+  "url": "https://img.drz.lazcdn.com/static/bd/p/fc762ea5c48e0c930ca1b1c512f872b1.jpg_200x200q80.jpg_.webp",
+  "shopName": "Daraz Mart",
+  "from": "Red wheat flour - 2kg Lal Atta Wheat Flour/Atta - 2 kg | Wheat Chakki Ground Flour | Premium Whole W"
+ },
+ "fresh-mustard-oil": {
+  "shop": "bd-othoba",
+  "shopName": "Othoba",
+  "from": "Fresh Rice Bran Oil - 5ltr Meghna Group of Industriesonline shop bangladeshothoba.com"
+ },
+ "garlic": {
+  "shop": "bd-othoba",
+  "shopName": "Othoba",
+  "from": "Nature Leaf - Garlic Powder / Roshun Gura - 100gm at Best Price In Bangladesh"
+ },
+ "ginger": {
+  "shop": "bd-othoba",
+  "shopName": "Othoba",
+  "from": "Ginger Ada Powder"
+ },
+ "tomato": {
+  "shop": "bd-othoba",
+  "shopName": "Othoba",
+  "from": "Yum Yum Tomato Sauce Omolin Wellnessonline shop bangladeshothoba.com"
+ },
+ "imported-apple": {
+  "shop": "bd-othoba",
+  "shopName": "Othoba",
+  "from": "PRAN Latina Apple Juice 1000ml"
+ },
+ "imported-orange": {
+  "shop": "bd-othoba",
+  "shopName": "Othoba",
+  "from": "Orange Bread crumbs 1 KG SHOHOZXYZonline shop bangladeshothoba.com"
+ },
+ "pran-curd": {
+  "shop": "bd-othoba",
+  "shopName": "Othoba",
+  "from": "PRAN Banglamati 5 kg"
+ },
+ "pran-cheese-slices": {
+  "shop": "bd-othoba",
+  "shopName": "Othoba",
+  "from": "PRAN Premium Ghee 200g"
+ },
+ "pran-mango-juice": {
+  "shop": "bd-othoba",
+  "shopName": "Othoba",
+  "from": "PRAN Latina Apple Juice 1000ml"
+ },
+ "savlon-liquid": {
+  "shop": "bd-othoba",
+  "shopName": "Othoba",
+  "from": "Savlon Liquid Detergent 1 L ADVANCED CHEMICAL INDUSTRIES PLC.online shop bangladeshothoba.com"
+ }
+}

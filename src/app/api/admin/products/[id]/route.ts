@@ -1,0 +1,29 @@
+import { NextRequest, NextResponse } from "next/server";
+import { db } from "@/lib/db";
+import { requireAdmin } from "@/lib/auth";
+import { invalidateMarketCache } from "@/lib/market";
+
+// POST — moderate a canonical product (community submissions, hidden items, etc.)
+export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const admin = await requireAdmin();
+  if (!admin) return NextResponse.json({ error: "Admin required" }, { status: 403 });
+
+  const { id } = await params;
+  const body = await req.json().catch(() => ({}));
+  const action = String(body.action ?? "");
+
+  const product = await db.product.findUnique({ where: { id } });
+  if (!product) return NextResponse.json({ error: "Product not found" }, { status: 404 });
+
+  const map: Record<string, string> = {
+    activate: "ACTIVE",
+    hide: "HIDDEN",
+    pending: "PENDING",
+  };
+  const status = map[action];
+  if (!status) return NextResponse.json({ error: "action must be activate, hide or pending" }, { status: 400 });
+
+  await db.product.update({ where: { id }, data: { status } });
+  invalidateMarketCache();
+  return NextResponse.json({ ok: true, status });
+}

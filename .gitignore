@@ -1,0 +1,59 @@
+# Dependencies and package-manager caches
+/node_modules/
+/.npm/
+/.pnpm-store/
+/.pnp
+.pnp.*
+.yarn/*
+!.yarn/patches
+!.yarn/plugins
+!.yarn/releases
+!.yarn/versions
+
+# Framework, build, and test output
+/.next/
+/out/
+/build/
+/coverage/
+*.tsbuildinfo
+
+# Environment files (only the template is tracked)
+.env*
+!.env.example
+
+# Local database artifacts and imported archives
+*.db
+*.db-*
+/.tmp-postgres/
+*.tar
+*.tar.gz
+*.tgz
+*.zip
+
+# Generated imports, exports, and visual-review output
+/tool-results/
+/upload/
+/download/
+/worklog.md
+
+# Logs, process files, and local caches
+*.log
+*.pid
+*.out
+*.cache
+.cache/
+.turbo/
+.zscripts/*.pid
+.zscripts/*.log
+
+# Deployment and local tooling metadata
+.vercel/
+next-env.d.ts
+/local-*
+.claude/
+.z-ai-config
+/skills/
+
+# OS/editor files
+.DS_Store
+*.pem

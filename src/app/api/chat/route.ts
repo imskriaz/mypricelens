@@ -1,0 +1,191 @@
+import { NextRequest, NextResponse } from "next/server";
+import ZAI from "z-ai-web-dev-sdk";
+import { getCountry, searchProducts, getHomeData, getProductDetail } from "@/lib/market";
+import { getSiteConfig } from "@/lib/config";
+
+// POST /api/chat — AI assistant with live price context.
+// The user's latest message is matched against the country's catalog; the best
+// prices + a market snapshot are injected as context before the LLM call.
+// Escalations (account problems, data disputes, partnerships) point to /support.
+
+type ChatMsg = { role: "user" | "assistant"; content: string };
+
+// very light in-memory rate limit (per process)
+const hits = new Map<string, number[]>();
+function allow(key: string, max = 30, windowMs = 10 * 60_000): boolean {
+  const now = Date.now();
+  const list = (hits.get(key) ?? []).filter((t) => now - t < windowMs);
+  list.push(now);
+  hits.set(key, list);
+  return list.length <= max;
+}
+
+const STOPWORDS = new Set([
+  "the", "a", "an", "is", "are", "was", "what", "which", "where", "how", "much", "price", "prices",
+  "of", "for", "in", "on", "at", "to", "and", "or", "today", "now", "best", "cheapest", "cheap",
+  "cost", "costs", "does", "do", "i", "my", "me", "you", "your", "can", "should", "about", "tell",
+  "give", "show", "find", "compare", "vs", "from", "with", "that", "this", "it", "its", "kg", "kg?",
+]);
+
+function keywords(text: string): string[] {
+  return text
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .split(/\s+/)
+    .filter((w) => w.length > 1 && !STOPWORDS.has(w));
+}
+
+export async function POST(req: NextRequest) {
+  try {
+    const config = await getSiteConfig();
+    if (config["chat.enabled"] === false) {
+      return NextResponse.json({ error: "The AI assistant is currently disabled" }, { status: 403 });
+    }
+
+    const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "anon";
+    if (!allow(ip)) return NextResponse.json({ error: "A little too much chatting — try again in a few minutes" }, { status: 429 });
+
+    const body = await req.json();
+    const countrySlug = String(body.country ?? "bd");
+    // page context — the assistant knows what the user is looking at
+    const page: { path?: string; title?: string; productSlug?: string } =
+      body.page && typeof body.page === "object" ? body.page : {};
+    const messages: ChatMsg[] = Array.isArray(body.messages)
+      ? body.messages.slice(-12).map((m: ChatMsg) => ({ role: m.role === "assistant" ? "assistant" : "user", content: String(m.content).slice(0, 2000) }))
+      : [];
+    const lastUser = [...messages].reverse().find((m) => m.role === "user");
+    if (!lastUser) return NextResponse.json({ error: "Say something first" }, { status: 400 });
+
+    const country = await getCountry(countrySlug);
+    if (!country) return NextResponse.json({ error: "Invalid country" }, { status: 400 });
+
+    // ---- page-aware context: the product the user is currently viewing -----
+    let pageCtx = "";
+    let contextLabel: string | null = null;
+    if (page.productSlug) {
+      const detail = await getProductDetail(country, String(page.productSlug), 30).catch(() => null);
+      if (detail) {
+        const best = detail.providers[0];
+        contextLabel = `Reading: ${detail.product.name}`;
+        pageCtx = [
+          "THE USER IS CURRENTLY VIEWING THIS PRODUCT PAGE (answer about THIS product by default):",
+          `- ${detail.product.name}${detail.product.brand ? ` (${detail.product.brand})` : ""} ${detail.product.unit} — /${country.slug}/products/${detail.product.slug}`,
+          detail.bestPrice != null
+            ? `- Best auto price: ${detail.bestPrice} ${country.currencySymbol} at ${best?.shop.name ?? "—"}${best?.inStock ? "" : " (OUT OF STOCK)"} · ${detail.providerCount} provider listings`
+            : "- No provider listing yet — community reports are the current signal",
+          detail.consensus
+            ? `- Community consensus: ${detail.consensus.price} ${country.currencySymbol} (${detail.consensus.count} reports, separate from auto prices)`
+            : "- No community reports in the window",
+          detail.low30 != null ? `- 30-day range: ${detail.low30}–${detail.high30} ${country.currencySymbol} · day change ${detail.dayPct?.toFixed(1) ?? "n/a"}% · week ${detail.weekPct?.toFixed(1) ?? "n/a"}%` : "",
+          detail.product.subName ? `- Category: ${detail.product.categoryName} › ${detail.product.subName}` : `- Category: ${detail.product.categoryName}`,
+          detail.watchers ? `- ${detail.watchers} users watch this product` : "",
+        ]
+          .filter(Boolean)
+          .join("\n");
+      }
+    } else if (page.path) {
+      const path = String(page.path).slice(0, 120);
+      if (path.includes("/providers")) {
+        contextLabel = "Reading: Providers directory";
+        pageCtx = "THE USER IS ON the Providers directory page (shops, manufacturers, cold storage, distributors, wholesale, transport — anyone can submit or claim a listing).";
+      } else if (path.includes("/trends")) {
+        contextLabel = "Reading: Trends";
+        pageCtx = "THE USER IS ON the Trends page (market index, category trends, price changes between any two dates).";
+      } else if (path.includes("/exchange")) {
+        contextLabel = "Reading: Producer exchange";
+        pageCtx = "THE USER IS ON the Producer exchange page (producers list supply, buyers bid — offers and bids need an account).";
+      } else if (path.includes("/cart")) {
+        contextLabel = "Reading: Cart";
+        pageCtx = "THE USER IS ON the Cart page (country-level, no account needed; shows the cheapest way to buy the basket).";
+      } else if (path.includes("/products")) {
+        contextLabel = "Reading: Products";
+        pageCtx = "THE USER IS ON the Products directory page (category → subcategory browsing with filters).";
+      }
+      if (page.title) {
+        pageCtx += `\nPage title: "${String(page.title).slice(0, 80)}"`;
+      }
+    }
+
+    // ---- build live context -------------------------------------------------
+    const words = keywords(lastUser.content);
+    const searches: string[] = [words.slice(0, 3).join(" "), words[0] ?? ""].filter((s) => s.length > 1);
+    type Hit = Awaited<ReturnType<typeof searchProducts>>[number];
+    const found = new Map<string, Hit>();
+    for (const q of [...new Set(searches)]) {
+      try {
+        const items = await searchProducts(country, q, 6);
+        for (const it of items) if (found.size < 6 && !found.has(it.slug)) found.set(it.slug, it);
+      } catch { /* ignore search failures */ }
+      if (found.size >= 4) break;
+    }
+
+    const home = await getHomeData(country).catch(() => null);
+    const priceCtx = found.size
+      ? [
+          "Live prices (auto-synced provider snapshots, best price first):",
+          ...[...found.values()].map(
+            (p) =>
+              `- ${p.emoji} ${p.name} (${p.unit}, ${p.categoryName}): best ${p.bestPrice != null ? p.bestPrice : "n/a"} ${country.currencySymbol} at ${p.bestShop ?? "—"} — page /${country.slug}/products/${p.slug}`
+          ),
+        ].join("\n")
+      : "No catalog product matched the question.";
+
+    const marketCtx = home
+      ? [
+          `Country: ${country.name} (${country.flag}), currency ${country.currency} (${country.currencySymbol}).`,
+          `Tracked products: ${home.stats.products}; shops synced: ${home.stats.shops}; community reports (30d): ${home.stats.reports30}.`,
+          home.marketIndex.length > 1
+            ? `Market index (day1=100): latest ${(home.marketIndex[home.marketIndex.length - 1].v).toFixed(1)} vs ${(home.marketIndex[0].v).toFixed(1)} at the start of the window.`
+            : "",
+        ]
+        .filter(Boolean)
+        .join(" ")
+      : "Market snapshot unavailable.";
+
+    const system = [
+      "You are the PriceLens assistant — a friendly market-intelligence and marketplace helper embedded in the website.",
+      "You help users: find where a product is cheapest, understand price history/trends, explain the data policy,",
+      "and point them to the right page (Products, Trends, Exchange, Providers, Cart, Support).",
+      "",
+      "DATA POLICY (mention when relevant): provider prices are auto-synced daily snapshots labelled 'Auto';",
+      "community prices are user-submitted reports labelled 'Community'. The two are stored and shown separately, never blended.",
+      "Community consensus = most frequently reported value. The Price Trail on each product page shows exactly how its price evolved.",
+      "",
+      "CONTEXT:",
+      marketCtx,
+      pageCtx ? "\n" + pageCtx : "",
+      "",
+      "MATCHED PRODUCTS for this question:",
+      priceCtx,
+      "",
+      "RULES:",
+      "- Keep answers short (2-5 sentences) and conversational. Use plain text or short markdown lists, no headings.",
+      `- Money format: ${country.currencySymbol} with the number (e.g. ${country.currencySymbol}120).`,
+      "- Only use the product prices from the context above. If nothing matched, say what the site can do and suggest the Products page.",
+      "- If the user asks about the page they're viewing, use the PAGE context first.",
+      "- For account/sign-in questions: signing in is passwordless (one-time email code) — no passwords exist.",
+      "- For bugs, disputes, partnerships or anything you can't solve: recommend the Support & tickets page (/support).",
+      "- Never invent prices or shops. If unsure, say so.",
+    ].join("\n");
+
+    const zai = await ZAI.create();
+    const completion = await zai.chat.completions.create({
+      messages: [
+        { role: "assistant", content: system },
+        ...messages.map((m) => ({ role: m.role, content: m.content })),
+      ],
+      thinking: { type: "disabled" },
+    });
+    const reply = completion.choices[0]?.message?.content?.trim();
+    if (!reply) return NextResponse.json({ error: "The assistant had nothing to say" }, { status: 502 });
+
+    return NextResponse.json({
+      reply,
+      contextLabel,
+      matched: [...found.values()].map((p) => ({ slug: p.slug, name: p.name, emoji: p.emoji, bestPrice: p.bestPrice, bestShop: p.bestShop, unit: p.unit })),
+    });
+  } catch (err) {
+    console.error("chat error", err);
+    return NextResponse.json({ error: "The assistant is unavailable right now" }, { status: 500 });
+  }
+}

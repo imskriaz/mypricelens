@@ -1,0 +1,776 @@
+// PriceLens — International grocery price tracker
+// Provider snapshots (auto-synced) are ALWAYS stored separately from
+// community reports (user-submitted). They are never merged.
+//
+// PostgreSQL is the only supported database. Schema changes are applied through
+// committed Prisma migrations (`npm run db:migrate` in deployed environments).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------------------------------------------------------------------------
+// Countries — international slugs, e.g. /bd, /in, /pk
+// ---------------------------------------------------------------------------
+model Country {
+  id             String             @id @default(cuid())
+  slug           String             @unique // "bd" | "in" | "pk"
+  name           String
+  code           String // ISO-ish display code
+  currency       String // "BDT"
+  currencySymbol String // "৳"
+  flag           String // "🇧🇩"
+  locale         String             @default("en")
+  isDefault      Boolean            @default(false)
+  active         Boolean            @default(true)
+  sortOrder      Int                @default(0)
+  shops          Shop[]
+  products       Product[]
+  categories     Category[]
+  submissions    SourceSubmission[]
+  offers         ProducerOffer[]
+  providers      Provider[]
+  createdAt      DateTime           @default(now())
+}
+
+// ---------------------------------------------------------------------------
+// Users & sessions (community members + admins)
+// Auth is PASSWORDLESS: sign-in codes are emailed (see LoginCode). The
+// passwordHash column is kept only for legacy seeded rows — no password
+// field exists anywhere in the UI.
+// ---------------------------------------------------------------------------
+model User {
+  id                 String             @id @default(cuid())
+  email              String             @unique
+  name               String
+  phone              String?
+  passwordHash       String             @default("otp") // legacy column — passwordless auth
+  role               String             @default("USER") // ACTIVE role — what the user operates as right now
+  roles              String             @default("[\"USER\"]") // JSON array — every granted role (same user can be customer + admin + shopowner + producer)
+  handle             String?            @unique // public profile handle, e.g. /u/rahim
+  bio                String?
+  avatarEmoji        String             @default("🙂")
+  profilePublic      Boolean            @default(true)
+  locale             String             @default("en") // UI language preference (en | bn)
+  budgetPlan         String? // JSON — household monthly plan (smart calculator)
+  active             Boolean            @default(true)
+  createdAt          DateTime           @default(now())
+  reports            UserReport[]
+  listedProducts     Product[]          @relation("UserListedProducts")
+  submissions        SourceSubmission[]
+  sessions           Session[]
+  comments           Comment[]
+  feedback           Feedback[]
+  contentReports     ContentReport[]
+  favorites          Favorite[]
+  notifications      Notification[]
+  ownedShops         Shop[]             @relation("ShopOwners")
+  offers             ProducerOffer[]
+  bids               ProducerBid[]
+  tickets            SupportTicket[]
+  submittedProviders Provider[]         @relation("ProviderSubmitters")
+  claimedProviders   Provider[]         @relation("ProviderClaims")
+  apiKeys            ApiKey[]
+  costEntries        CostEntry[]
+  followers          Follow[]           @relation("FollowFollowing")
+  following          Follow[]           @relation("FollowFollower")
+  servicesOwned      ProviderService[]  @relation("ServiceOwners")
+  serviceRequests    ServiceRequest[]
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  token     String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+// ---------------------------------------------------------------------------
+// Passwordless sign-in codes (OTP via email). Single-use, 10-minute expiry.
+// In this environment there is no SMTP provider, so the API returns the code
+// to the client (demo mode) and logs it server-side.
+// ---------------------------------------------------------------------------
+model LoginCode {
+  id        String    @id @default(cuid())
+  email     String
+  code      String // 6-digit
+  purpose   String    @default("LOGIN") // LOGIN | GUEST_CONFIRM
+  name      String? // account details carried for new users
+  phone     String?
+  attempts  Int       @default(0)
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([email, createdAt])
+}
+
+// ---------------------------------------------------------------------------
+// Impression matrix — lightweight aggregate metrics per product
+// (views = product page loads · linkOpens = outbound clicks to shops)
+// ---------------------------------------------------------------------------
+model ProductMetric {
+  productId String   @id
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  views     Int      @default(0)
+  linkOpens Int      @default(0)
+  updatedAt DateTime @updatedAt
+}
+
+// ---------------------------------------------------------------------------
+// Favorites ("watch") — users subscribe to products and receive notifications
+// ---------------------------------------------------------------------------
+model Favorite {
+  id                   String    @id @default(cuid())
+  userId               String
+  user                 User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  productId            String
+  product              Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+  targetPrice          Float? // price-drop alert: notify when best price <= this
+  lastTargetNotifiedAt DateTime? // dedup — one alert per threshold crossing
+  createdAt            DateTime  @default(now())
+
+  @@unique([userId, productId])
+  @@index([productId])
+}
+
+// ---------------------------------------------------------------------------
+// Notifications — price alerts for watched products + system messages
+// ---------------------------------------------------------------------------
+model Notification {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      String    @default("PRICE_MOVE") // PRICE_MOVE | COMMUNITY | SYSTEM
+  title     String
+  body      String
+  link      String?
+  productId String?
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, createdAt])
+  @@index([productId, createdAt])
+}
+
+// ---------------------------------------------------------------------------
+// Producer exchange — producers list supply, buyers bid (B2B price discovery)
+// ---------------------------------------------------------------------------
+model ProducerOffer {
+  id          String        @id @default(cuid())
+  countryId   String
+  country     Country       @relation(fields: [countryId], references: [id])
+  producerId  String
+  producer    User          @relation(fields: [producerId], references: [id], onDelete: Cascade)
+  productId   String? // optional link to a catalog product
+  product     Product?      @relation(fields: [productId], references: [id])
+  title       String // e.g. "Fresh onions — 2 acres harvest"
+  unit        String // "kg"
+  quantity    Float // total available
+  askingPrice Float // per unit
+  note        String?
+  location    String?
+  status      String        @default("OPEN") // OPEN | MATCHED | CLOSED
+  expiresAt   DateTime?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  bids        ProducerBid[]
+
+  @@index([countryId, status, createdAt])
+  @@index([producerId, createdAt])
+  @@index([productId])
+}
+
+model ProducerBid {
+  id        String        @id @default(cuid())
+  offerId   String
+  offer     ProducerOffer @relation(fields: [offerId], references: [id], onDelete: Cascade)
+  bidderId  String
+  bidder    User          @relation(fields: [bidderId], references: [id], onDelete: Cascade)
+  price     Float // per unit
+  quantity  Float
+  message   String?
+  status    String        @default("PLACED") // PLACED | WON | LOST
+  createdAt DateTime      @default(now())
+
+  @@index([offerId, createdAt])
+  @@index([bidderId, createdAt])
+}
+
+// ---------------------------------------------------------------------------
+// Shops / providers — where prices are auto-synced from
+// ---------------------------------------------------------------------------
+model Shop {
+  id                 String            @id @default(cuid())
+  countryId          String
+  country            Country           @relation(fields: [countryId], references: [id])
+  ownerId            String? // shop-owner dashboard (/dash) — user who runs this shop
+  owner              User?             @relation("ShopOwners", fields: [ownerId], references: [id])
+  key                String            @unique // global key, e.g. "bd-daraz"
+  slug               String // "daraz-mart"
+  name               String
+  tagline            String?
+  website            String
+  color              String // brand hex for charts/badges
+  siteCategory       String            @default("grocery") // grocery | pharmacy | electronics | general
+  status             String            @default("ACTIVE") // PENDING | ACTIVE | PAUSED | REJECTED
+  // sync engine
+  adapterKey         String            @default("generic")
+  adapterMode        String            @default("simulation") // simulation | live
+  adapterConfig      String? // JSON: { catalogSize, volatilityPct, priceLevel, seed }
+  syncEnabled        Boolean           @default(true)
+  syncIntervalHours  Int               @default(24)
+  lastSyncAt         DateTime?
+  lastSyncStatus     String? // SUCCESS | PARTIAL | FAILED | RUNNING
+  lastSyncMessage    String?
+  sourceSubmissionId String? // set when created from a public submission
+  // delivery pricing — powers the cart's smart delivery plan. Modes:
+  //   FREE    → always free
+  //   FIXED   → flat amount per order
+  //   PER_KG  → amount per kg of basket weight estimate
+  //   PERCENT → percentage of basket subtotal
+  deliveryMode       String            @default("FIXED") // FREE | FIXED | PER_KG | PERCENT
+  deliveryAmount     Float             @default(0) // flat fee / per-kg rate / percent value
+  deliveryMinOrder   Float? // minimum order value for delivery
+  deliveryFreeOver   Float? // free delivery above this subtotal
+  deliveryNote       String? // e.g. "Free above ৳1,500 · 30–60 min slots"
+  listings           Listing[]
+  syncRuns           SyncRun[]
+  reports            UserReport[]
+  services           ProviderService[]
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+
+  @@unique([countryId, slug])
+  @@index([countryId, status])
+  @@index([ownerId])
+}
+
+// ---------------------------------------------------------------------------
+// Provider directory — non-shop providers listed under /:country/providers
+// (manufacturers, transport/logistics, wholesalers, farms…). Shops (price
+// sources) stay in the Shop model and appear under the same page's "Shops" tab.
+// ---------------------------------------------------------------------------
+model Provider {
+  id                 String            @id @default(cuid())
+  countryId          String
+  country            Country           @relation(fields: [countryId], references: [id])
+  type               String            @default("MANUFACTURER") // MANUFACTURER | TRANSPORT | WHOLESALE | FARM | COLD_STORAGE | DISTRIBUTOR | OTHER
+  slug               String            @default("") // public page slug — /:country/providers/:slug
+  name               String
+  website            String
+  description        String?
+  location           String?
+  contactEmail       String?
+  emoji              String            @default("🏭")
+  status             String            @default("ACTIVE") // PENDING | ACTIVE | REJECTED
+  // claim & verification — owners can claim their listing (email-checked by
+  // staff); admins mark the entry Verified.
+  claimedById        String?
+  claimedBy          User?             @relation("ProviderClaims", fields: [claimedById], references: [id])
+  claimStatus        String? // PENDING | APPROVED | REJECTED
+  claimedAt          DateTime?
+  verifiedAt         DateTime?
+  sourceSubmissionId String? // set when created from a public submission
+  submittedById      String?
+  submitter          User?             @relation("ProviderSubmitters", fields: [submittedById], references: [id])
+  services           ProviderService[]
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+
+  @@unique([countryId, slug])
+  @@index([countryId, type, status])
+  @@index([claimedById])
+  @@index([submittedById])
+}
+
+// ---------------------------------------------------------------------------
+// Provider services — every provider (shops included) can list what they
+// offer under "services" (e.g. transport: refrigerated trucking per trip;
+// cold storage: per pallet-month rental). Services are listed on the
+// provider's public page AND in the Market (services tab). Buyers send
+// service requests ("offers" to the provider) from those surfaces.
+// ---------------------------------------------------------------------------
+model ProviderService {
+  id          String           @id @default(cuid())
+  ownerId     String? // owner of a SHOP-provided service
+  owner       User?            @relation("ServiceOwners", fields: [ownerId], references: [id])
+  shopId      String? // shop-provided service (delivery, pickup…)
+  shop        Shop?            @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  providerId  String? // directory-provider-provided service
+  provider    Provider?        @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  title       String
+  description String?
+  emoji       String           @default("🔧")
+  unit        String           @default("per unit") // "per trip", "per kg", "per pallet-month"…
+  rate        Float?
+  rateNote    String? // "negotiable", "seasonal", …
+  area        String? // coverage / location
+  minOrder    String?
+  status      String           @default("ACTIVE") // ACTIVE | PENDING | HIDDEN
+  requests    ServiceRequest[]
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  @@index([status, createdAt])
+  @@index([ownerId])
+  @@index([shopId])
+  @@index([providerId])
+}
+
+model ServiceRequest {
+  id        String          @id @default(cuid())
+  serviceId String
+  service   ProviderService @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  userId    String?
+  user      User?           @relation(fields: [userId], references: [id])
+  name      String
+  email     String
+  message   String
+  quantity  String? // "2 trucks", "40 pallets"…
+  status    String          @default("NEW") // NEW | REPLIED | ACCEPTED | CLOSED
+  createdAt DateTime        @default(now())
+
+  @@index([serviceId, createdAt])
+  @@index([userId])
+}
+
+// ---------------------------------------------------------------------------
+// Public source intake — "submit a provider we should track/partner with".
+// providerType = SHOP keeps the legacy behaviour (approve -> Shop + adapter);
+// other types approve into the Provider directory above.
+// ---------------------------------------------------------------------------
+model SourceSubmission {
+  id                String    @id @default(cuid())
+  submitterName     String
+  submitterEmail    String
+  submitterPhone    String
+  siteName          String
+  siteUrl           String
+  countryId         String
+  country           Country   @relation(fields: [countryId], references: [id])
+  siteCategory      String    @default("grocery")
+  providerType      String    @default("SHOP") // SHOP | MANUFACTURER | TRANSPORT | WHOLESALE | FARM | COLD_STORAGE | DISTRIBUTOR
+  dataNotes         String? // what kind of data / which categories to track
+  categoriesCsv     String? // CSV of product categories of interest
+  notes             String?
+  status            String    @default("PENDING") // PENDING | APPROVED | REJECTED
+  reviewNote        String?
+  reviewedAt        DateTime?
+  createdShopId     String? // shop created upon approval
+  createdProviderId String? // provider directory entry created upon approval
+  submittedById     String? // optional link when logged-in
+  submitter         User?     @relation(fields: [submittedById], references: [id])
+  createdAt         DateTime  @default(now())
+
+  @@index([status, createdAt])
+  @@index([countryId])
+  @@index([submittedById])
+}
+
+// ---------------------------------------------------------------------------
+// Catalog — categories & canonical products (per country)
+// ---------------------------------------------------------------------------
+// Category tree — optional one level of subcategories (parent = top category).
+// CategoryMeta is the "subcategory-level product meta map": canonical units,
+// known brands, keywords and aliases used by the sync engine to classify
+// incoming (fetched) products into the right subcategory, and by the public
+// directory to render informative chips.
+model Category {
+  id        String        @id @default(cuid())
+  countryId String
+  country   Country       @relation(fields: [countryId], references: [id])
+  parentId  String? // subcategory → its parent (top-level) category
+  parent    Category?     @relation("CategoryTree", fields: [parentId], references: [id])
+  children  Category[]    @relation("CategoryTree")
+  slug      String
+  name      String
+  emoji     String        @default("📦")
+  sortOrder Int           @default(0)
+  origin    String        @default("STANDARD") // STANDARD | COMMUNITY (user-added)
+  status    String        @default("ACTIVE") // ACTIVE | PENDING | HIDDEN
+  meta      CategoryMeta?
+  products  Product[]
+
+  @@unique([countryId, slug])
+  @@index([countryId, status, parentId, sortOrder])
+  @@index([parentId])
+}
+
+model CategoryMeta {
+  id         String   @id @default(cuid())
+  categoryId String   @unique
+  category   Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  units      String   @default("[]") // JSON array — canonical units, e.g. ["1 kg","5 kg"]
+  brands     String   @default("[]") // JSON array — known brands, e.g. ["Teer","Fresh"]
+  keywords   String   @default("[]") // JSON array — fetch-matching keywords, e.g. ["onion","peyaj"]
+  aliases    String   @default("[]") // JSON array — alternative names for matching
+  priceMin   Float? // sanity range for classification
+  priceMax   Float?
+  updatedAt  DateTime @updatedAt
+}
+
+model Product {
+  id             String          @id @default(cuid())
+  countryId      String
+  country        Country         @relation(fields: [countryId], references: [id])
+  categoryId     String
+  category       Category        @relation(fields: [categoryId], references: [id])
+  slug           String
+  name           String
+  brand          String?
+  unit           String
+  description    String?
+  emoji          String          @default("📦")
+  note           String? // editorial note (trend explanation)
+  matchKey       String // deterministic matching key (normalized name+unit)
+  origin         String          @default("PROVIDER") // PROVIDER | COMMUNITY
+  status         String          @default("ACTIVE") // ACTIVE | PENDING | HIDDEN
+  // product image — we store ONLY the validated source URL (never the bytes).
+  // Fetched by adapters at sync time, load-checked server-side, promoted from
+  // a listing image. Multiple sources live on Listing.imageUrls.
+  imageUrl       String?
+  imageStatus    String? // OK | BROKEN | PENDING (last check result)
+  imageCheckedAt DateTime?
+  imageSource    String? // shop key that supplied the URL
+  submittedById  String?
+  submitter      User?           @relation("UserListedProducts", fields: [submittedById], references: [id])
+  listings       Listing[]
+  reports        UserReport[]
+  comments       Comment[]
+  metrics        ProductMetric?
+  favorites      Favorite[]
+  offers         ProducerOffer[]
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  @@unique([countryId, slug])
+  @@unique([countryId, matchKey])
+  @@index([countryId, status, categoryId])
+  @@index([categoryId])
+  @@index([submittedById, createdAt])
+}
+
+// ---------------------------------------------------------------------------
+// Listings — a canonical product as sold at one shop (deterministic match)
+// ---------------------------------------------------------------------------
+model Listing {
+  id              String        @id @default(cuid())
+  productId       String
+  product         Product       @relation(fields: [productId], references: [id], onDelete: Cascade)
+  shopId          String
+  shop            Shop          @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  matchKey        String
+  shopProductName String? // name as displayed at the shop
+  url             String?
+  // per-shop product image URLs (fetch-time, validated, never mirrored locally).
+  // imageUrl = the currently active one; imageUrls = every source seen so far
+  // (JSON array) so future adapters/migrations can pick alternates.
+  imageUrl        String?
+  imageUrls       String? // JSON array of candidate URLs
+  inStock         Boolean       @default(true)
+  status          String        @default("ACTIVE") // ACTIVE | DEAD
+  firstSeenAt     DateTime      @default(now())
+  lastSeenAt      DateTime      @default(now())
+  priceRecords    PriceRecord[]
+
+  @@unique([shopId, matchKey])
+  @@index([productId, status])
+  @@index([shopId, status])
+}
+
+// ---------------------------------------------------------------------------
+// Provider price snapshots — auto-fetched daily records (never mixed with user data)
+// ---------------------------------------------------------------------------
+model PriceRecord {
+  id         String   @id @default(cuid())
+  listingId  String
+  listing    Listing  @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  price      Float
+  inStock    Boolean  @default(true)
+  recordedAt DateTime
+  source     String   @default("SYNC") // SYNC | SEED | MANUAL
+  syncRunId  String?
+  createdAt  DateTime @default(now())
+
+  @@unique([listingId, recordedAt])
+}
+
+// ---------------------------------------------------------------------------
+// Community price reports — user-submitted prices (never mixed with auto data)
+// ---------------------------------------------------------------------------
+model UserReport {
+  id        String   @id @default(cuid())
+  productId String
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  shopId    String?
+  shop      Shop?    @relation(fields: [shopId], references: [id])
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  price     Float
+  // free-text context (users type the store & location — never a fixed dropdown)
+  channel   String   @default("store") // store | online
+  storeName String?
+  location  String?
+  note      String?
+  createdAt DateTime @default(now())
+
+  @@index([productId, createdAt])
+  @@index([userId, createdAt])
+  @@index([shopId])
+}
+
+// ---------------------------------------------------------------------------
+// Comments — community discussion on product pages (moderated)
+// ---------------------------------------------------------------------------
+model Comment {
+  id        String   @id @default(cuid())
+  productId String
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  body      String
+  status    String   @default("VISIBLE") // VISIBLE | HIDDEN
+  createdAt DateTime @default(now())
+
+  @@index([productId, status, createdAt])
+  @@index([userId])
+}
+
+// ---------------------------------------------------------------------------
+// Support tickets — human support channel (AI assistant hands off to this)
+// ---------------------------------------------------------------------------
+model SupportTicket {
+  id        String          @id @default(cuid())
+  userId    String?
+  user      User?           @relation(fields: [userId], references: [id])
+  email     String // requester email (guest or the signed-in user's)
+  name      String // requester display name
+  subject   String
+  category  String          @default("QUESTION") // QUESTION | PRICING | BUG | ACCOUNT | PARTNERSHIP | OTHER
+  priority  String          @default("NORMAL") // LOW | NORMAL | HIGH
+  status    String          @default("OPEN") // OPEN | STAFF_REPLY | USER_REPLY | RESOLVED | CLOSED
+  page      String? // where it was opened from
+  source    String          @default("SUPPORT") // SUPPORT | CHATBOT
+  messages  TicketMessage[]
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+
+  @@index([status, updatedAt])
+  @@index([email])
+  @@index([userId, updatedAt])
+}
+
+model TicketMessage {
+  id         String        @id @default(cuid())
+  ticketId   String
+  ticket     SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  sender     String        @default("USER") // USER | STAFF | BOT
+  senderName String
+  body       String
+  emailed    Boolean       @default(false) // requester was notified by email for this reply
+  createdAt  DateTime      @default(now())
+
+  @@index([ticketId, createdAt])
+}
+
+// ---------------------------------------------------------------------------
+// Email outbox — every outbound notification email is recorded here. There is
+// no SMTP provider in this environment, so messages are "sent" into this
+// outbox (QUEUED → SENT simulated) and are reviewable in /admin/support.
+// Plugging a real mailer later = replace sendEmail() in src/lib/email.ts.
+// ---------------------------------------------------------------------------
+model EmailLog {
+  id        String   @id @default(cuid())
+  toEmail   String
+  subject   String
+  body      String
+  kind      String   @default("SYSTEM") // TICKET | DIGEST | TARGET | CLAIM | SYSTEM
+  relatedId String? // ticket / provider / product id
+  status    String   @default("SENT") // QUEUED | SENT (simulated) | FAILED
+  createdAt DateTime @default(now())
+
+  @@index([kind, createdAt])
+  @@index([toEmail])
+}
+
+// ---------------------------------------------------------------------------
+// Feedback — site-level suggestions & bug reports from the public
+// ---------------------------------------------------------------------------
+model Feedback {
+  id        String   @id @default(cuid())
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id])
+  email     String? // optional for guests
+  kind      String   @default("IDEA") // IDEA | BUG | PRAISE | OTHER
+  message   String
+  page      String? // where it was sent from
+  status    String   @default("NEW") // NEW | REVIEWED | DONE
+  createdAt DateTime @default(now())
+
+  @@index([status, createdAt])
+  @@index([userId])
+}
+
+// ---------------------------------------------------------------------------
+// Content reports — users flag wrong prices / products / comments / shops
+// ---------------------------------------------------------------------------
+model ContentReport {
+  id         String   @id @default(cuid())
+  reporterId String?
+  reporter   User?    @relation(fields: [reporterId], references: [id])
+  targetType String // PRODUCT | PRICE_REPORT | COMMENT | SHOP
+  targetId   String
+  reason     String // wrong_price | spam | offensive | outdated | other
+  note       String?
+  status     String   @default("OPEN") // OPEN | RESOLVED | DISMISSED
+  createdAt  DateTime @default(now())
+
+  @@index([targetType, targetId, status])
+  @@index([status, createdAt])
+  @@index([reporterId])
+}
+
+// ---------------------------------------------------------------------------
+// Advertising — every ad slot on the public site can serve one active ad.
+// Anyone can "Advertise here" from any slot (contact modal → PENDING ad +
+// admin notification); admins manage approval/pause in /admin/ads.
+// ---------------------------------------------------------------------------
+model Ad {
+  id           String    @id @default(cuid())
+  placement    String // home-hero, products-top, product-aside, cart-aside, trends-mid, market-top, providers-mid, directory-side
+  title        String
+  body         String?
+  ctaLabel     String    @default("Learn more")
+  link         String    @default("#")
+  imageUrl     String? // optional creative (URL only, load-checked policy)
+  contactName  String
+  contactEmail String
+  contactPhone String?
+  note         String? // advertiser's message / goals
+  status       String    @default("PENDING") // PENDING | ACTIVE | PAUSED | REJECTED
+  impressions  Int       @default(0)
+  clicks       Int       @default(0)
+  startsAt     DateTime?
+  endsAt       DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([placement, status, updatedAt])
+}
+
+// ---------------------------------------------------------------------------
+// Personal cost tracker + monthly budget plan (smart calculator, /tools)
+// ---------------------------------------------------------------------------
+model CostEntry {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  date      DateTime // purchase date (day precision)
+  label     String // "Monthly bazar — Karwan Bazar"
+  amount    Float
+  category  String   @default("groceries") // groceries | utilities | transport | other
+  note      String?
+  createdAt DateTime @default(now())
+
+  @@index([userId, date])
+}
+
+// ---------------------------------------------------------------------------
+// Partner API keys — role-scoped machine access. Shop owners push price
+// updates for their own shops; producers push supply offers; admins can
+// trigger syncs. Keys are shown once and stored hashed.
+// ---------------------------------------------------------------------------
+model ApiKey {
+  id         String    @id @default(cuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  label      String
+  keyPrefix  String // first 8 chars for recognition
+  keyHash    String    @unique
+  scopes     String    @default("[]") // JSON array: prices.push | offers.push | sync.trigger
+  lastUsedAt DateTime?
+  revokedAt  DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([userId, createdAt])
+}
+
+// ---------------------------------------------------------------------------
+// Social graph — follow community members (reporters, producers) to keep up
+// with their public price activity. /community directory + /u/:handle pages.
+// ---------------------------------------------------------------------------
+model Follow {
+  id          String   @id @default(cuid())
+  followerId  String
+  follower    User     @relation("FollowFollower", fields: [followerId], references: [id], onDelete: Cascade)
+  followingId String
+  following   User     @relation("FollowFollowing", fields: [followingId], references: [id], onDelete: Cascade)
+  createdAt   DateTime @default(now())
+
+  @@unique([followerId, followingId])
+  @@index([followingId])
+}
+
+// ----------------------------------------------------------------
+// Sync engine — run history & detailed logs (visible in /admin)
+// ---------------------------------------------------------------------------
+model SyncRun {
+  id           String    @id @default(cuid())
+  shopId       String
+  shop         Shop      @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  trigger      String    @default("MANUAL") // MANUAL | SCHEDULED | SEED
+  status       String    @default("RUNNING") // RUNNING | SUCCESS | PARTIAL | FAILED
+  adapter      String
+  mode         String    @default("simulation") // simulation | live
+  startedAt    DateTime  @default(now())
+  finishedAt   DateTime?
+  itemsFound   Int       @default(0)
+  itemsMatched Int       @default(0)
+  itemsUpdated Int       @default(0)
+  itemsNew     Int       @default(0)
+  newProducts  Int       @default(0)
+  errorsCount  Int       @default(0)
+  durationMs   Int       @default(0)
+  message      String?
+  logs         SyncLog[]
+
+  @@index([shopId, startedAt])
+  @@index([status, startedAt])
+  @@index([trigger, startedAt])
+}
+
+model SyncLog {
+  id        String   @id @default(cuid())
+  runId     String
+  run       SyncRun  @relation(fields: [runId], references: [id], onDelete: Cascade)
+  level     String   @default("INFO") // INFO | WARN | ERROR
+  message   String
+  context   String? // JSON payload
+  createdAt DateTime @default(now())
+
+  @@index([runId, createdAt])
+}
+
+// ---------------------------------------------------------------------------
+// Website-level configuration (editable in /admin/config)
+// ---------------------------------------------------------------------------
+model SiteConfig {
+  key       String   @id
+  value     String
+  type      String   @default("string") // string | number | boolean
+  category  String   @default("general") // general | sync | community | intake | display
+  label     String
+  hint      String?
+  updatedAt DateTime @updatedAt
+}

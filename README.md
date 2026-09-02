@@ -1,0 +1,127 @@
+# PriceLens
+
+PriceLens is a market-intelligence and marketplace application for comparing
+provider snapshots, community reports, price history, and market trends while
+connecting people with products, services, and providers across countries.
+
+## Stack
+
+- Next.js 16, React 19, TypeScript, Tailwind CSS
+- Prisma 6 with PostgreSQL (the only supported runtime database)
+- Passwordless email-code authentication and an installable PWA
+- Default local/standalone serving port: `3012`
+
+## Local setup
+
+1. Install Node.js 20+ and PostgreSQL 16+.
+   Node.js with npm is the supported runtime and package manager.
+2. For the disposable local PostgreSQL cluster used in this workspace, keep
+   `.env.local` set to:
+
+   ```text
+   DATABASE_URL=postgresql://postgres@127.0.0.1:55432/mypricelens_local?sslmode=disable
+   PORT=3012
+   ```
+
+   `.env.local` is ignored and is the only database environment file used by
+   the project. Create it from the local template if needed:
+
+   ```powershell
+   Copy-Item .env.example .env.local
+   ```
+
+   Remote database hosts are rejected. `PORT=3012` is documented in the
+   template and can be overridden. Initialize or restart the disposable
+   workspace database with:
+
+   ```powershell
+   npm run db:local:init   # first use only; also starts the cluster
+   npm run db:local:start  # later sessions
+   npm run db:local:status
+   ```
+3. Install dependencies and prepare Prisma:
+
+   ```sh
+   npm install
+   npm run db:generate
+   npm run db:validate
+   npm run db:migrate
+   ```
+
+4. Start the app at [http://localhost:3012](http://localhost:3012):
+
+   ```sh
+   npm run dev
+   ```
+
+`npm run db:seed` loads deterministic demo data and is destructive. Use it
+only with a new or explicitly disposable database—never with production data.
+
+## Database workflow
+
+Schema changes belong in `prisma/schema.prisma` and a committed directory under
+`prisma/migrations`. Create a migration with `npm run db:migrate:dev`; apply
+one with `npm run db:migrate`. `prisma db push`, SQLite, local `.db` files, and
+file-URL fallbacks are intentionally unsupported.
+
+## Production-style local run
+
+```sh
+npm run db:validate
+npm run db:generate
+npm run db:migrate
+npm run build
+npm start
+```
+
+Startup requires a loopback `postgresql://` or `postgres://` `DATABASE_URL` and
+defaults to port `3012` when `PORT` is not supplied. The standalone build
+contains the application, never a database file or an `.env` file. `npm start`
+loads the ignored `.env.local`. Apply migrations before directing traffic.
+
+## Cloudflare Tunnel
+
+The tunnel/public hostname must route to the complete Next.js site, not an
+API-only process:
+
+```yaml
+ingress:
+  - hostname: mypricelens.com
+    service: http://127.0.0.1:3012
+  - service: http_status:404
+```
+
+After starting the app with `npm start`, verify the local origin first:
+`curl http://127.0.0.1:3012/`. A JSON response such as `Route GET:/ not found`
+is a Fastify/API origin and indicates that the tunnel is pointed at the wrong
+service or port.
+
+Only one site should own port `3012`. If the check returns that Fastify JSON,
+find the process currently bound to the port, stop or move that unrelated
+service, then start PriceLens and recheck the HTML response before restarting
+the tunnel.
+
+## Validation
+
+Run the project checks in this order:
+
+```sh
+npm run db:validate
+npm run db:generate
+npm run db:migrate
+npx tsc --noEmit
+npm run lint
+npm run build
+```
+
+The PostgreSQL runtime contract is enforced by the schema and loopback runtime
+guards. UI and API smoke checks should
+exercise a country home page, product search/detail, authentication write path,
+and the admin/community workflows against PostgreSQL.
+
+## Repository conventions
+
+Read [AGENTS.md](AGENTS.md) for the non-negotiable project rules, including UI
+preservation, clean seed data, source separation, secret handling, and
+serving requirements. Operational database details are in
+[DATABASE.md](DATABASE.md).

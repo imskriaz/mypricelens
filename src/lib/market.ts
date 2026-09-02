@@ -1,0 +1,2199 @@
+// Market engine v2 — per-country price intelligence.
+// Provider snapshots (auto) and community reports (user) are computed and
+// returned SEPARATELY. They are never merged into one number.
+import { db } from "./db";
+import { addDays, dayKey } from "./format";
+import { invalidateCachePrefix } from "./cache";
+import { fmtUnitPrice } from "./units";
+
+// ---------------------------------------------------------------------------
+// Cache (30s TTL, invalidated on writes)
+// ---------------------------------------------------------------------------
+const cache = new Map<string, { data: unknown; expires: number }>();
+export function invalidateMarketCache() {
+  cache.clear();
+  invalidateCachePrefix("metamap:"); // meta map follows catalog writes too
+  invalidateCachePrefix("trust:");
+}
+async function cached<T>(key: string, fn: () => Promise<T>, ttlMs = 30_000): Promise<T> {
+  const hit = cache.get(key);
+  if (hit && hit.expires > Date.now()) return hit.data as T;
+  const data = await fn();
+  cache.set(key, { data, expires: Date.now() + ttlMs });
+  return data;
+}
+
+// ---------------------------------------------------------------------------
+// Countries
+// ---------------------------------------------------------------------------
+export type CountryRow = {
+  id: string;
+  slug: string;
+  name: string;
+  code: string;
+  currency: string;
+  currencySymbol: string;
+  flag: string;
+  isDefault: boolean;
+  active: boolean;
+};
+
+export async function getCountries(activeOnly = true): Promise<CountryRow[]> {
+  return cached("countries:" + activeOnly, async () => {
+    const rows = await db.country.findMany({
+      where: activeOnly ? { active: true } : undefined,
+      orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+    });
+    return rows.map((c) => ({
+      id: c.id, slug: c.slug, name: c.name, code: c.code, currency: c.currency,
+      currencySymbol: c.currencySymbol, flag: c.flag, isDefault: c.isDefault, active: c.active,
+    }));
+  }, 120_000);
+}
+
+export async function getCountry(slug: string): Promise<CountryRow | null> {
+  const all = await getCountries(false);
+  return all.find((c) => c.slug === slug && c.active) ?? null;
+}
+
+export async function getDefaultCountry(): Promise<CountryRow> {
+  const all = await getCountries(true);
+  return all.find((c) => c.isDefault) ?? all[0];
+}
+
+// ---------------------------------------------------------------------------
+// Shared shapes
+// ---------------------------------------------------------------------------
+export type ShopBrief = {
+  id: string;
+  key: string;
+  slug: string;
+  name: string;
+  tagline: string | null;
+  color: string;
+  website: string;
+  // delivery pricing — powers the cart's smart delivery plan
+  deliveryMode: string; // FREE | FIXED | PER_KG | PERCENT
+  deliveryAmount: number;
+  deliveryMinOrder: number | null;
+  deliveryFreeOver: number | null;
+  deliveryNote: string | null;
+};
+
+export type Consensus = {
+  price: number;
+  count: number;
+  reporters: number;
+  lastAt: string;
+} | null;
+
+export type ProductCard = {
+  id: string;
+  slug: string;
+  name: string;
+  brand: string | null;
+  unit: string;
+  emoji: string;
+  imageUrl: string | null; // validated remote URL — never stored locally
+  categorySlug: string;
+  categoryName: string;
+  categoryEmoji: string;
+  subSlug: string | null; // leaf subcategory (null when the category is flat)
+  subName: string | null;
+  origin: string;
+  bestPrice: number | null;
+  bestShop: ShopBrief | null;
+  bestInStock: boolean;
+  providerCount: number;
+  unitPriceLabel: string | null; // e.g. "৳105/kg" — true value across pack sizes
+  dayChange: number | null;
+  dayPct: number | null;
+  weekChange: number | null;
+  weekPct: number | null;
+  low30: number | null;
+  high30: number | null;
+  spark: { d: string; v: number }[];
+  consensus: Consensus;
+  views: number | null; // impression matrix (popularity)
+};
+
+// ---------------------------------------------------------------------------
+// Country data loader (bulk + in-memory aggregation)
+// ---------------------------------------------------------------------------
+type ListingAgg = {
+  listingId: string;
+  productId: string;
+  matchKey: string;
+  url: string | null;
+  shop: ShopBrief;
+  series: Map<string, { price: number; inStock: boolean }>;
+  days: string[]; // sorted day keys
+};
+
+type ProductAgg = {
+  id: string;
+  slug: string;
+  name: string;
+  brand: string | null;
+  unit: string;
+  emoji: string;
+  imageUrl: string | null;
+  description: string | null;
+  note: string | null;
+  origin: string;
+  status: string;
+  createdAt: Date;
+  categorySlug: string; // TOP-LEVEL category (parent when the product sits in a sub)
+  categoryName: string;
+  categoryEmoji: string;
+  subSlug: string | null; // leaf subcategory slug (null when flat)
+  subName: string | null;
+  leafSlug: string; // the actual category row the product points at
+  listings: ListingAgg[];
+};
+
+type CountryData = {
+  products: ProductAgg[];
+  reports: {
+    id: string;
+    productId: string;
+    userId: string;
+    userName: string;
+    shopId: string | null;
+    price: number;
+    channel: string;
+    storeName: string | null;
+    location: string | null;
+    note: string | null;
+    createdAt: Date;
+  }[];
+  shops: ShopBrief[];
+  axis: string[]; // last 30 day keys ascending
+  viewsByProduct: Map<string, { views: number; linkOpens: number }>; // impression matrix
+};
+
+async function loadCountryData(countryId: string): Promise<CountryData> {
+  return cached("country:" + countryId, async () => {
+    const listings = await db.listing.findMany({
+      where: { status: "ACTIVE", shop: { countryId } },
+      include: {
+        shop: { select: { id: true, key: true, slug: true, name: true, tagline: true, color: true, website: true, deliveryMode: true, deliveryAmount: true, deliveryMinOrder: true, deliveryFreeOver: true, deliveryNote: true } },
+        product: { include: { category: { include: { parent: true } } } },
+      },
+    });
+
+    const listingIds = listings.map((l) => l.id);
+    const since = addDays(new Date(), -45);
+    const records = listingIds.length
+      ? await db.priceRecord.findMany({
+          where: { listingId: { in: listingIds }, recordedAt: { gte: since } },
+          orderBy: { recordedAt: "asc" },
+        })
+      : [];
+
+    const byListing = new Map<string, ListingAgg>();
+    for (const l of listings) {
+      byListing.set(l.id, {
+        listingId: l.id,
+        productId: l.productId,
+        matchKey: l.matchKey,
+        url: l.url,
+        shop: l.shop,
+        series: new Map(),
+        days: [],
+      });
+    }
+    for (const r of records) {
+      const agg = byListing.get(r.listingId);
+      if (!agg) continue;
+      const k = dayKey(r.recordedAt);
+      agg.series.set(k, { price: r.price, inStock: r.inStock });
+      agg.days.push(k);
+    }
+    for (const agg of byListing.values()) agg.days = [...new Set(agg.days)].sort();
+
+    const productsMap = new Map<string, ProductAgg>();
+    const shopsMap = new Map<string, ShopBrief>();
+    for (const l of listings) {
+      const p = l.product;
+      if (!productsMap.has(p.id)) {
+        const leaf = p.category;
+        const top = leaf.parent ?? leaf; // subcategory → its parent category
+        productsMap.set(p.id, {
+          id: p.id, slug: p.slug, name: p.name, brand: p.brand, unit: p.unit, emoji: p.emoji,
+          imageUrl: p.imageUrl, // URL only (never the bytes); UI falls back to emoji if it fails to load
+          description: p.description, note: p.note, origin: p.origin, status: p.status, createdAt: p.createdAt,
+          categorySlug: top.slug, categoryName: top.name, categoryEmoji: top.emoji,
+          subSlug: leaf.parent ? leaf.slug : null,
+          subName: leaf.parent ? leaf.name : null,
+          leafSlug: leaf.slug,
+          listings: [],
+        });
+      }
+      productsMap.get(p.id)!.listings.push(byListing.get(l.id)!);
+      shopsMap.set(l.shop.id, l.shop);
+    }
+
+    // include community-listed products with no listings yet (PENDING/ACTIVE)
+    const extraProducts = await db.product.findMany({
+      where: { countryId, listings: { none: {} }, status: { in: ["ACTIVE", "PENDING"] } },
+      include: { category: { include: { parent: true } } },
+    });
+    for (const p of extraProducts) {
+      const leaf = p.category;
+      const top = leaf.parent ?? leaf;
+      productsMap.set(p.id, {
+        id: p.id, slug: p.slug, name: p.name, brand: p.brand, unit: p.unit, emoji: p.emoji,
+        imageUrl: p.imageUrl,
+        description: p.description, note: p.note, origin: p.origin, status: p.status, createdAt: p.createdAt,
+        categorySlug: top.slug, categoryName: top.name, categoryEmoji: top.emoji,
+        subSlug: leaf.parent ? leaf.slug : null,
+        subName: leaf.parent ? leaf.name : null,
+        leafSlug: leaf.slug,
+        listings: [],
+      });
+    }
+
+    const reportSince = addDays(new Date(), -35);
+    const [reports, metricRows] = await Promise.all([
+      db.userReport.findMany({
+        where: { product: { countryId }, createdAt: { gte: reportSince } },
+        include: { user: { select: { name: true } } },
+        orderBy: { createdAt: "desc" },
+      }),
+      db.productMetric.findMany({
+        where: { product: { countryId } },
+        select: { productId: true, views: true, linkOpens: true },
+      }),
+    ]);
+    const viewsByProduct = new Map<string, { views: number; linkOpens: number }>();
+    for (const m of metricRows) viewsByProduct.set(m.productId, { views: m.views, linkOpens: m.linkOpens });
+
+    const axis: string[] = [];
+    const today = new Date();
+    today.setUTCHours(0, 0, 0, 0);
+    for (let i = 29; i >= 0; i--) axis.push(dayKey(addDays(today, -i)));
+
+    return {
+      products: [...productsMap.values()],
+      reports: reports.map((r) => ({
+        id: r.id, productId: r.productId, userId: r.userId, userName: r.user.name,
+        shopId: r.shopId, price: r.price, note: r.note, createdAt: r.createdAt,
+        channel: r.channel, storeName: r.storeName, location: r.location,
+      })),
+      shops: [...shopsMap.values()],
+      axis,
+      viewsByProduct,
+    };
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Computation helpers
+// ---------------------------------------------------------------------------
+function latestOf(agg: ListingAgg): { day: string; price: number; inStock: boolean } | null {
+  for (let i = agg.days.length - 1; i >= 0; i--) {
+    const day = agg.days[i];
+    const rec = agg.series.get(day)!;
+    return { day, price: rec.price, inStock: rec.inStock };
+  }
+  return null;
+}
+
+function priceOn(agg: ListingAgg, day: string): number | null {
+  return agg.series.get(day)?.price ?? null;
+}
+
+function valueOnOrBefore(agg: ListingAgg, day: string): number | null {
+  // latest price on or before `day`
+  let best: number | null = null;
+  for (const d of agg.days) {
+    if (d > day) break;
+    best = agg.series.get(d)!.price;
+  }
+  return best;
+}
+
+function bestSeriesFor(product: ProductAgg, axis: string[]): { d: string; v: number }[] {
+  const out: { d: string; v: number }[] = [];
+  for (const day of axis) {
+    let best: number | null = null;
+    for (const l of product.listings) {
+      const p = priceOn(l, day);
+      if (p != null && (best == null || p < best)) best = p;
+    }
+    if (best != null) out.push({ d: day, v: best });
+  }
+  return out;
+}
+
+function consensusFor(
+  reports: CountryData["reports"],
+  productId: string,
+  windowDays: number
+): Consensus {
+  const cutoff = Date.now() - windowDays * 24 * 3600 * 1000;
+  const rows = reports.filter(
+    (r) => r.productId === productId && r.createdAt.getTime() >= cutoff
+  );
+  if (!rows.length) return null;
+  const counts = new Map<number, { count: number; last: number }>();
+  for (const r of rows) {
+    const key = Math.round(r.price);
+    const cur = counts.get(key) ?? { count: 0, last: 0 };
+    cur.count += 1;
+    cur.last = Math.max(cur.last, r.createdAt.getTime());
+    counts.set(key, cur);
+  }
+  let mode = 0;
+  let bestStat = { count: -1, last: -1 };
+  for (const [price, stat] of counts) {
+    if (
+      stat.count > bestStat.count ||
+      (stat.count === bestStat.count && stat.last > bestStat.last)
+    ) {
+      mode = price;
+      bestStat = stat;
+    }
+  }
+  return {
+    price: mode,
+    count: bestStat.count,
+    reporters: new Set(rows.map((r) => r.userId)).size,
+    lastAt: new Date(Math.max(...rows.map((r) => r.createdAt.getTime()))).toISOString(),
+  };
+}
+
+function toCard(
+  product: ProductAgg,
+  data: CountryData,
+  axis: string[],
+  windowDays: number,
+  currencySymbol = "৳"
+): ProductCard {
+  // latest price per listing
+  const latest = product.listings
+    .map((l) => ({ l, v: latestOf(l) }))
+    .filter((x) => x.v != null) as { l: ListingAgg; v: { day: string; price: number; inStock: boolean } }[];
+
+  const inStockLatest = latest.filter((x) => x.v.inStock);
+  const pool = inStockLatest.length ? inStockLatest : latest;
+
+  let bestPrice: number | null = null;
+  let bestShop: ShopBrief | null = null;
+  let bestInStock = false;
+  for (const x of pool) {
+    if (bestPrice == null || x.v.price < bestPrice) {
+      bestPrice = x.v.price;
+      bestShop = x.l.shop;
+      bestInStock = x.v.inStock;
+    }
+  }
+
+  // best-per-day series (min across listings)
+  const series = bestSeriesFor(product, axis);
+  const last = series.length ? series[series.length - 1] : null;
+  const prev =
+    series.length > 1 ? series[series.length - 2] : null;
+  const weekAgo =
+    series.length >= 8 ? series[series.length - 8] : series[0] ?? null;
+
+  const vals = series.map((s) => s.v);
+  const low30 = vals.length ? Math.min(...vals) : null;
+  const high30 = vals.length ? Math.max(...vals) : null;
+
+  const dayChange = last && prev ? last.v - prev.v : null;
+  const dayPct = last && prev && prev.v > 0 ? ((last.v - prev.v) / prev.v) * 100 : null;
+  const weekChange = last && weekAgo ? last.v - weekAgo.v : null;
+  const weekPct = last && weekAgo && weekAgo.v > 0 ? ((last.v - weekAgo.v) / weekAgo.v) * 100 : null;
+
+  const unitPriceLabel = bestPrice != null ? fmtUnitPrice(bestPrice, product.unit, currencySymbol) : null;
+
+  return {
+    id: product.id,
+    slug: product.slug,
+    name: product.name,
+    brand: product.brand,
+    unit: product.unit,
+    emoji: product.emoji,
+    imageUrl: product.imageUrl,
+    categorySlug: product.categorySlug,
+    categoryName: product.categoryName,
+    categoryEmoji: product.categoryEmoji,
+    subSlug: product.subSlug,
+    subName: product.subName,
+    origin: product.origin,
+    bestPrice,
+    bestShop,
+    bestInStock,
+    providerCount: latest.length,
+    unitPriceLabel,
+    dayChange,
+    dayPct,
+    weekChange,
+    weekPct,
+    low30,
+    high30,
+    spark: series.slice(-30),
+    consensus: consensusFor(data.reports, product.id, windowDays),
+    views: data.viewsByProduct.get(product.id)?.views ?? null,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Public queries
+// ---------------------------------------------------------------------------
+export type ProductQuery = {
+  q?: string;
+  category?: string;
+  sub?: string; // leaf subcategory slug
+  shop?: string; // shop slug — products carried by this provider
+  brand?: string; // meta-map brand facet
+  unit?: string; // meta-map unit facet
+  minPrice?: number;
+  maxPrice?: number;
+  sort?: string;
+  inStock?: boolean;
+  hasCommunity?: boolean;
+  page?: number;
+  perPage?: number;
+};
+
+export async function getProductCards(
+  country: CountryRow,
+  query: ProductQuery,
+  consensusWindow = 30
+): Promise<{ items: ProductCard[]; total: number; page: number; perPage: number }> {
+  const data = await loadCountryData(country.id);
+  const axis = data.axis;
+  // shop filter runs on the raw aggregate (needs listings) before card mapping
+  let aggItems = data.products.filter((p) => p.status === "ACTIVE");
+  if (query.shop) {
+    aggItems = aggItems.filter((p) => p.listings.some((l) => l.shop.slug === query.shop));
+  }
+  let items = aggItems.map((p) => toCard(p, data, axis, consensusWindow, country.currencySymbol));
+
+  const q = (query.q ?? "").trim().toLowerCase();
+  if (q) {
+    items = items.filter(
+      (p) =>
+        p.name.toLowerCase().includes(q) ||
+        (p.brand ?? "").toLowerCase().includes(q) ||
+        p.categoryName.toLowerCase().includes(q) ||
+        (p.subName ?? "").toLowerCase().includes(q)
+    );
+  }
+  // category filter matches the TOP-LEVEL slug — a product inside any
+  // subcategory of that category is included
+  if (query.category) {
+    items = items.filter(
+      (p) => p.categorySlug === query.category || p.subSlug === query.category
+    );
+  }
+  if (query.sub) {
+    items = items.filter((p) => (p.subSlug ?? p.categorySlug) === query.sub);
+  }
+  if (query.inStock) items = items.filter((p) => p.bestInStock);
+  if (query.hasCommunity) items = items.filter((p) => p.consensus);
+  // meta-map facets — brand / unit / price range work TOGETHER with category
+  if (query.brand) {
+    const b = query.brand.toLowerCase();
+    items = items.filter((p) => (p.brand ?? "").toLowerCase() === b);
+  }
+  if (query.unit) {
+    items = items.filter((p) => p.unit === query.unit);
+  }
+  if (query.minPrice != null) items = items.filter((p) => p.bestPrice != null && p.bestPrice >= query.minPrice!);
+  if (query.maxPrice != null) items = items.filter((p) => p.bestPrice != null && p.bestPrice <= query.maxPrice!);
+
+  switch (query.sort) {
+    case "price-asc":
+      items.sort((a, b) => (a.bestPrice ?? 1e12) - (b.bestPrice ?? 1e12));
+      break;
+    case "price-desc":
+      items.sort((a, b) => (b.bestPrice ?? -1) - (a.bestPrice ?? -1));
+      break;
+    case "drop":
+      items.sort((a, b) => (a.dayPct ?? 999) - (b.dayPct ?? 999));
+      break;
+    case "rise":
+      items.sort((a, b) => (b.dayPct ?? -999) - (a.dayPct ?? -999));
+      break;
+    case "name":
+      items.sort((a, b) => a.name.localeCompare(b.name));
+      break;
+    case "community":
+      items.sort((a, b) => (b.consensus?.count ?? 0) - (a.consensus?.count ?? 0));
+      break;
+    case "popular":
+      // impression matrix — most viewed products first
+      items.sort((a, b) => (b.views ?? -1) - (a.views ?? -1));
+      break;
+    default: {
+      // trending: activity score = community reports + |day change| + provider coverage
+      const score = (p: ProductCard) =>
+        (p.consensus?.count ?? 0) * 3 +
+        Math.abs(p.dayPct ?? 0) +
+        (p.weekPct != null ? Math.abs(p.weekPct) * 0.4 : 0) +
+        p.providerCount * 0.1;
+      items.sort((a, b) => score(b) - score(a));
+    }
+  }
+
+  const perPage = query.perPage ?? 24;
+  const page = Math.max(1, query.page ?? 1);
+  const total = items.length;
+  const start = (page - 1) * perPage;
+  return { items: items.slice(start, start + perPage), total, page, perPage };
+}
+
+// ---------------------------------------------------------------------------
+// Product facets — powers the products-page filter modal. Facets are CONTEXT-
+// AWARE: they respect the currently selected category/sub so options update
+// together (category select → sub + brand + unit + price range re-derive).
+// Shops are returned ranked by coverage (top 5 shown, total kept so the UI
+// can say "+N more" — we track more than we show).
+// ---------------------------------------------------------------------------
+export type ProductFacets = {
+  shops: { slug: string; name: string; color: string; count: number }[]; // ranked by count desc
+  shopsTotal: number;
+  brands: { name: string; count: number }[];
+  units: { name: string; count: number }[];
+  priceMin: number | null;
+  priceMax: number | null;
+  totalProducts: number;
+};
+
+export async function getProductsFacets(
+  country: CountryRow,
+  ctx: { category?: string; sub?: string } = {}
+): Promise<ProductFacets> {
+  const data = await loadCountryData(country.id);
+  const active = data.products.filter((p) => p.status === "ACTIVE");
+  const scoped = active.filter((p) => {
+    if (ctx.sub) return (p.subSlug ?? p.categorySlug) === ctx.sub;
+    if (ctx.category) return p.categorySlug === ctx.category || p.subSlug === ctx.category;
+    return true;
+  });
+
+  // shop coverage counts
+  const shopCount = new Map<string, number>();
+  for (const p of scoped) {
+    const seen = new Set<string>();
+    for (const l of p.listings) {
+      if (seen.has(l.shop.id)) continue;
+      seen.add(l.shop.id);
+      shopCount.set(l.shop.id, (shopCount.get(l.shop.id) ?? 0) + 1);
+    }
+  }
+  const shopMeta = new Map(data.shops.map((s) => [s.id, s]));
+  const shops = [...shopCount.entries()]
+    .map(([id, count]) => {
+      const s = shopMeta.get(id);
+      return s ? { slug: s.slug, name: s.name, color: s.color, count } : null;
+    })
+    .filter((x): x is NonNullable<typeof x> => x != null)
+    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+
+  // brand + unit facets
+  const brandCount = new Map<string, number>();
+  for (const p of scoped) {
+    if (!p.brand) continue;
+    brandCount.set(p.brand, (brandCount.get(p.brand) ?? 0) + 1);
+  }
+  const unitCount = new Map<string, number>();
+  for (const p of scoped) {
+    unitCount.set(p.unit, (unitCount.get(p.unit) ?? 0) + 1);
+  }
+
+  // price range over best prices
+  const prices = scoped
+    .map((p) => {
+      const latest = p.listings.map((l) => latestOf(l)).filter((x): x is NonNullable<typeof x> => x != null);
+      const inStock = latest.filter((x) => x.inStock);
+      const pool = inStock.length ? inStock : latest;
+      return pool.length ? Math.min(...pool.map((x) => x.price)) : null;
+    })
+    .filter((x): x is number => x != null);
+
+  return {
+    shops,
+    shopsTotal: shops.length,
+    brands: [...brandCount.entries()]
+      .map(([name, count]) => ({ name, count }))
+      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
+      .slice(0, 14),
+    units: [...unitCount.entries()]
+      .map(([name, count]) => ({ name, count }))
+      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
+      .slice(0, 14),
+    priceMin: prices.length ? Math.floor(Math.min(...prices)) : null,
+    priceMax: prices.length ? Math.ceil(Math.max(...prices)) : null,
+    totalProducts: scoped.length,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Product detail (SEO page + modal quick view)
+// ---------------------------------------------------------------------------
+export type ProviderRow = {
+  shop: ShopBrief;
+  price: number;
+  prevPrice: number | null;
+  day: string;
+  inStock: boolean;
+  url: string | null;
+  series: { d: string; v: number }[];
+};
+
+export type ReportRow = {
+  id: string;
+  userName: string;
+  reporterLevel: string | null; // community trust badge (TRUSTED / TOP / …)
+  shopName: string | null;
+  price: number;
+  channel: string;
+  storeName: string | null;
+  location: string | null;
+  note: string | null;
+  createdAt: string;
+};
+
+export type TraceEvent = {
+  id: string;
+  kind: "SYNC" | "COMMUNITY";
+  day: string; // YYYY-MM-DD
+  shopName: string | null;
+  from: number | null;
+  to: number;
+  inStock: boolean;
+  url: string | null;
+  userName: string | null;
+  channel: string | null;
+  location: string | null;
+  syncMode: string | null;
+  createdAt: string;
+};
+
+export type ProductDetail = {
+  product: {
+    id: string;
+    slug: string;
+    name: string;
+    brand: string | null;
+    unit: string;
+    emoji: string;
+    imageUrl: string | null;
+    unitPriceLabel: string | null;
+    description: string | null;
+    note: string | null;
+    origin: string;
+    categorySlug: string;
+    categoryName: string;
+    categoryEmoji: string;
+    subSlug: string | null;
+    subName: string | null;
+    firstTracked: string | null;
+    listedByName: string | null;
+  };
+  providers: ProviderRow[];
+  bestPrice: number | null;
+  bestShop: ShopBrief | null;
+  bestInStock: boolean;
+  low30: number | null;
+  high30: number | null;
+  dayChange: number | null;
+  dayPct: number | null;
+  weekPct: number | null;
+  providerCount: number;
+  consensus: Consensus;
+  consensusWindow: number;
+  reports: ReportRow[];
+  communitySeries: { d: string; v: number }[];
+  bestSeries: { d: string; v: number }[];
+  related: ProductCard[];
+  reportCount: number;
+  metrics: { views: number; linkOpens: number } | null;
+  watchers: number;
+  isWatched: boolean; // current user has this product favorited
+  viewerTarget: number | null; // current user's target-price alert for this product
+  trace: TraceEvent[]; // price trail — how the price got here (transparency)
+  // subcategory-level META (from the product meta map) — powers the "About /
+  // details" panel: canonical units, known brands, keywords and the sanity
+  // price range for this subcategory
+  meta: {
+    units: string[];
+    brands: string[];
+    keywords: string[];
+    priceMin: number | null;
+    priceMax: number | null;
+  } | null;
+};
+
+export async function getProductDetail(
+  country: CountryRow,
+  slug: string,
+  consensusWindow = 30,
+  viewerId?: string
+): Promise<ProductDetail | null> {
+  const data = await loadCountryData(country.id);
+  const product = data.products.find((p) => p.slug === slug && p.status !== "HIDDEN");
+  if (!product) return null;
+  const axis = data.axis;
+
+  const providers: ProviderRow[] = product.listings
+    .map((l) => {
+      const latest = latestOf(l);
+      if (!latest) return null;
+      const prevIdx = l.days.length - 2;
+      const prevDay = prevIdx >= 0 ? l.days[prevIdx] : null;
+      const prevPrice = prevDay ? l.series.get(prevDay)!.price : null;
+      const series: { d: string; v: number }[] = [];
+      for (const day of axis) {
+        const p = priceOn(l, day);
+        if (p != null) series.push({ d: day, v: p });
+      }
+      return {
+        shop: l.shop,
+        price: latest.price,
+        prevPrice,
+        day: latest.day,
+        inStock: latest.inStock,
+        url: l.url,
+        series,
+      } satisfies ProviderRow;
+    })
+    .filter((x): x is ProviderRow => x != null)
+    .sort((a, b) => a.price - b.price);
+
+  const inStockPool = providers.filter((p) => p.inStock);
+  const best = (inStockPool.length ? inStockPool : providers)[0] ?? null;
+
+  const card = toCard(product, data, axis, consensusWindow, country.currencySymbol);
+
+  const productReports = data.reports.filter((r) => r.productId === product.id);
+  const shopById = new Map(data.shops.map((s) => [s.id, s]));
+  const trust = await getReporterTrust(country);
+  const reports: ReportRow[] = productReports.slice(0, 12).map((r) => ({
+    id: r.id,
+    userName: r.userName,
+    reporterLevel: trust.get(r.userId)?.level ?? null,
+    shopName: r.shopId ? shopById.get(r.shopId)?.name ?? null : null,
+    price: r.price,
+    channel: r.channel,
+    storeName: r.storeName,
+    location: r.location,
+    note: r.note,
+    createdAt: r.createdAt.toISOString(),
+  }));
+
+  // community daily mode series (for the chart overlay)
+  const communitySeries: { d: string; v: number }[] = [];
+  for (const day of axis) {
+    const dayStart = new Date(day + "T00:00:00Z").getTime();
+    const dayEnd = dayStart + 24 * 3600 * 1000;
+    const rows = productReports.filter(
+      (r) => r.createdAt.getTime() >= dayStart && r.createdAt.getTime() < dayEnd
+    );
+    if (!rows.length) continue;
+    const counts = new Map<number, number>();
+    for (const r of rows) {
+      const k = Math.round(r.price);
+      counts.set(k, (counts.get(k) ?? 0) + 1);
+    }
+    let mode = 0, bestC = -1;
+    for (const [price, count] of counts) {
+      if (count > bestC) { mode = price; bestC = count; }
+    }
+    communitySeries.push({ d: day, v: mode });
+  }
+
+  const listedBy = product.origin === "COMMUNITY"
+    ? await db.user.findFirst({ where: { listedProducts: { some: { id: product.id } } }, select: { name: true } })
+    : null;
+
+  // impression matrix + watch state
+  const [metricRow, favRows] = await Promise.all([
+    db.productMetric.findUnique({ where: { productId: product.id } }),
+    db.favorite.findMany({ where: { productId: product.id }, select: { userId: true, targetPrice: true } }),
+  ]);
+  const watchers = favRows.length;
+  const viewerFav = viewerId ? favRows.find((f) => f.userId === viewerId) : undefined;
+  const isWatched = Boolean(viewerFav);
+  const viewerTarget = viewerFav?.targetPrice ?? null;
+
+  // price trail — every sync price CHANGE + every community report (transparency):
+  // shows exactly how the price reached today's number, with backlinks to sources.
+  const trace: TraceEvent[] = [];
+  for (const l of product.listings) {
+    let prev: number | null = null;
+    for (const day of l.days) {
+      const rec = l.series.get(day)!;
+      if (prev == null || rec.price !== prev) {
+        trace.push({
+          id: `sync-${l.listingId}-${day}`,
+          kind: "SYNC",
+          day,
+          shopName: l.shop.name,
+          from: prev,
+          to: rec.price,
+          inStock: rec.inStock,
+          url: l.url,
+          userName: null,
+          channel: null,
+          location: null,
+          syncMode: null,
+          createdAt: day,
+        });
+      }
+      prev = rec.price;
+    }
+  }
+  for (const r of productReports) {
+    trace.push({
+      id: `rep-${r.id}`,
+      kind: "COMMUNITY",
+      day: r.createdAt.toISOString().slice(0, 10),
+      shopName: null,
+      from: null,
+      to: r.price,
+      inStock: true,
+      url: null,
+      userName: r.userName,
+      channel: r.channel,
+      location: r.storeName ?? r.location,
+      syncMode: null,
+      createdAt: r.createdAt.toISOString(),
+    });
+  }
+  trace.sort((a, b) => (a.day === b.day ? b.createdAt.localeCompare(a.createdAt) : b.day.localeCompare(a.day)));
+  const traceLimited = trace.slice(0, 40);
+
+  // subcategory-level meta for the details panel
+  const metaRow = await db.categoryMeta.findFirst({
+    where: { category: { slug: product.leafSlug, countryId: country.id } },
+  });
+  let meta: ProductDetail["meta"] = null;
+  if (metaRow) {
+    const parse = (raw: string | null): string[] => {
+      try {
+        const arr = JSON.parse(raw ?? "[]");
+        return Array.isArray(arr) ? arr.map(String).slice(0, 6) : [];
+      } catch {
+        return [];
+      }
+    };
+    meta = {
+      units: parse(metaRow.units),
+      brands: parse(metaRow.brands),
+      keywords: parse(metaRow.keywords),
+      priceMin: metaRow.priceMin,
+      priceMax: metaRow.priceMax,
+    };
+  }
+
+  const dayKeys = product.listings.flatMap((l) => l.days).sort();
+  const firstTracked = dayKeys.length ? dayKeys[0] : null;
+
+  const relatedCards = data.products
+    .filter((p) => p.id !== product.id && p.leafSlug === product.leafSlug && p.status === "ACTIVE")
+    .map((p) => toCard(p, data, axis, consensusWindow, country.currencySymbol))
+    .sort((a, b) => (b.consensus?.count ?? 0) - (a.consensus?.count ?? 0))
+    .slice(0, 5);
+
+  return {
+    product: {
+      id: product.id,
+      slug: product.slug,
+      name: product.name,
+      brand: product.brand,
+      unit: product.unit,
+      emoji: product.emoji,
+      imageUrl: product.imageUrl,
+      unitPriceLabel: card.unitPriceLabel,
+      description: product.description,
+      note: product.note,
+      origin: product.origin,
+      categorySlug: product.categorySlug,
+      categoryName: product.categoryName,
+      categoryEmoji: product.categoryEmoji,
+      subSlug: product.subSlug,
+      subName: product.subName,
+      firstTracked,
+      listedByName: listedBy?.name ?? null,
+    },
+    providers,
+    bestPrice: best?.price ?? null,
+    bestShop: best?.shop ?? null,
+    bestInStock: best?.inStock ?? false,
+    low30: card.low30,
+    high30: card.high30,
+    dayChange: card.dayChange,
+    dayPct: card.dayPct,
+    weekPct: card.weekPct,
+    providerCount: providers.length,
+    consensus: card.consensus,
+    consensusWindow,
+    reports,
+    communitySeries,
+    bestSeries: card.spark,
+    related: relatedCards,
+    reportCount: productReports.length,
+    metrics: metricRow ? { views: metricRow.views, linkOpens: metricRow.linkOpens } : null,
+    watchers,
+    isWatched,
+    viewerTarget,
+    trace: traceLimited,
+    meta,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Price changes (date-wise)
+// ---------------------------------------------------------------------------
+export type ChangeRow = {
+  productId: string;
+  productSlug: string;
+  productName: string;
+  emoji: string;
+  unit: string;
+  categorySlug: string;
+  categoryName: string;
+  shop: ShopBrief;
+  from: number;
+  to: number;
+  change: number;
+  pct: number;
+};
+
+export async function getPriceChanges(
+  country: CountryRow,
+  opts: { date?: string; dir?: "all" | "up" | "down"; category?: string; mode?: "day" | "range"; from?: string; to?: string },
+  limit = 200
+): Promise<{ date: string; from: string; to: string; mode: "day" | "range"; rows: ChangeRow[]; ups: number; downs: number; flats: number; availableDates: string[] }> {
+  const data = await loadCountryData(country.id);
+  const axis = data.axis;
+  const mode: "day" | "range" = opts.mode === "range" ? "range" : "day";
+
+  // ---- range mode: compare ANY two dates (from → to) -------------------
+  if (mode === "range") {
+    const sorted = [...axis].sort();
+    let to = opts.to && sorted.includes(opts.to) ? opts.to : sorted[sorted.length - 1];
+    let from = opts.from && sorted.includes(opts.from) ? opts.from : sorted[0];
+    if (from > to) [from, to] = [to, from];
+
+    const rows: ChangeRow[] = [];
+    for (const p of data.products) {
+      if (p.status !== "ACTIVE") continue;
+      for (const l of p.listings) {
+        const cur = l.series.get(to);
+        if (!cur) continue;
+        // value at (or before) the 'from' date is the baseline
+        const baseVal = valueOnOrBefore(l, from);
+        if (baseVal == null || baseVal === cur.price) continue;
+        if (opts.category && p.categorySlug !== opts.category) continue;
+        const change = cur.price - baseVal;
+        const pct = (change / baseVal) * 100;
+        if (opts.dir === "up" && change <= 0) continue;
+        if (opts.dir === "down" && change >= 0) continue;
+        rows.push({
+          productId: p.id,
+          productSlug: p.slug,
+          productName: p.name,
+          emoji: p.emoji,
+          unit: p.unit,
+          categorySlug: p.categorySlug,
+          categoryName: p.categoryName,
+          shop: l.shop,
+          from: baseVal,
+          to: cur.price,
+          change,
+          pct,
+        });
+      }
+    }
+    rows.sort((a, b) => Math.abs(b.pct) - Math.abs(a.pct));
+    const ups = rows.filter((r) => r.change > 0).length;
+    const downs = rows.filter((r) => r.change < 0).length;
+    const allCount = data.products.reduce(
+      (acc, p) => acc + p.listings.filter((l) => l.series.has(to)).length,
+      0
+    );
+    return {
+      date: to,
+      from,
+      to,
+      mode,
+      rows: rows.slice(0, limit),
+      ups,
+      downs,
+      flats: Math.max(0, allCount - ups - downs),
+      availableDates: axis.slice().reverse(),
+    };
+  }
+
+  // ---- day mode: latest snapshot vs previous day ------------------------
+  let date = opts.date ?? axis[axis.length - 1];
+  if (!axis.includes(date)) {
+    // find nearest earlier date
+    const earlier = axis.filter((d) => data.products.some((p) => p.listings.some((l) => l.series.has(d))));
+    date = earlier.length ? earlier[earlier.length - 1] : axis[axis.length - 1];
+  }
+  const prevDate = [...axis].reverse().find((d) => d < date) ?? null;
+
+  const rows: ChangeRow[] = [];
+  for (const p of data.products) {
+    if (p.status !== "ACTIVE") continue;
+    for (const l of p.listings) {
+      const cur = l.series.get(date);
+      if (!cur) continue;
+      const prevVal = prevDate ? valueOnOrBefore(l, prevDate) : null;
+      if (prevVal == null || prevVal === cur.price) continue;
+      if (opts.category && p.categorySlug !== opts.category) continue;
+      const change = cur.price - prevVal;
+      const pct = (change / prevVal) * 100;
+      if (opts.dir === "up" && change <= 0) continue;
+      if (opts.dir === "down" && change >= 0) continue;
+      rows.push({
+        productId: p.id,
+        productSlug: p.slug,
+        productName: p.name,
+        emoji: p.emoji,
+        unit: p.unit,
+        categorySlug: p.categorySlug,
+        categoryName: p.categoryName,
+        shop: l.shop,
+        from: prevVal,
+        to: cur.price,
+        change,
+        pct,
+      });
+    }
+  }
+  rows.sort((a, b) => Math.abs(b.pct) - Math.abs(a.pct));
+
+  const ups = rows.filter((r) => r.change > 0).length;
+  const downs = rows.filter((r) => r.change < 0).length;
+  const allCount = data.products.reduce(
+    (acc, p) => acc + p.listings.filter((l) => l.series.has(date)).length,
+    0
+  );
+
+  return {
+    date,
+    from: prevDate ?? date,
+    to: date,
+    mode,
+    rows: rows.slice(0, limit),
+    ups,
+    downs,
+    flats: Math.max(0, allCount - ups - downs),
+    availableDates: axis.slice().reverse(),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Trends
+// ---------------------------------------------------------------------------
+export type TrendsData = {
+  marketIndex: { d: string; v: number }[];
+  categoryIndexes: { slug: string; name: string; emoji: string; series: { d: string; v: number }[]; change7: number | null }[];
+  moversUp: ProductCard[];
+  moversDown: ProductCard[];
+  volatile: { name: string; slug: string; emoji: string; vol: number; unit: string }[];
+  shopIndexes: { name: string; slug: string; color: string; series: { d: string; v: number }[]; change7: number | null; listings: number }[];
+  stats: { products: number; dropping: number; rising: number; avgDayPct: number | null };
+};
+
+function pctChangeLast(series: { d: string; v: number }[], span: number): number | null {
+  if (series.length < 2) return null;
+  const last = series[series.length - 1].v;
+  const target = series.length >= span + 1 ? series[series.length - 1 - span].v : series[0].v;
+  if (!target) return null;
+  return ((last - target) / target) * 100;
+}
+
+function indexSeries(input: { d: string; v: number }[][]): { d: string; v: number }[] {
+  // normalized index (first common day = 100), only days where >=1 series has data
+  const byDay = new Map<string, number[]>();
+  for (const s of input) {
+    for (const point of s) {
+      const arr = byDay.get(point.d) ?? [];
+      arr.push(point.v);
+      byDay.set(point.d, arr);
+    }
+  }
+  const days = [...byDay.keys()].sort();
+  if (!days.length) return [];
+  const baseVals = byDay.get(days[0])!;
+  const base = baseVals.reduce((a, b) => a + b, 0) / baseVals.length;
+  if (!base) return [];
+  return days.map((d) => ({
+    d,
+    v: +(byDay.get(d)!.reduce((a, b) => a + b, 0) / byDay.get(d)!.length / base * 100).toFixed(2),
+  }));
+}
+
+export async function getTrends(country: CountryRow, consensusWindow = 30): Promise<TrendsData> {
+  const data = await loadCountryData(country.id);
+  const axis = data.axis;
+  const cards = data.products.filter((p) => p.status === "ACTIVE").map((p) => toCard(p, data, axis, consensusWindow, country.currencySymbol));
+
+  const marketIndex = indexSeries(cards.map((c) => c.spark));
+
+  const catMap = new Map<string, { name: string; emoji: string; series: { d: string; v: number }[] }>();
+  for (const c of cards) {
+    const cur = catMap.get(c.categorySlug) ?? { name: c.categoryName, emoji: c.categoryEmoji, series: [] };
+    catMap.set(c.categorySlug, cur);
+  }
+  const seriesByCat = new Map<string, { d: string; v: number }[][]>();
+  for (const p of data.products.filter((p) => p.status === "ACTIVE")) {
+    const arr = seriesByCat.get(p.categorySlug) ?? [];
+    arr.push(bestSeriesFor(p, axis));
+    seriesByCat.set(p.categorySlug, arr);
+  }
+  const categoryIndexes = [...catMap.entries()]
+    .map(([slug, meta]) => {
+      const series = indexSeries(seriesByCat.get(slug) ?? []);
+      return { slug, name: meta.name, emoji: meta.emoji, series, change7: pctChangeLast(series, 7) };
+    })
+    .filter((c) => c.series.length > 1)
+    .sort((a, b) => (b.change7 ?? 0) - (a.change7 ?? 0));
+
+  const moversDown = [...cards].filter((c) => (c.dayPct ?? 0) < 0).sort((a, b) => (a.dayPct ?? 0) - (b.dayPct ?? 0)).slice(0, 6);
+  const moversUp = [...cards].filter((c) => (c.dayPct ?? 0) > 0).sort((a, b) => (b.dayPct ?? 0) - (a.dayPct ?? 0)).slice(0, 6);
+
+  const volatile = data.products
+    .filter((p) => p.status === "ACTIVE" && p.listings.length)
+    .map((p) => {
+      const series = bestSeriesFor(p, axis);
+      const rets: number[] = [];
+      for (let i = 1; i < series.length; i++) {
+        if (series[i - 1].v > 0) rets.push((series[i].v - series[i - 1].v) / series[i - 1].v);
+      }
+      const mean = rets.length ? rets.reduce((a, b) => a + b, 0) / rets.length : 0;
+      const vol = rets.length
+        ? Math.sqrt(rets.reduce((a, b) => a + (b - mean) * (b - mean), 0) / rets.length) * 100
+        : 0;
+      return { name: p.name, slug: p.slug, emoji: p.emoji, unit: p.unit, vol: +vol.toFixed(2) };
+    })
+    .sort((a, b) => b.vol - a.vol)
+    .slice(0, 6);
+
+  // shop price index: avg of (price / first-day price) * 100 across its listings
+  const shopAgg = new Map<string, { name: string; slug: string; color: string; perListing: { d: string; v: number }[][]; listings: number }>();
+  for (const p of data.products.filter((p) => p.status === "ACTIVE")) {
+    for (const l of p.listings) {
+      const first = l.days.length ? l.series.get(l.days[0])!.price : null;
+      if (!first) continue;
+      const series: { d: string; v: number }[] = [];
+      for (const day of l.days) {
+        const price = l.series.get(day)!.price;
+        series.push({ d: day, v: +(price / first).toFixed(4) });
+      }
+      const cur = shopAgg.get(l.shop.id) ?? { name: l.shop.name, slug: l.shop.slug, color: l.shop.color, perListing: [], listings: 0 };
+      cur.perListing.push(series);
+      cur.listings += 1;
+      shopAgg.set(l.shop.id, cur);
+    }
+  }
+  const shopIndexes = [...shopAgg.values()]
+    .map((s) => {
+      const byDay = new Map<string, number[]>();
+      for (const series of s.perListing) {
+        for (const pt of series) {
+          const arr = byDay.get(pt.d) ?? [];
+          arr.push(pt.v);
+          byDay.set(pt.d, arr);
+        }
+      }
+      const days = [...byDay.keys()].sort();
+      const series = days.map((d) => ({
+        d,
+        v: +(byDay.get(d)!.reduce((a, b) => a + b, 0) / byDay.get(d)!.length * 100).toFixed(2),
+      }));
+      return { name: s.name, slug: s.slug, color: s.color, series, change7: pctChangeLast(series, 7), listings: s.listings };
+    })
+    .sort((a, b) => b.listings - a.listings);
+
+  const dayPcts = cards.map((c) => c.dayPct).filter((p): p is number => p != null);
+  const stats = {
+    products: cards.length,
+    dropping: dayPcts.filter((p) => p < 0).length,
+    rising: dayPcts.filter((p) => p > 0).length,
+    avgDayPct: dayPcts.length ? +(dayPcts.reduce((a, b) => a + b, 0) / dayPcts.length).toFixed(2) : null,
+  };
+
+  return { marketIndex, categoryIndexes, moversUp, moversDown, volatile, shopIndexes, stats };
+}
+
+// ---------------------------------------------------------------------------
+// Country home
+// ---------------------------------------------------------------------------
+export type HomeData = {
+  stats: { products: number; shops: number; todayUpdates: number; reports30: number };
+  bestPicks: ProductCard[];
+  drops: ProductCard[];
+  trending: ProductCard[]; // impression matrix — most viewed right now
+  marketIndex: { d: string; v: number }[];
+  marketChange7: number | null;
+  categoryHeat: { slug: string; name: string; emoji: string; change7: number | null; count: number }[];
+  communityPulse: {
+    id: string;
+    userName: string;
+    productName: string;
+    productSlug: string;
+    emoji: string;
+    price: number;
+    note: string | null;
+    createdAt: string;
+  }[];
+  topConsensus: ProductCard[];
+  categories: { slug: string; name: string; emoji: string; count: number }[];
+  exchange: { open: number; bids: number; producers: number } | null;
+};
+
+export async function getHomeData(country: CountryRow, consensusWindow = 30): Promise<HomeData> {
+  const data = await loadCountryData(country.id);
+  const axis = data.axis;
+  const cards = data.products.filter((p) => p.status === "ACTIVE").map((p) => toCard(p, data, axis, consensusWindow, country.currencySymbol));
+
+  const today = axis[axis.length - 1];
+  const todayUpdates = data.products.reduce(
+    (acc, p) => acc + p.listings.filter((l) => l.series.has(today)).length,
+    0
+  );
+
+  // best picks: close to 30d low OR dropping today, in stock
+  const score = (c: ProductCard) => {
+    const nearLow = c.low30 && c.bestPrice ? ((c.low30 - c.bestPrice) / c.low30) * 100 : 0;
+    return nearLow * 2 + Math.max(0, -(c.dayPct ?? 0)) + (c.consensus ? 3 : 0);
+  };
+  const bestPicks = [...cards]
+    .filter((c) => c.bestPrice != null && (c.bestInStock || c.providerCount > 0))
+    .sort((a, b) => score(b) - score(a))
+    .slice(0, 6);
+
+  const drops = [...cards]
+    .filter((c) => (c.dayPct ?? 0) < -0.1)
+    .sort((a, b) => (a.dayPct ?? 0) - (b.dayPct ?? 0))
+    .slice(0, 6);
+
+  // trending: most viewed (impression matrix)
+  const trending = [...cards]
+    .filter((c) => (c.views ?? 0) > 0)
+    .sort((a, b) => (b.views ?? 0) - (a.views ?? 0))
+    .slice(0, 6);
+
+  const marketIndex = indexSeries(cards.map((c) => c.spark));
+
+  const catCount = new Map<string, number>();
+  for (const c of cards) catCount.set(c.categorySlug, (catCount.get(c.categorySlug) ?? 0) + 1);
+
+  const trendsCats = new Map<string, { name: string; emoji: string; series: { d: string; v: number }[] }>();
+  const seriesByCat = new Map<string, { d: string; v: number }[][]>();
+  for (const p of data.products.filter((p) => p.status === "ACTIVE")) {
+    const arr = seriesByCat.get(p.categorySlug) ?? [];
+    arr.push(bestSeriesFor(p, axis));
+    seriesByCat.set(p.categorySlug, arr);
+    const cat = p.categorySlug;
+    if (!trendsCats.has(cat)) trendsCats.set(cat, { name: p.categoryName, emoji: p.categoryEmoji, series: [] });
+  }
+  const categoryHeat = [...trendsCats.entries()].map(([slug, meta]) => {
+    const series = indexSeries(seriesByCat.get(slug) ?? []);
+    return { slug, name: meta.name, emoji: meta.emoji, change7: pctChangeLast(series, 7), count: catCount.get(slug) ?? 0 };
+  }).sort((a, b) => (b.change7 ?? -999) - (a.change7 ?? -999));
+
+  const shopById = new Map(data.shops.map((s) => [s.id, s]));
+  const prodById = new Map(data.products.map((p) => [p.id, p]));
+  const communityPulse = data.reports.slice(0, 6).map((r) => {
+    const p = prodById.get(r.productId)!;
+    return {
+      id: r.id,
+      userName: r.userName,
+      productName: p.name,
+      productSlug: p.slug,
+      emoji: p.emoji,
+      price: r.price,
+      note: r.note,
+      createdAt: r.createdAt.toISOString(),
+    };
+  });
+
+  const topConsensus = [...cards]
+    .filter((c) => c.consensus)
+    .sort((a, b) => (b.consensus?.count ?? 0) - (a.consensus?.count ?? 0))
+    .slice(0, 3);
+
+  const categories = [...trendsCats.entries()]
+    .map(([slug, meta]) => ({ slug, name: meta.name, emoji: meta.emoji, count: catCount.get(slug) ?? 0 }))
+    .sort((a, b) => b.count - a.count);
+
+  return {
+    stats: {
+      products: cards.length,
+      shops: data.shops.length,
+      todayUpdates,
+      reports30: data.reports.length,
+    },
+    bestPicks,
+    drops,
+    trending,
+    marketIndex,
+    marketChange7: pctChangeLast(marketIndex, 7),
+    categoryHeat,
+    communityPulse,
+    topConsensus,
+    categories,
+    exchange: null, // filled by the page via getExchangeSummary
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Shops overview
+// ---------------------------------------------------------------------------
+export type ShopOverview = ShopBrief & {
+  siteCategory: string;
+  status: string;
+  listings: number;
+  lastSyncAt: string | null;
+  lastSyncStatus: string | null;
+  avgVsMarket: number | null; // avg % vs market best across shared products
+  country: string;
+};
+
+export async function getShopsOverview(country: CountryRow): Promise<ShopOverview[]> {
+  const data = await loadCountryData(country.id);
+  const shops = await db.shop.findMany({
+    where: { countryId: country.id, status: { in: ["ACTIVE", "PENDING"] } },
+    orderBy: { name: "asc" },
+  });
+
+  // avg price vs market best
+  const relByShop = new Map<string, number[]>();
+  for (const p of data.products.filter((p) => p.status === "ACTIVE" && p.listings.length > 1)) {
+    const latest = p.listings
+      .map((l) => ({ shopId: l.shop.id, price: latestOf(l)?.price ?? null, inStock: latestOf(l)?.inStock ?? false }))
+      .filter((x): x is { shopId: string; price: number; inStock: boolean } => x.price != null);
+    const market = Math.min(...latest.filter((x) => x.inStock).length ? latest.filter((x) => x.inStock).map((x) => x.price) : latest.map((x) => x.price));
+    if (!market) continue;
+    for (const x of latest) {
+      const arr = relByShop.get(x.shopId) ?? [];
+      arr.push(((x.price - market) / market) * 100);
+      relByShop.set(x.shopId, arr);
+    }
+  }
+
+  return shops.map((s) => {
+    const listings = data.products.reduce(
+      (acc, p) => acc + p.listings.filter((l) => l.shop.id === s.id).length,
+      0
+    );
+    const rel = relByShop.get(s.id);
+    return {
+      id: s.id,
+      key: s.key,
+      slug: s.slug,
+      name: s.name,
+      tagline: s.tagline,
+      color: s.color,
+      website: s.website,
+      deliveryMode: s.deliveryMode,
+      deliveryAmount: s.deliveryAmount,
+      deliveryMinOrder: s.deliveryMinOrder,
+      deliveryFreeOver: s.deliveryFreeOver,
+      deliveryNote: s.deliveryNote,
+      siteCategory: s.siteCategory,
+      status: s.status,
+      listings,
+      lastSyncAt: s.lastSyncAt ? s.lastSyncAt.toISOString() : null,
+      lastSyncStatus: s.lastSyncStatus,
+      avgVsMarket: rel && rel.length ? +(rel.reduce((a, b) => a + b, 0) / rel.length).toFixed(1) : null,
+      country: country.slug,
+    };
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Search (header autocomplete)
+// ---------------------------------------------------------------------------
+export async function searchProducts(
+  country: CountryRow,
+  q: string,
+  limit = 8
+): Promise<{ slug: string; name: string; emoji: string; imageUrl: string | null; unit: string; categoryName: string; bestPrice: number | null; bestShop: string | null }[]> {
+  if (!q.trim()) return [];
+  const { items } = await getProductCards(country, { q, perPage: limit + 4 });
+  return items.slice(0, limit).map((c) => ({
+    slug: c.slug,
+    name: c.name,
+    emoji: c.emoji,
+    imageUrl: c.imageUrl,
+    unit: c.unit,
+    categoryName: c.subName ? `${c.categoryName} › ${c.subName}` : c.categoryName,
+    bestPrice: c.bestPrice,
+    bestShop: c.bestShop?.name ?? null,
+  }));
+}
+
+// ---------------------------------------------------------------------------
+// Category directory tree (top categories → subcategories, with product
+// counts and meta-map chips) — powers the mega menu and the directory UI.
+// ---------------------------------------------------------------------------
+export type CategoryNode = {
+  slug: string;
+  name: string;
+  emoji: string;
+  count: number;
+  units: string[]; // meta chips
+  brands: string[]; // meta chips
+  subs: { slug: string; name: string; emoji: string; count: number; units: string[]; brands: string[] }[];
+};
+
+export async function getCategoryTree(country: CountryRow): Promise<CategoryNode[]> {
+  const data = await loadCountryData(country.id);
+  const cats = await db.category.findMany({
+    where: { countryId: country.id, status: "ACTIVE", parentId: null },
+    orderBy: { sortOrder: "asc" },
+    include: { children: { where: { status: "ACTIVE" }, orderBy: { sortOrder: "asc" }, include: { meta: true } }, meta: true },
+  });
+
+  const countByLeaf = new Map<string, number>();
+  for (const p of data.products) {
+    if (p.status !== "ACTIVE") continue;
+    countByLeaf.set(p.leafSlug, (countByLeaf.get(p.leafSlug) ?? 0) + 1);
+  }
+
+  const parseArr = (raw: string | null | undefined): string[] => {
+    if (!raw) return [];
+    try {
+      const arr = JSON.parse(raw);
+      return Array.isArray(arr) ? arr.slice(0, 4).map(String) : [];
+    } catch {
+      return [];
+    }
+  };
+
+  const nodes: CategoryNode[] = [];
+  for (const cat of cats) {
+    const subs = cat.children.map((child) => ({
+      slug: child.slug,
+      name: child.name,
+      emoji: child.emoji,
+      count: countByLeaf.get(child.slug) ?? 0,
+      units: parseArr(child.meta?.units),
+      brands: parseArr(child.meta?.brands),
+    }));
+    const count = (countByLeaf.get(cat.slug) ?? 0) + subs.reduce((a, s) => a + s.count, 0);
+    nodes.push({
+      slug: cat.slug,
+      name: cat.name,
+      emoji: cat.emoji,
+      count,
+      units: parseArr(cat.meta?.units),
+      brands: parseArr(cat.meta?.brands),
+      subs,
+    });
+  }
+  return nodes.filter((n) => n.count > 0 || n.subs.length > 0);
+}
+
+// ---------------------------------------------------------------------------
+// Mega menu payload — ALL nav items open a mega panel. tree + trending
+// (Products), movers + index (Trends), offers + services (Market), provider
+// tiles (Providers). One cached call per country layout render.
+// ---------------------------------------------------------------------------
+export type MegaMenuData = {
+  tree: CategoryNode[];
+  trending: { slug: string; name: string; emoji: string; imageUrl: string | null; bestPrice: number | null; dayPct: number | null; unit: string }[];
+  trends: {
+    marketChange7: number | null;
+    movers: { slug: string; name: string; emoji: string; dayPct: number | null; bestPrice: number | null; unit: string }[];
+    heat: { slug: string; name: string; emoji: string; change7: number | null; count: number }[];
+  };
+  market: {
+    openOffers: number;
+    bids: number;
+    producers: number;
+    services: number;
+    latestOffers: { id: string; title: string; unit: string; askingPrice: number; quantity: number; bids: number; producer: string }[];
+  };
+  providers: {
+    shops: number;
+    byType: { type: string; label: string; emoji: string; count: number; href: string }[];
+    verified: number;
+    services: number;
+  };
+};
+
+export async function getMegaMenuData(country: CountryRow): Promise<MegaMenuData> {
+  const [tree, home] = await Promise.all([getCategoryTree(country), getHomeData(country)]);
+  const trending = home.trending.slice(0, 5).map((t) => ({
+    slug: t.slug,
+    name: t.name,
+    emoji: t.emoji,
+    imageUrl: t.imageUrl,
+    bestPrice: t.bestPrice,
+    dayPct: t.dayPct,
+    unit: t.unit,
+  }));
+
+  // trends panel — movers + category heat
+  const moverCards = [...(home.drops ?? []), ...(home.trending ?? [])].slice(0, 6);
+  const seenSlug = new Set<string>();
+  const movers: MegaMenuData["trends"]["movers"] = [];
+  for (const m of moverCards) {
+    if (seenSlug.has(m.slug) || movers.length >= 5) continue;
+    seenSlug.add(m.slug);
+    movers.push({
+      slug: m.slug, name: m.name, emoji: m.emoji,
+      dayPct: m.dayPct, bestPrice: m.bestPrice, unit: m.unit,
+    });
+  }
+  const trends: MegaMenuData["trends"] = {
+    marketChange7: home.marketChange7,
+    movers,
+    heat: (home.categoryHeat ?? [])
+      .filter((h) => h.count > 0)
+      .slice(0, 6)
+      .map((h) => ({ slug: h.slug, name: h.name, emoji: h.emoji, change7: h.change7, count: h.count })),
+  };
+
+  // market panel — live offers + services
+  const [openOffers, offerRows, servicesCount] = await Promise.all([
+    db.producerOffer.count({ where: { countryId: country.id, status: "OPEN" } }),
+    db.producerOffer.findMany({
+      where: { countryId: country.id, status: "OPEN" },
+      orderBy: { createdAt: "desc" },
+      take: 4,
+      include: { producer: { select: { name: true } }, _count: { select: { bids: true } } },
+    }),
+    db.providerService.count({ where: { status: "ACTIVE" } }),
+  ]);
+  const bids = await db.producerBid.count({
+    where: { offer: { countryId: country.id, status: "OPEN" } },
+  });
+  const producers = await db.user.count({
+    where: { roles: { contains: "PRODUCER" }, active: true },
+  });
+  const market: MegaMenuData["market"] = {
+    openOffers,
+    bids,
+    producers,
+    services: servicesCount,
+    latestOffers: offerRows.map((o) => ({
+      id: o.id,
+      title: o.title,
+      unit: o.unit,
+      askingPrice: o.askingPrice,
+      quantity: o.quantity,
+      bids: o._count.bids,
+      producer: o.producer.name,
+    })),
+  };
+
+  // providers panel — typed directory tiles
+  const [shopsCount, providerGroups, verifiedCount] = await Promise.all([
+    db.shop.count({ where: { countryId: country.id, status: "ACTIVE" } }),
+    db.provider.groupBy({
+      by: ["type"],
+      where: { countryId: country.id, status: "ACTIVE" },
+      _count: { _all: true },
+    }),
+    db.provider.count({ where: { countryId: country.id, status: "ACTIVE", verifiedAt: { not: null } } }),
+  ]);
+  const TYPE_META: Record<string, { label: string; emoji: string; href: string }> = {
+    MANUFACTURER: { label: "Manufacturers", emoji: "🏭", href: "?tab=manufacturers" },
+    DISTRIBUTOR: { label: "Distributors", emoji: "🏬", href: "?tab=distributors" },
+    WHOLESALE: { label: "Wholesale & farms", emoji: "📦", href: "?tab=wholesale" },
+    COLD_STORAGE: { label: "Cold storage", emoji: "❄️", href: "?tab=cold-storage" },
+    TRANSPORT: { label: "Transport", emoji: "🚚", href: "?tab=transport" },
+    FARM: { label: "Farms", emoji: "🌾", href: "?tab=wholesale" },
+  };
+  const providers: MegaMenuData["providers"] = {
+    shops: shopsCount,
+    byType: providerGroups
+      .map((g) => ({
+        type: g.type,
+        ...(TYPE_META[g.type] ?? { label: g.type, emoji: "🔧", href: "" }),
+        count: g._count._all,
+      }))
+      .filter((g) => g.href)
+      .sort((a, b) => b.count - a.count),
+    verified: verifiedCount,
+    services: servicesCount,
+  };
+
+  return { tree, trending, trends, market, providers };
+}
+
+// ---------------------------------------------------------------------------
+// Community reporter trust — how reliable is a member's price reporting?
+//   reports · agreement with consensus · flags against their reports
+//   level: NEW < 3 reports · ACTIVE < 10 · TRUSTED ≥10 & ≥60% agree · TOP ≥25 & ≥80%
+// ---------------------------------------------------------------------------
+export type ReporterTrust = {
+  level: "NEW" | "ACTIVE" | "TRUSTED" | "TOP";
+  score: number; // 0-100
+  reports: number;
+  agreeRate: number | null;
+  flagged: number;
+};
+
+export async function getReporterTrust(country: CountryRow): Promise<Map<string, { level: ReporterTrust["level"]; score: number }>> {
+  const all = await getReporterTrustFull(country);
+  const out = new Map<string, { level: ReporterTrust["level"]; score: number }>();
+  for (const [k, v] of all) out.set(k, { level: v.level, score: v.score });
+  return out;
+}
+
+export async function getReporterTrustFull(country: CountryRow): Promise<Map<string, ReporterTrust>> {
+  return cached(`trust:${country.id}`, async () => {
+    // all-time reports for this country's products
+    const reports = await db.userReport.findMany({
+      where: { product: { countryId: country.id } },
+      select: { id: true, userId: true, productId: true, price: true },
+    });
+    // all-time consensus (mode price) per product
+    const modeByProduct = new Map<string, number>();
+    {
+      const counts = new Map<string, Map<number, number>>();
+      for (const r of reports) {
+        const m = counts.get(r.productId) ?? new Map<number, number>();
+        const k = Math.round(r.price);
+        m.set(k, (m.get(k) ?? 0) + 1);
+        counts.set(r.productId, m);
+      }
+      for (const [pid, m] of counts) {
+        let mode = 0, best = -1;
+        for (const [price, c] of m) if (c > best) { mode = price; best = c; }
+        modeByProduct.set(pid, mode);
+      }
+    }
+    // flags against reports (spam/wrong-price reports target PRICE_REPORT rows)
+    const flags = await db.contentReport.findMany({
+      where: { targetType: "PRICE_REPORT", status: "OPEN" },
+      select: { targetId: true },
+    });
+    const flaggedReportIds = new Set(flags.map((f) => f.targetId));
+
+    const agg = new Map<string, ReporterTrust & { agree: number }>();
+    for (const r of reports) {
+      const mode = modeByProduct.get(r.productId);
+      const agree = mode != null && Math.abs(r.price - mode) <= Math.max(2, mode * 0.03);
+      const cur = agg.get(r.userId) ?? { level: "NEW" as const, score: 0, reports: 0, agreeRate: null, flagged: 0, agree: 0 };
+      cur.reports += 1;
+      if (agree) cur.agree += 1;
+      if (flaggedReportIds.has(r.id)) cur.flagged += 1;
+      agg.set(r.userId, cur);
+    }
+
+    const out = new Map<string, ReporterTrust>();
+    for (const [userId, a] of agg) {
+      const agreeRate = a.reports ? a.agree / a.reports : null;
+      let level: ReporterTrust["level"] = "NEW";
+      if (a.reports >= 25 && (agreeRate ?? 0) >= 0.8) level = "TOP";
+      else if (a.reports >= 10 && (agreeRate ?? 0) >= 0.6) level = "TRUSTED";
+      else if (a.reports >= 3) level = "ACTIVE";
+      const score = Math.round(
+        Math.min(100, a.reports * 2 + (agreeRate ?? 0) * 60 - a.flagged * 10)
+      );
+      out.set(userId, { level, score: Math.max(0, score), reports: a.reports, agreeRate, flagged: a.flagged });
+    }
+    return out;
+  }, 120_000);
+}
+
+// ---------------------------------------------------------------------------
+// Admin overview (global)
+// ---------------------------------------------------------------------------
+export type AdminOverview = {
+  counts: {
+    countries: number;
+    shops: number;
+    shopsPending: number;
+    products: number;
+    productsCommunity: number;
+    productsPending: number;
+    records: number;
+    reports: number;
+    submissionsPending: number;
+    users: number;
+  };
+  syncHealth: {
+    shopId: string;
+    shopName: string;
+    countryFlag: string;
+    status: string;
+    syncEnabled: boolean;
+    lastSyncAt: string | null;
+    lastSyncStatus: string | null;
+    successRate7d: number | null;
+    runs7d: number;
+    mode: string;
+  }[];
+  recentRuns: {
+    id: string;
+    shopName: string;
+    countryFlag: string;
+    status: string;
+    trigger: string;
+    startedAt: string;
+    itemsUpdated: number;
+    durationMs: number;
+  }[];
+  recentSubmissions: {
+    id: string;
+    siteName: string;
+    siteUrl: string;
+    countryFlag: string;
+    submitterName: string;
+    createdAt: string;
+    status: string;
+  }[];
+};
+
+export async function getAdminOverview(): Promise<AdminOverview> {
+  const [countries, shops, products, records, reports, pendingCount, users, runs] = await Promise.all([
+    db.country.count(),
+    db.shop.count(),
+    db.product.count(),
+    db.priceRecord.count(),
+    db.userReport.count(),
+    db.sourceSubmission.count({ where: { status: "PENDING" } }),
+    db.user.count(),
+    db.syncRun.findMany({
+      orderBy: { startedAt: "desc" },
+      take: 8,
+      include: { shop: { include: { country: true } } },
+    }),
+  ]);
+
+  const allShops = await db.shop.findMany({
+    where: { status: { in: ["ACTIVE", "PENDING"] } },
+    include: { country: true },
+    orderBy: { name: "asc" },
+  });
+  const since = addDays(new Date(), -7);
+  const runStats = await db.syncRun.findMany({
+    where: { startedAt: { gte: since } },
+    select: { shopId: true, status: true },
+  });
+
+  const syncHealth = allShops.map((s) => {
+    const rows = runStats.filter((r) => r.shopId === s.id);
+    const ok = rows.filter((r) => r.status === "SUCCESS" || r.status === "PARTIAL").length;
+    return {
+      shopId: s.id,
+      shopName: s.name,
+      countryFlag: s.country.flag,
+      status: s.status,
+      syncEnabled: s.syncEnabled,
+      lastSyncAt: s.lastSyncAt ? s.lastSyncAt.toISOString() : null,
+      lastSyncStatus: s.lastSyncStatus,
+      successRate7d: rows.length ? Math.round((ok / rows.length) * 100) : null,
+      runs7d: rows.length,
+      mode: s.adapterMode,
+    };
+  });
+
+  const submissions = await db.sourceSubmission.findMany({
+    orderBy: { createdAt: "desc" },
+    take: 6,
+    include: { country: true },
+  });
+
+  const [shopsPending, productsCommunity, productsPending] = await Promise.all([
+    db.shop.count({ where: { status: "PENDING" } }),
+    db.product.count({ where: { origin: "COMMUNITY" } }),
+    db.product.count({ where: { status: "PENDING" } }),
+  ]);
+
+  return {
+    counts: {
+      countries,
+      shops,
+      shopsPending,
+      products,
+      productsCommunity,
+      productsPending,
+      records,
+      reports,
+      submissionsPending: pendingCount,
+      users,
+    },
+    syncHealth,
+    recentRuns: runs.map((r) => ({
+      id: r.id,
+      shopName: r.shop.name,
+      countryFlag: r.shop.country.flag,
+      status: r.status,
+      trigger: r.trigger,
+      startedAt: r.startedAt.toISOString(),
+      itemsUpdated: r.itemsUpdated,
+      durationMs: r.durationMs,
+    })),
+    recentSubmissions: submissions.map((s) => ({
+      id: s.id,
+      siteName: s.siteName,
+      siteUrl: s.siteUrl,
+      countryFlag: s.country.flag,
+      submitterName: s.submitterName,
+      createdAt: s.createdAt.toISOString(),
+      status: s.status,
+    })),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Cart (country-level watch basket) — per-product best prices + per-shop totals
+// DELIVERY-AWARE: every shop carries its own delivery charge model
+// (FREE / FIXED flat / PER_KG / PERCENT of subtotal, with min-order and
+// free-over thresholds). The smart plan compares:
+//   · split across shops (each shop charges its own delivery on its slice)
+//   · one shop for everything (a single delivery charge)
+// and recommends whichever is genuinely cheaper after delivery.
+// ---------------------------------------------------------------------------
+export type DeliveryInfo = {
+  mode: string; // FREE | FIXED | PER_KG | PERCENT
+  amount: number;
+  minOrder: number | null;
+  freeOver: number | null;
+  note: string | null;
+};
+
+export type CartSummary = {
+  items: {
+    slug: string;
+    name: string;
+    emoji: string;
+    imageUrl: string | null;
+    unit: string;
+    weightKg: number; // estimated weight for PER_KG delivery pricing
+    bestPrice: number | null;
+    bestShop: { id: string; name: string; color: string } | null;
+    unitPriceLabel: string | null;
+    dayPct: number | null;
+    providerCount: number;
+    consensus: Consensus;
+    providers: { shopId: string; shopName: string; shopColor: string; price: number; inStock: boolean }[];
+  }[];
+  shopTotals: {
+    shopId: string; shopName: string; shopColor: string; total: number | null; complete: number; items: number;
+    delivery: DeliveryInfo | null;
+    deliveryCharge: number | null; // computed for the full basket
+    grandTotal: number | null; // subtotal + delivery (complete baskets only)
+  }[];
+  bestTotal: number | null;
+  // smart shopping list — buy each item at ITS cheapest provider
+  smart: {
+    total: number | null; // sum of per-item best prices (may span shops)
+    cheapestSingleShop: number | null; // cheapest basket from ONE shop
+    savings: number | null; // single-shop − smart (what splitting saves)
+    missing: number; // items without any in-stock provider
+  };
+  // delivery-aware smart plan
+  plan: {
+    // split plan: per-item cheapest provider grouped per shop, each shop's
+    // delivery charge applied to its slice
+    split: {
+      shops: { shopId: string; shopName: string; shopColor: string; subtotal: number; deliveryCharge: number; freeOver?: number | null; note?: string | null }[];
+      itemsTotal: number | null;
+      deliveryTotal: number | null;
+      grandTotal: number | null;
+      shopCount: number;
+    };
+    single: {
+      shopId: string | null;
+      shopName: string | null;
+      shopColor: string | null;
+      subtotal: number | null;
+      deliveryCharge: number | null;
+      grandTotal: number | null;
+    };
+    advice: "split" | "single" | "same" | "none";
+    adviceNote: string; // human explanation for the recommendation
+    savings: number | null; // |split − single| whichever is recommended
+  };
+};
+
+// Estimate the physical weight (kg) of a cart line for PER_KG delivery.
+// Products sold by weight (kg/g units) carry their actual weight; piece/pack
+// items count as 0.5kg each as a reasonable basket-weight approximation.
+function estimateWeightKg(unit: string, qty = 1): number {
+  const u = unit.toLowerCase();
+  const kg = /([\d.]+)\s*kg/.exec(u);
+  if (kg) return parseFloat(kg[1]) * qty;
+  const g = /([\d.]+)\s*(g|gram|gm)\b/.exec(u);
+  if (g) return (parseFloat(g[1]) / 1000) * qty;
+  const lb = /([\d.]+)\s*(lb|pound)/.exec(u);
+  if (lb) return parseFloat(lb[1]) * 0.45 * qty;
+  return 0.5 * qty; // per-piece / per-pack / per-dozen approximation
+}
+
+// Delivery charge for a shop given its model and the slice being ordered.
+function deliveryChargeFor(shop: DeliveryInfo, subtotal: number, weightKg: number): number {
+  if (!shop || shop.mode === "FREE") return 0;
+  if (shop.freeOver != null && subtotal >= shop.freeOver) return 0; // threshold beats the model
+  switch (shop.mode) {
+    case "FIXED":
+      return shop.amount;
+    case "PER_KG":
+      return Math.max(shop.amount * weightKg, subtotal > 0 ? 15 : 0); // small floor keeps per-kg honest
+    case "PERCENT":
+      return Math.max((subtotal * shop.amount) / 100, 10);
+    default:
+      return 0;
+  }
+}
+
+// map a shop brief onto the delivery-only shape
+function toDelivery(shop: ShopBrief | null | undefined): DeliveryInfo | null {
+  if (!shop) return null;
+  return {
+    mode: shop.deliveryMode,
+    amount: shop.deliveryAmount,
+    minOrder: shop.deliveryMinOrder,
+    freeOver: shop.deliveryFreeOver,
+    note: shop.deliveryNote,
+  };
+}
+
+export async function getCartSummary(country: CountryRow, slugs: string[]): Promise<CartSummary> {
+  const data = await loadCountryData(country.id);
+  const axis = data.axis;
+  const items: CartSummary["items"] = [];
+  const shopAgg = new Map<string, { shopId: string; shopName: string; shopColor: string; total: number; complete: number; items: number; weight: number }>();
+
+  for (const slug of slugs) {
+    const product = data.products.find((p) => p.slug === slug && p.status === "ACTIVE");
+    if (!product) continue;
+    const card = toCard(product, data, axis, 30, country.currencySymbol);
+    const providers = product.listings
+      .map((l) => {
+        const latest = latestOf(l);
+        if (!latest) return null;
+        return { shopId: l.shop.id, shopName: l.shop.name, shopColor: l.shop.color, price: latest.price, inStock: latest.inStock, delivery: toDelivery(l.shop) };
+      })
+      .filter((x): x is NonNullable<typeof x> => x != null);
+    items.push({
+      slug: product.slug,
+      name: product.name,
+      emoji: product.emoji,
+      imageUrl: product.imageUrl,
+      unit: product.unit,
+      weightKg: estimateWeightKg(product.unit),
+      bestPrice: card.bestPrice,
+      bestShop: card.bestShop ? { id: card.bestShop.id, name: card.bestShop.name, color: card.bestShop.color } : null,
+      unitPriceLabel: card.unitPriceLabel,
+      dayPct: card.dayPct,
+      providerCount: providers.length,
+      consensus: card.consensus,
+      providers: providers.map(({ delivery, ...rest }) => rest),
+    });
+    const weight = estimateWeightKg(product.unit);
+    for (const pr of providers) {
+      if (!pr.inStock) continue;
+      const cur = shopAgg.get(pr.shopId) ?? {
+        shopId: pr.shopId, shopName: pr.shopName, shopColor: pr.shopColor, total: 0, complete: 0, items: 0, weight: 0,
+      };
+      cur.total += pr.price;
+      cur.complete += 1;
+      cur.items += 1;
+      cur.weight += weight;
+      shopAgg.set(pr.shopId, cur);
+    }
+    // count stock-gaps for shops that carry the product but OOS
+    for (const pr of providers) {
+      if (pr.inStock) continue;
+      const cur = shopAgg.get(pr.shopId) ?? {
+        shopId: pr.shopId, shopName: pr.shopName, shopColor: pr.shopColor, total: 0, complete: 0, items: 0, weight: 0,
+      };
+      cur.items += 1;
+      shopAgg.set(pr.shopId, cur);
+    }
+  }
+
+  // delivery info per shop id
+  const deliveryByShop = new Map<string, DeliveryInfo>();
+  for (const p of data.products) {
+    for (const l of p.listings) {
+      const d = toDelivery(l.shop);
+      if (d) deliveryByShop.set(l.shop.id, d);
+    }
+  }
+
+  const shopTotals: CartSummary["shopTotals"] = [...shopAgg.values()]
+    .map((s) => {
+      const complete = s.complete === items.length && items.length > 0;
+      const delivery = deliveryByShop.get(s.shopId) ?? null;
+      const subtotal = complete ? s.total : null;
+      const deliveryCharge = complete && delivery
+        ? (delivery.minOrder != null && s.total < delivery.minOrder ? null : deliveryChargeFor(delivery, s.total, s.weight))
+        : null;
+      return {
+        shopId: s.shopId, shopName: s.shopName, shopColor: s.shopColor,
+        total: subtotal, complete: s.complete, items: s.items,
+        delivery,
+        deliveryCharge,
+        grandTotal: subtotal != null && deliveryCharge != null ? Math.round((subtotal + deliveryCharge) * 100) / 100 : null,
+      };
+    })
+    .sort((a, b) => (a.grandTotal ?? a.total ?? 1e12) - (b.grandTotal ?? b.total ?? 1e12) || b.complete - a.complete);
+
+  // smart shopping list — per-item bests (in-stock preferred), savings vs
+  // buying the whole basket at the cheapest single shop
+  const inStockBests = items.map((i) => {
+    const pool = i.providers.filter((p) => p.inStock);
+    const use = pool.length ? pool : i.providers;
+    return use.length ? Math.min(...use.map((p) => p.price)) : null;
+  });
+  const smartTotal = inStockBests.every((v) => v != null) ? inStockBests.reduce((a, b) => a! + b!, 0) : null;
+  const cheapestSingleShop = shopTotals.find((s) => s.total != null)?.total ?? null;
+  const missing = inStockBests.filter((v) => v == null).length;
+  const savings =
+    smartTotal != null && cheapestSingleShop != null && cheapestSingleShop > smartTotal
+      ? Math.round((cheapestSingleShop - smartTotal) * 100) / 100
+      : null;
+
+  // ---- delivery-aware smart plan ------------------------------------------
+  // split: per-item cheapest provider (in-stock preferred) grouped by shop
+  const splitShops = new Map<string, { shopId: string; shopName: string; shopColor: string; subtotal: number; weight: number }>();
+  let splitItemsTotal = 0;
+  let splitOk = true;
+  for (const it of items) {
+    const pool = it.providers.filter((p) => p.inStock);
+    const use = pool.length ? pool : it.providers;
+    if (!use.length) { splitOk = false; continue; }
+    // prefer in-stock cheapest; also prefer shops already in the split (fewer
+    // stops) when the price difference is zero — deterministic tie-break
+    let best = use[0];
+    for (const pr of use) {
+      if (pr.price < best.price || (pr.price === best.price && splitShops.has(pr.shopId) && !splitShops.has(best.shopId))) best = pr;
+    }
+    splitItemsTotal += best.price;
+    const cur = splitShops.get(best.shopId) ?? {
+      shopId: best.shopId, shopName: best.shopName, shopColor: best.shopColor, subtotal: 0, weight: 0,
+    };
+    cur.subtotal += best.price;
+    cur.weight += it.weightKg;
+    splitShops.set(best.shopId, cur);
+  }
+  const splitRows = [...splitShops.values()].map((s) => {
+    const delivery = deliveryByShop.get(s.shopId) ?? null;
+    const charge = delivery ? deliveryChargeFor(delivery, s.subtotal, s.weight) : 0;
+    return {
+      shopId: s.shopId, shopName: s.shopName, shopColor: s.shopColor,
+      subtotal: Math.round(s.subtotal * 100) / 100,
+      deliveryCharge: Math.round(charge * 100) / 100,
+      freeOver: delivery?.freeOver ?? null,
+      note: delivery?.note ?? null,
+    };
+  });
+  const splitDeliveryTotal = splitRows.reduce((a, b) => a + b.deliveryCharge, 0);
+  const splitGrand = splitOk && items.length
+    ? Math.round((splitItemsTotal + splitDeliveryTotal) * 100) / 100
+    : null;
+
+  // single: cheapest complete basket incl. its delivery
+  const singleBest = shopTotals.find((s) => s.grandTotal != null) ?? shopTotals.find((s) => s.total != null) ?? null;
+  const single = {
+    shopId: singleBest?.shopId ?? null,
+    shopName: singleBest?.shopName ?? null,
+    shopColor: singleBest?.shopColor ?? null,
+    subtotal: singleBest?.total ?? null,
+    deliveryCharge: singleBest?.deliveryCharge ?? null,
+    grandTotal: singleBest?.grandTotal ?? null,
+  };
+
+  // advice — compare the two real plans
+  let advice: CartSummary["plan"]["advice"] = "none";
+  let adviceNote = "No provider can fill this basket yet — try adding different items.";
+  let planSavings: number | null = null;
+  if (splitGrand != null && single.grandTotal != null) {
+    const diff = Math.round((single.grandTotal - splitGrand) * 100) / 100;
+    if (Math.abs(diff) < 0.51 || splitRows.length <= 1) {
+      advice = "same";
+      adviceNote =
+        splitRows.length > 1
+          ? "Splitting and the best single shop cost about the same after delivery — go with whichever stop is closer."
+          : `${single.shopName ?? "One shop"} already matches the best split price — buy everything there and save a trip.`;
+    } else if (diff > 0) {
+      advice = "split";
+      planSavings = diff;
+      adviceNote = `Split across ${splitRows.length} shops and save ${diff.toFixed(0)} ${country.currency} even after paying ${splitRows.length} delivery charges.`;
+    } else {
+      advice = "single";
+      planSavings = -diff;
+      adviceNote = `Delivery charges eat the item savings — buy the whole basket at ${single.shopName ?? "one shop"} instead (${(-diff).toFixed(0)} ${country.currency} cheaper).`;
+    }
+  } else if (splitGrand != null) {
+    advice = "split";
+    adviceNote = "No single shop carries everything — the split plan is the way to go.";
+  }
+
+  return {
+    items,
+    shopTotals,
+    bestTotal: cheapestSingleShop,
+    smart: { total: smartTotal, cheapestSingleShop, savings, missing },
+    plan: {
+      split: {
+        shops: splitRows,
+        itemsTotal: splitOk && items.length ? Math.round(splitItemsTotal * 100) / 100 : null,
+        deliveryTotal: Math.round(splitDeliveryTotal * 100) / 100,
+        grandTotal: splitGrand,
+        shopCount: splitRows.length,
+      },
+      single,
+      advice,
+      adviceNote,
+      savings: planSavings,
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// User favorites (watch list)
+// ---------------------------------------------------------------------------
+export async function getUserFavorites(userId: string) {
+  const rows = await db.favorite.findMany({
+    where: { userId },
+    orderBy: { createdAt: "desc" },
+    include: {
+      product: {
+        include: {
+          country: { select: { slug: true, name: true, flag: true, currencySymbol: true } },
+          category: { select: { name: true, emoji: true } },
+        },
+      },
+    },
+    take: 60,
+  });
+  return rows;
+}
+
+// ---------------------------------------------------------------------------
+// My activity (/me)
+// ---------------------------------------------------------------------------
+export async function getUserActivity(userId: string) {
+  const [reports, listed, submissions] = await Promise.all([
+    db.userReport.findMany({
+      where: { userId },
+      orderBy: { createdAt: "desc" },
+      take: 50,
+      include: { product: { include: { country: { select: { slug: true, currencySymbol: true, flag: true } } } }, shop: true },
+    }),
+    db.product.findMany({
+      where: { submittedById: userId },
+      orderBy: { createdAt: "desc" },
+      include: { country: { select: { slug: true, flag: true, currencySymbol: true } }, category: true },
+    }),
+    db.sourceSubmission.findMany({
+      where: { submittedById: userId },
+      orderBy: { createdAt: "desc" },
+      include: { country: { select: { flag: true, slug: true } } },
+    }),
+  ]);
+  return { reports, listed, submissions };
+}

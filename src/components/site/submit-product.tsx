@@ -1,0 +1,385 @@
+"use client";
+
+import { useState } from "react";
+import { Loader2, PackagePlus, Plus, X } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger,
+} from "@/components/ui/dialog";
+import {
+  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
+} from "@/components/ui/select";
+import { useToast } from "@/hooks/use-toast";
+import { GuestFields, OtpInlineChallenge, emptyGuest, type GuestState } from "./guest-fields";
+
+const EMOJIS = ["📦", "🍚", "🫗", "🫘", "🍞", "🥕", "🍎", "🥛", "🍗", "🥤", "🧼", "🍯", "🥚", "🧅", "🥔", "🍅"];
+
+type CategoryOption = { slug: string; name: string; emoji: string; subs?: { slug: string; name: string }[] };
+
+export function SubmitProductButton({
+  countrySlug,
+  categories,
+  signedIn,
+  currencySymbol,
+}: {
+  countrySlug: string;
+  categories: CategoryOption[];
+  signedIn: boolean;
+  currencySymbol: string;
+}) {
+  const { toast } = useToast();
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [guest, setGuest] = useState<GuestState>(emptyGuest);
+  const [form, setForm] = useState({ name: "", brand: "", unit: "", description: "", emoji: "📦" });
+  // category: existing slug, or "__new" → reveal the expandable new-category inputs
+  const [category, setCategory] = useState(categories[0]?.slug ?? "");
+  const [newCat, setNewCat] = useState({ name: "", emoji: "📦" });
+  // subcategory: "" = none (top-level), a sub slug, or "__new" → new subcategory
+  const [sub, setSub] = useState("");
+  const [newSub, setNewSub] = useState({ name: "", emoji: "📦" });
+  // optional first price
+  const [firstPrice, setFirstPrice] = useState("");
+  const [storeName, setStoreName] = useState("");
+  const [location, setLocation] = useState("");
+  // OTP challenge (guest with existing email)
+  const [otp, setOtp] = useState<{ email: string; devCode: string | null; code: string } | null>(null);
+
+  const isNewCategory = category === "__new";
+  const cat = categories.find((c) => c.slug === category);
+  const subs = cat?.subs ?? [];
+  const isNewSub = sub === "__new";
+
+  const pickCategory = (slug: string) => {
+    setCategory(slug);
+    setSub("");
+    setNewSub({ name: "", emoji: "📦" });
+  };
+
+  const submit = async (retry?: boolean) => {
+    if (!form.name.trim()) {
+      toast({ title: "Product name is required", variant: "destructive" });
+      return;
+    }
+    if (!category || (isNewCategory && newCat.name.trim().length < 2)) {
+      toast({ title: "Pick a category (or add a new one)", variant: "destructive" });
+      return;
+    }
+    if (isNewSub && newSub.name.trim().length < 2) {
+      toast({ title: "Give the new subcategory a name", variant: "destructive" });
+      return;
+    }
+    setBusy(true);
+    try {
+      const payload: Record<string, unknown> = {
+        ...form,
+        countrySlug,
+        ...((signedIn || retry) ? {} : guest),
+        ...(isNewCategory
+          ? { newCategory: { name: newCat.name.trim(), emoji: newCat.emoji } }
+          : { category, ...(sub && sub !== "__none" && sub !== "__new" ? { sub } : {}) }),
+        ...(isNewSub && !isNewCategory
+          ? { newSubCategory: { name: newSub.name.trim(), emoji: newSub.emoji, parent: category } }
+          : {}),
+        ...(Number(firstPrice) > 0 ? { firstPrice: Number(firstPrice), storeName: storeName.trim() || null, location: location.trim() || null } : {}),
+      };
+      const res = await fetch("/api/products/community", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const json = await res.json();
+      if (json.otpRequired) {
+        setOtp({ email: json.email, devCode: json.devCode ?? null, code: "" });
+        toast({ title: "Confirm your email", description: "We sent a one-time code — enter it to finish your listing." });
+        return;
+      }
+      if (!res.ok) throw new Error(json.error ?? "Failed");
+      toast({
+        title: json.accountCreated ? "Product listed — account created!" : "Product listed!",
+        description:
+          (json.accountCreated ? `We signed you in as ${guest.email}. ` : "") +
+          (json.status === "PENDING"
+            ? "It's queued for admin review — visible to you under My activity."
+            : "It's live in the catalog with a Community badge."),
+      });
+      setOpen(false);
+      setForm({ name: "", brand: "", unit: "", description: "", emoji: "📦" });
+      setCategory(categories[0]?.slug ?? "");
+      setNewCat({ name: "", emoji: "📦" });
+      setSub("");
+      setNewSub({ name: "", emoji: "📦" });
+      setFirstPrice("");
+      setStoreName("");
+      setLocation("");
+      setGuest(emptyGuest);
+      setOtp(null);
+      window.location.reload();
+    } catch (err) {
+      toast({ title: "Could not list product", description: (err as Error).message, variant: "destructive" });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const onSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    void submit();
+  };
+
+  const verifyOtp = async () => {
+    if (!otp || otp.code.length !== 6) return;
+    setBusy(true);
+    try {
+      const res = await fetch("/api/auth/otp/verify", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email: otp.email, code: otp.code }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error ?? "Failed");
+      setOtp(null);
+      await submit(true);
+    } catch (err) {
+      toast({ title: "Code didn't match", description: (err as Error).message, variant: "destructive" });
+      setOtp((o) => (o ? { ...o, code: "" } : o));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button variant="outline" size="sm" className="rounded-full">
+          <PackagePlus className="mr-1 size-3.5" /> List a product
+        </Button>
+      </DialogTrigger>
+      <DialogContent className="max-h-[92vh] max-w-lg overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle className="text-base">List your own product</DialogTitle>
+          <DialogDescription className="text-xs leading-relaxed">
+            Add an item the shops don&apos;t sync yet — local market items, homemade goods, anything with a price.
+            It gets a <span className="font-semibold text-amber-600">Community</span> origin badge, and users can report prices on it.
+            {!signedIn ? " No account yet? One is created when you submit." : ""}
+          </DialogDescription>
+        </DialogHeader>
+        <form onSubmit={onSubmit} className="space-y-3">
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <Label htmlFor="sp-name">Product name *</Label>
+              <Input id="sp-name" placeholder="e.g. Deshi Ghee (Vatir Ghee)" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="sp-brand">Brand (optional)</Label>
+              <Input id="sp-brand" placeholder="e.g. Radhuni" value={form.brand} onChange={(e) => setForm({ ...form, brand: e.target.value })} />
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <Label htmlFor="sp-unit">Unit / size</Label>
+              <Input id="sp-unit" placeholder="e.g. 500 g" value={form.unit} onChange={(e) => setForm({ ...form, unit: e.target.value })} />
+            </div>
+            <div className="space-y-1">
+              <Label>Category *</Label>
+              <Select value={category} onValueChange={pickCategory}>
+                <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {categories.map((c) => (
+                    <SelectItem key={c.slug} value={c.slug}>{c.emoji} {c.name}</SelectItem>
+                  ))}
+                  <SelectItem value="__new">
+                    <span className="flex items-center gap-1.5 font-medium text-primary">
+                      <Plus className="size-3.5" /> Add a new category…
+                    </span>
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+
+          {/* subcategory — appears when the picked category has subcategories */}
+          {!isNewCategory && subs.length ? (
+            <div className="space-y-1">
+              <Label>Subcategory</Label>
+              <Select value={sub} onValueChange={setSub}>
+                <SelectTrigger className="w-full"><SelectValue placeholder="General (no subcategory)" /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__none">General (no subcategory)</SelectItem>
+                  {subs.map((s) => (
+                    <SelectItem key={s.slug} value={s.slug}>{s.name}</SelectItem>
+                  ))}
+                  <SelectItem value="__new">
+                    <span className="flex items-center gap-1.5 font-medium text-primary">
+                      <Plus className="size-3.5" /> New subcategory under {cat?.name}…
+                    </span>
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          ) : null}
+
+          {/* expandable new subcategory */}
+          {isNewSub && !isNewCategory ? (
+            <div className="space-y-2 rounded-xl border border-dashed bg-muted/20 p-3">
+              <div className="flex items-center justify-between">
+                <p className="text-xs font-semibold">New subcategory under {cat?.name}</p>
+                <button
+                  type="button"
+                  onClick={() => setSub("")}
+                  className="flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground"
+                >
+                  <X className="size-3" /> cancel
+                </button>
+              </div>
+              <div className="grid grid-cols-[2fr_1fr] gap-2">
+                <Input
+                  placeholder={`e.g. Leafy greens (inside ${cat?.name ?? "category"})`}
+                  value={newSub.name}
+                  onChange={(e) => setNewSub({ ...newSub, name: e.target.value })}
+                  maxLength={40}
+                  aria-label="New subcategory name"
+                />
+                <div className="flex flex-wrap gap-1">
+                  {["🥬", "🌶️", "🐟", "🧴", "🧺", "🥤"].map((em) => (
+                    <button
+                      key={em}
+                      type="button"
+                      onClick={() => setNewSub({ ...newSub, emoji: em })}
+                      className={`flex size-8 items-center justify-center rounded-lg border text-sm ${newSub.emoji === em ? "border-primary bg-accent" : "bg-card hover:bg-accent"}`}
+                      aria-label={`Icon ${em}`}
+                    >
+                      {em}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <p className="text-[10px] text-muted-foreground">
+                Subcategories keep the directory tidy — new ones appear after a quick admin review.
+              </p>
+            </div>
+          ) : null}
+
+          {/* expandable community category */}
+          {isNewCategory ? (
+            <div className="space-y-2 rounded-xl border border-dashed bg-muted/20 p-3">
+              <div className="flex items-center justify-between">
+                <p className="text-xs font-semibold">New category</p>
+                <button
+                  type="button"
+                  onClick={() => setCategory(categories[0]?.slug ?? "")}
+                  className="flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground"
+                >
+                  <X className="size-3" /> cancel
+                </button>
+              </div>
+              <div className="grid grid-cols-[2fr_1fr] gap-2">
+                <Input
+                  placeholder="e.g. Poultry & Meat"
+                  value={newCat.name}
+                  onChange={(e) => setNewCat({ ...newCat, name: e.target.value })}
+                  maxLength={40}
+                  aria-label="New category name"
+                />
+                <div className="flex flex-wrap gap-1">
+                  {["📦", "🍗", "🥬", "🍎", "🧴", "🧺"].map((em) => (
+                    <button
+                      key={em}
+                      type="button"
+                      onClick={() => setNewCat({ ...newCat, emoji: em })}
+                      className={`flex size-8 items-center justify-center rounded-lg border text-sm ${newCat.emoji === em ? "border-primary bg-accent" : "bg-card hover:bg-accent"}`}
+                      aria-label={`Icon ${em}`}
+                    >
+                      {em}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <p className="text-[10px] text-muted-foreground">
+                Community categories expand the catalog for everyone. New ones appear after a quick admin review.
+              </p>
+            </div>
+          ) : null}
+
+          <div className="space-y-1">
+            <Label htmlFor="sp-desc">Description</Label>
+            <Textarea id="sp-desc" rows={2} placeholder="Short description — what it is, where it's usually sold…" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
+          </div>
+
+          {/* optional first price */}
+          <div className="space-y-2 rounded-xl border bg-muted/20 p-3">
+            <p className="text-xs font-semibold">
+              First price <span className="font-normal text-muted-foreground">(optional — starts the community pool)</span>
+            </p>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+              <Input
+                type="number"
+                min="1"
+                step="0.5"
+                inputMode="decimal"
+                placeholder={`Price (${currencySymbol})`}
+                value={firstPrice}
+                onChange={(e) => setFirstPrice(e.target.value)}
+                aria-label="First price"
+              />
+              <Input
+                placeholder="Store name"
+                value={storeName}
+                onChange={(e) => setStoreName(e.target.value)}
+                maxLength={80}
+                aria-label="Store name"
+              />
+              <Input
+                placeholder="Location"
+                value={location}
+                onChange={(e) => setLocation(e.target.value)}
+                maxLength={120}
+                aria-label="Location"
+                className="col-span-2 sm:col-span-1"
+              />
+            </div>
+          </div>
+
+          <div className="space-y-1">
+            <Label>Icon</Label>
+            <div className="flex flex-wrap gap-1">
+              {EMOJIS.map((em) => (
+                <button
+                  key={em}
+                  type="button"
+                  onClick={() => setForm({ ...form, emoji: em })}
+                  className={`flex size-9 items-center justify-center rounded-lg border text-lg ${form.emoji === em ? "border-primary bg-accent" : "bg-card hover:bg-accent"}`}
+                  aria-label={`Icon ${em}`}
+                >
+                  {em}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {otp ? (
+            <OtpInlineChallenge
+              email={otp.email}
+              code={otp.code}
+              setCode={(v) => setOtp((o) => (o ? { ...o, code: v } : o))}
+              busy={busy}
+              onVerify={verifyOtp}
+              onCancel={() => setOtp(null)}
+              devCode={otp.devCode}
+              idPrefix="sp-oc"
+            />
+          ) : !signedIn ? (
+            <GuestFields guest={guest} setGuest={setGuest} idPrefix="gp" />
+          ) : null}
+
+          <Button type="submit" disabled={busy} className="w-full rounded-full">
+            {busy ? <Loader2 className="size-4 animate-spin" /> : <PackagePlus className="size-4" />} List product
+          </Button>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
