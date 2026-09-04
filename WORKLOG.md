@@ -45,15 +45,15 @@ and admin workflows in the rendered application.
 - [x] Retired `/dash`, `/tools`, and `/feedback` pages now return 404 instead
       of redirecting through compatibility shells; internal links use canonical paths.
 
-The web completion gate passed on 2026-09-04. The later mobile phase remains
-separate and deferred as requested.
+The web completion gate passed on 2026-09-04. The mobile app is outside the
+active objective and remains a separate deferred backlog phase as requested.
 
 ## Later phase: mobile app
 
-Mobile delivery starts only after the web completion gate passes. Reuse the
+Mobile delivery starts only when it is explicitly resumed as a future goal. Reuse the
 same stable backend, authentication, and workflow contracts; do not introduce
 mobile-only mocks or duplicate business logic. The existing `mobile/` scaffold
-is preparatory and is not part of the current web-completion gate.
+is preparatory and is not part of the active website objective.
 
 Mobile acceptance will cover Android and iOS install/launch/login, product
 search and detail, watchlists/reports/comments/cart, community follows, service

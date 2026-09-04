@@ -1,5 +1,6 @@
 # Dependencies and package-manager caches
 /node_modules/
+/mobile/node_modules/
 /.npm/
 /.pnpm-store/
 /.pnp
