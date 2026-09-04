@@ -35,6 +35,11 @@
 
 ## Code quality and validation
 
+- Use sub-agents freely for independent, bounded workstreams when parallelism
+  can shorten delivery time. Use as many as are usefully available, assign
+  non-overlapping ownership, require evidence-backed handoffs, and have the
+  primary agent integrate and verify all results so speed never reduces quality.
+
 - Treat each implementation milestone as a Git milestone: after its relevant
   validation passes, commit the milestone with a focused message and push it to
   the configured upstream before calling the milestone complete. If a push
