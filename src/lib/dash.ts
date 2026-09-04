@@ -1,7 +1,8 @@
-// Shop-owner dashboard (/dash) — competitor analysis for the user's shops.
+// Shop-owner dashboard (/me/dashboard) — competitor analysis for the user's shops.
 // Answers: where am I expensive vs the market best? who beats me and by how
 // much? what should I reprice today?
 import { db } from "./db";
+import { sendEmail } from "./email";
 import { addDays, dayKey } from "./format";
 
 export type DashListing = {
@@ -164,16 +165,119 @@ export async function getOwnerDashboard(userId: string): Promise<DashShop[]> {
 }
 
 // claim an unowned shop (self-service link for shop owners)
-export async function claimShop(userId: string, shopId: string): Promise<{ ok: true } | { ok: false; error: string; status: number }> {
+export async function claimShop(userId: string, shopId: string): Promise<{ ok: true; pending: boolean } | { ok: false; error: string; status: number }> {
   const shop = await db.shop.findUnique({ where: { id: shopId } });
   if (!shop) return { ok: false, error: "Shop not found", status: 404 };
+  if (shop.ownerId === userId) return { ok: false, error: "You already own this shop", status: 409 };
   if (shop.ownerId && shop.ownerId !== userId) return { ok: false, error: "This shop already has an owner", status: 409 };
-  await db.shop.update({ where: { id: shopId }, data: { ownerId: userId } });
-  const user = await db.user.findUnique({ where: { id: userId } });
-  if (user && user.role === "USER") {
-    await db.user.update({ where: { id: userId }, data: { role: "SHOP_OWNER" } });
+
+  const pending = await db.shopClaim.findFirst({ where: { shopId, status: "PENDING" }, select: { userId: true } });
+  if (pending) {
+    return pending.userId === userId
+      ? { ok: true, pending: true }
+      : { ok: false, error: "Another claim is already under review", status: 409 };
   }
-  return { ok: true };
+
+  try {
+    await db.shopClaim.upsert({
+      where: { shopId_userId: { shopId, userId } },
+      create: { shopId, userId },
+      update: { status: "PENDING", note: null },
+    });
+  } catch (error) {
+    if (typeof error === "object" && error !== null && "code" in error && error.code === "P2002") {
+      return { ok: false, error: "Another claim is already under review", status: 409 };
+    }
+    throw error;
+  }
+
+  const claimant = await db.user.findUnique({ where: { id: userId }, select: { name: true, email: true } });
+  if (claimant) {
+    await sendEmail({
+      to: claimant.email,
+      subject: `Claim received — ${shop.name}`,
+      body: `Hi ${claimant.name},\n\nWe received your ownership claim for "${shop.name}". You will get another email when an administrator has reviewed it.\n\n— PriceLens`,
+      kind: "CLAIM",
+      relatedId: shop.id,
+    });
+  }
+  return { ok: true, pending: true };
+}
+
+export async function reviewShopClaim(shopId: string, action: "approveClaim" | "rejectClaim") {
+  const approved = action === "approveClaim";
+  const result = await db.$transaction(async (tx) => {
+    const claim = await tx.shopClaim.findFirst({
+      where: { shopId, status: "PENDING" },
+      orderBy: { createdAt: "asc" },
+      include: { shop: { select: { name: true } }, user: { select: { name: true, email: true, role: true, roles: true } } },
+    });
+    if (!claim) return { kind: "missing" as const };
+
+    if (approved) {
+      const assigned = await tx.shop.updateMany({ where: { id: shopId, ownerId: null }, data: { ownerId: claim.userId } });
+      if (!assigned.count) return { kind: "owned" as const };
+
+      let grantedRoles: string[];
+      try {
+        const parsed = JSON.parse(claim.user.roles ?? "[]");
+        grantedRoles = Array.isArray(parsed) ? parsed.filter((role): role is string => typeof role === "string") : [];
+      } catch {
+        grantedRoles = [];
+      }
+      grantedRoles = [...new Set(["USER", ...grantedRoles, "SHOP_OWNER"])];
+
+      await Promise.all([
+        tx.shopClaim.updateMany({ where: { id: claim.id, status: "PENDING" }, data: { status: "APPROVED" } }),
+        tx.shopClaim.updateMany({
+          where: { shopId, status: "PENDING", id: { not: claim.id } },
+          data: { status: "REJECTED", note: "Another ownership claim was approved." },
+        }),
+        tx.user.update({
+          where: { id: claim.userId },
+          data: { role: claim.user.role === "ADMIN" ? "ADMIN" : "SHOP_OWNER", roles: JSON.stringify(grantedRoles) },
+        }),
+        tx.notification.create({
+          data: {
+            userId: claim.userId,
+            type: "SYSTEM",
+            title: `Shop claim approved — ${claim.shop.name}`,
+            body: "Your ownership claim was approved. The shop dashboard is ready in your account.",
+            link: "/me/dashboard",
+          },
+        }),
+      ]);
+    } else {
+      await Promise.all([
+        tx.shopClaim.update({ where: { id: claim.id }, data: { status: "REJECTED" } }),
+        tx.notification.create({
+          data: {
+            userId: claim.userId,
+            type: "SYSTEM",
+            title: `Shop claim not approved — ${claim.shop.name}`,
+            body: "Your ownership claim was reviewed but could not be approved. Contact support if you have more verification details.",
+            link: "/support",
+          },
+        }),
+      ]);
+    }
+
+    return { kind: "reviewed" as const, claim, status: approved ? "APPROVED" as const : "REJECTED" as const };
+  });
+
+  if (result.kind === "missing") return { ok: false as const, error: "No pending claim", status: 404 };
+  if (result.kind === "owned") return { ok: false as const, error: "This shop already has an owner", status: 409 };
+
+  await sendEmail({
+    to: result.claim.user.email,
+    subject: `Shop claim ${approved ? "approved" : "not approved"} — ${result.claim.shop.name}`,
+    body: approved
+      ? `Hi ${result.claim.user.name},\n\nYour ownership claim for "${result.claim.shop.name}" is approved. Your shop dashboard is available in My account.\n\n— PriceLens`
+      : `Hi ${result.claim.user.name},\n\nWe reviewed your ownership claim for "${result.claim.shop.name}" but could not approve it. You can contact support with more verification details.\n\n— PriceLens`,
+    kind: "CLAIM",
+    relatedId: shopId,
+  });
+  return { ok: true as const, status: result.status };
 }
 
 // claimable shops (no owner yet) for the dash picker

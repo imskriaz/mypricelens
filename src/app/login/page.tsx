@@ -14,10 +14,10 @@ export const metadata: Metadata = {
 
 export default async function LoginPage() {
   const user = await getCurrentUser();
-  if (user) redirect("/me");
+  if (user) redirect("/me/activity");
 
   return (
-    <div className="mx-auto flex min-h-screen max-w-md flex-col justify-center px-4 py-10">
+    <main id="main-content" tabIndex={-1} className="mx-auto flex min-h-screen max-w-md flex-col justify-center px-4 py-10">
       <Link href="/" className="mb-6 flex items-center justify-center gap-2 text-lg font-bold">
         <BrandMark className="size-9 shrink-0 drop-shadow-sm" />
         PriceLens
@@ -40,6 +40,6 @@ export default async function LoginPage() {
         <span aria-hidden>·</span>
         <Link href="/admin" className="hover:text-foreground">Admin console</Link> uses the same sign-in.
       </p>
-    </div>
+    </main>
   );
 }

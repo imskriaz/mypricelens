@@ -36,7 +36,7 @@ export async function notifyPriceChange(input: {
       type: "PRICE_MOVE",
       title,
       body,
-      link: `/${input.countrySlug}/products/${input.productSlug}`,
+      link: `/${input.countrySlug}/marketplace/products/${input.productSlug}`,
       productId: input.productId,
     })),
   });
@@ -71,14 +71,14 @@ export async function notifyTargetHit(input: {
       // crossing (not yet notified) → alert once
       if (!fav.lastTargetNotifiedAt) {
         const title = `🎯 ${input.productName} hit your target ${input.currencySymbol}${target}`;
-        const body = `Best price is now ${input.currencySymbol}${input.price} at ${input.shopName} — at or below the ${input.currencySymbol}${target} you asked for. Link: /${input.countrySlug}/products/${input.productSlug}`;
+        const body = `Best price is now ${input.currencySymbol}${input.price} at ${input.shopName} — at or below the ${input.currencySymbol}${target} you asked for. Link: /${input.countrySlug}/marketplace/products/${input.productSlug}`;
         await db.notification.create({
           data: {
             userId: fav.userId,
             type: "PRICE_MOVE",
             title,
             body,
-            link: `/${input.countrySlug}/products/${input.productSlug}`,
+            link: `/${input.countrySlug}/marketplace/products/${input.productSlug}`,
             productId: input.productId,
           },
         });
@@ -166,7 +166,7 @@ export async function notifyWeeklyDigest(input: {
         type: "SYSTEM",
         title,
         body,
-        link: `/${input.countrySlug}/products`,
+        link: `/${input.countrySlug}/marketplace/products`,
       },
     });
     await sendEmail({ to: email, subject: title, body, kind: "DIGEST", relatedId: input.countryId });

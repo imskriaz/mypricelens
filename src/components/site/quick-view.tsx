@@ -176,7 +176,7 @@ export function QuickViewButton({
             </div>
 
             <Button asChild className="w-full">
-              <Link href={`/${country.slug}/products/${slug}`}>
+              <Link href={`/${country.slug}/marketplace/products/${slug}`}>
                 Full product page — history, charts & report price <ArrowRight className="size-4" />
               </Link>
             </Button>

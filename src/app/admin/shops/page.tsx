@@ -1,5 +1,6 @@
 import { db } from "@/lib/db";
 import { ShopsTable } from "@/components/admin/shops-table";
+import { ShopClaimsTable } from "@/components/admin/shop-claims-table";
 
 export default async function AdminShopsPage() {
   const shops = await db.shop.findMany({
@@ -9,6 +10,7 @@ export default async function AdminShopsPage() {
     },
     orderBy: [{ country: { name: "asc" } }, { name: "asc" }],
   });
+  const claims = await db.shopClaim.findMany({ where: { status: "PENDING" }, orderBy: { createdAt: "asc" }, include: { shop: { select: { name: true } }, user: { select: { name: true, email: true } } } });
 
   return (
     <div className="space-y-4">
@@ -19,6 +21,7 @@ export default async function AdminShopsPage() {
           site parser — otherwise runs fail honestly with a logged reason.
         </p>
       </div>
+      <section className="space-y-2"><h2 className="text-sm font-bold uppercase tracking-wide">Pending ownership claims</h2><ShopClaimsTable claims={claims.map((c) => ({ id: c.id, shopId: c.shopId, shopName: c.shop.name, userName: c.user.name, userEmail: c.user.email, createdAt: c.createdAt.toISOString() }))} /></section>
 
       <ShopsTable
         shops={shops.map((s) => ({

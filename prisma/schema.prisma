@@ -70,6 +70,7 @@ model User {
   favorites          Favorite[]
   notifications      Notification[]
   ownedShops         Shop[]             @relation("ShopOwners")
+  shopClaims         ShopClaim[]
   offers             ProducerOffer[]
   bids               ProducerBid[]
   tickets            SupportTicket[]
@@ -81,6 +82,9 @@ model User {
   following          Follow[]           @relation("FollowFollower")
   servicesOwned      ProviderService[]  @relation("ServiceOwners")
   serviceRequests    ServiceRequest[]
+  serviceMessages    ServiceRequestMessage[]
+  exchangeOrdersAsProducer ExchangeOrder[] @relation("ExchangeOrderProducer")
+  exchangeOrdersAsBuyer ExchangeOrder[] @relation("ExchangeOrderBuyer")
 }
 
 model Session {
@@ -185,6 +189,7 @@ model ProducerOffer {
   createdAt   DateTime      @default(now())
   updatedAt   DateTime      @updatedAt
   bids        ProducerBid[]
+  order       ExchangeOrder?
 
   @@index([countryId, status, createdAt])
   @@index([producerId, createdAt])
@@ -202,9 +207,28 @@ model ProducerBid {
   message   String?
   status    String        @default("PLACED") // PLACED | WON | LOST
   createdAt DateTime      @default(now())
+  order     ExchangeOrder?
 
   @@index([offerId, createdAt])
   @@index([bidderId, createdAt])
+}
+
+model ExchangeOrder {
+  id         String        @id @default(cuid())
+  offerId    String        @unique
+  offer      ProducerOffer @relation(fields: [offerId], references: [id], onDelete: Cascade)
+  bidId      String        @unique
+  bid        ProducerBid   @relation(fields: [bidId], references: [id], onDelete: Cascade)
+  producerId String
+  producer   User          @relation("ExchangeOrderProducer", fields: [producerId], references: [id], onDelete: Cascade)
+  buyerId    String
+  buyer      User          @relation("ExchangeOrderBuyer", fields: [buyerId], references: [id], onDelete: Cascade)
+  status     String        @default("MATCHED") // MATCHED | IN_PROGRESS | READY | COMPLETED | CANCELLED
+  note       String?
+  createdAt  DateTime      @default(now())
+  updatedAt  DateTime      @updatedAt
+  @@index([producerId, status, createdAt])
+  @@index([buyerId, status, createdAt])
 }
 
 // ---------------------------------------------------------------------------
@@ -214,8 +238,9 @@ model Shop {
   id                 String            @id @default(cuid())
   countryId          String
   country            Country           @relation(fields: [countryId], references: [id])
-  ownerId            String? // shop-owner dashboard (/dash) — user who runs this shop
+  ownerId            String? // shop-owner dashboard (/me/dashboard) — user who runs this shop
   owner              User?             @relation("ShopOwners", fields: [ownerId], references: [id])
+  claims             ShopClaim[]
   key                String            @unique // global key, e.g. "bd-daraz"
   slug               String // "daraz-mart"
   name               String
@@ -257,7 +282,7 @@ model Shop {
 }
 
 // ---------------------------------------------------------------------------
-// Provider directory — non-shop providers listed under /:country/providers
+// Provider directory — non-shop providers listed under /:country/community/{type}
 // (manufacturers, transport/logistics, wholesalers, farms…). Shops (price
 // sources) stay in the Shop model and appear under the same page's "Shops" tab.
 // ---------------------------------------------------------------------------
@@ -266,7 +291,7 @@ model Provider {
   countryId          String
   country            Country           @relation(fields: [countryId], references: [id])
   type               String            @default("MANUFACTURER") // MANUFACTURER | TRANSPORT | WHOLESALE | FARM | COLD_STORAGE | DISTRIBUTOR | OTHER
-  slug               String            @default("") // public page slug — /:country/providers/:slug
+  slug               String            @default("") // public page slug — /:country/community/:slug
   name               String
   website            String
   description        String?
@@ -339,10 +364,24 @@ model ServiceRequest {
   message   String
   quantity  String? // "2 trucks", "40 pallets"…
   status    String          @default("NEW") // NEW | REPLIED | ACCEPTED | CLOSED
+  messages  ServiceRequestMessage[]
   createdAt DateTime        @default(now())
 
   @@index([serviceId, createdAt])
   @@index([userId])
+}
+
+model ServiceRequestMessage {
+  id          String         @id @default(cuid())
+  requestId   String
+  request     ServiceRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  authorId    String
+  author      User           @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  body        String
+  createdAt   DateTime       @default(now())
+
+  @@index([requestId, createdAt])
+  @@index([authorId, createdAt])
 }
 
 // ---------------------------------------------------------------------------
@@ -464,6 +503,20 @@ model Product {
 // ---------------------------------------------------------------------------
 // Listings — a canonical product as sold at one shop (deterministic match)
 // ---------------------------------------------------------------------------
+model ShopClaim {
+  id        String   @id @default(cuid())
+  shopId    String
+  shop      Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  status    String   @default("PENDING") // PENDING | APPROVED | REJECTED
+  note      String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@unique([shopId, userId])
+  @@index([status, createdAt])
+}
+
 model Listing {
   id              String        @id @default(cuid())
   productId       String
@@ -586,9 +639,8 @@ model TicketMessage {
 
 // ---------------------------------------------------------------------------
 // Email outbox — every outbound notification email is recorded here. There is
-// no SMTP provider in this environment, so messages are "sent" into this
-// outbox (QUEUED → SENT simulated) and are reviewable in /admin/support.
-// Plugging a real mailer later = replace sendEmail() in src/lib/email.ts.
+// Messages are written QUEUED before provider delivery, then marked SENT or
+// FAILED. The outbox is reviewable in /admin/support.
 // ---------------------------------------------------------------------------
 model EmailLog {
   id        String   @id @default(cuid())
@@ -597,7 +649,7 @@ model EmailLog {
   body      String
   kind      String   @default("SYSTEM") // TICKET | DIGEST | TARGET | CLAIM | SYSTEM
   relatedId String? // ticket / provider / product id
-  status    String   @default("SENT") // QUEUED | SENT (simulated) | FAILED
+  status    String   @default("QUEUED") // QUEUED | SENT | FAILED
   createdAt DateTime @default(now())
 
   @@index([kind, createdAt])

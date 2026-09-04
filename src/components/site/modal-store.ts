@@ -1,10 +1,7 @@
 "use client";
 
-// UI modal system — pages that used to live as standalone forms (submit a
-// provider, open a support ticket, send feedback, advertise, request a
-// service) now open as MODALS inside the main site. The standalone pages
-// remain for direct URLs and SEO; every in-site CTA opens these modals so
-// users never leave the page they're on.
+// UI modal system — site forms (submit a provider, support, feedback,
+// advertise, and service requests) open as MODALS inside the main site.
 import { create } from "zustand";
 
 export type UiModalKind =

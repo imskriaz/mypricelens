@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { BadgeCheck, Loader2, MapPin, ShieldQuestion, X } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
-import { providerTypeLabel } from "@/lib/providers";
+import { providerTypeLabel } from "@/lib/provider-meta";
 
 // Admin provider directory — verify listings and decide owner claims.
 // Lives beside the submissions queue on /admin/sources.

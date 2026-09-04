@@ -14,6 +14,7 @@ import { invalidateMarketCache } from "./market";
 import { notifyPriceChange, notifyTargetHit, notifyWeeklyDigest } from "./notify";
 import { checkImageSrc, describeCheck } from "./images";
 import { loadMetaMap, classifyIncoming } from "./meta-map";
+import { scrapePage } from "./scraper";
 
 export type SyncOutcome = {
   runId: string;
@@ -183,21 +184,24 @@ async function buildSimulationItems(shopId: string, cfg: SimConfig): Promise<Inc
 }
 
 async function liveFetch(
-  shop: { website: string; adapterKey: string },
+  shop: { website: string; adapterKey: string; adapterConfig: string | null },
   timeoutMs: number
 ): Promise<{ ok: boolean; reason?: string; items?: IncomingItem[] }> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const res = await fetch(shop.website, {
-      signal: controller.signal,
-      headers: { "user-agent": "PriceLensBot/1.0 (+https://pricelens.local)" },
+    let config: Record<string, unknown> = {};
+    try { config = shop.adapterConfig ? JSON.parse(shop.adapterConfig) : {}; } catch { /* defaults */ }
+    const page = await scrapePage(shop.website, {
+      selectors: (config.selectors ?? {}) as Record<string, string>,
+      itemSelector: typeof config.itemSelector === "string" ? config.itemSelector : undefined,
     });
-    const bytes = (await res.text()).length;
-    return {
-      ok: false,
-      reason: `no site-specific parser registered for adapter "${shop.adapterKey}" — fetched ${bytes} bytes (HTTP ${res.status}); register a parser in src/lib/sync.ts to go live`,
-    };
+    const items = page.items.map((item) => ({
+      matchKey: slugify(String(item.name ?? "")), shopProductName: String(item.name ?? ""), url: String(item.url ?? shop.website),
+      price: Number(String(item.price ?? "").replace(/[^0-9.]/g, "")), inStock: !/out|unavailable|sold/i.test(String(item.availability ?? "")), imageUrl: item.image,
+      unit: item.unit, brand: item.brand,
+    })).filter((item) => item.shopProductName && Number.isFinite(item.price) && item.price > 0);
+    return { ok: items.length > 0, items, reason: items.length ? undefined : `No mapped priced items found for adapter "${shop.adapterKey}"` };
   } catch (e) {
     return { ok: false, reason: `fetch failed: ${(e as Error).message}` };
   } finally {

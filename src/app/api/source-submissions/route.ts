@@ -7,7 +7,7 @@ import { PROVIDER_TYPES, type ProviderType } from "@/lib/providers";
 // POST — public provider intake ("submit a provider we should track/list").
 // providerType = SHOP (legacy default: approve → Shop + sync adapter) or a
 // directory type (MANUFACTURER / TRANSPORT / WHOLESALE / FARM: approve →
-// Provider entry on /:country/providers). Signed-out visitors get an account
+// Provider entry on /:country/community/{type}). Signed-out visitors get an account
 // created and signed in automatically — passwordless (existing emails get a
 // one-time code).
 export async function POST(req: NextRequest) {

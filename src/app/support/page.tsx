@@ -6,6 +6,7 @@ import { db } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { getSiteConfig } from "@/lib/config";
 import { NewTicketForm, MyTickets } from "@/components/site/support-view";
+import { FeedbackContent } from "@/components/site/feedback-content";
 
 export const metadata: Metadata = {
   title: "Support & tickets",
@@ -13,9 +14,10 @@ export const metadata: Metadata = {
     "Ask the AI assistant for instant price answers, or open a human support ticket — price disputes, bugs, account trouble and partnerships. Passwordless, no account required to start.",
 };
 
-export default async function SupportPage() {
-  const [config, user, hdrs] = await Promise.all([getSiteConfig(), getCurrentUser(), headers()]);
-  const page = (hdrs.get("referer") ?? "support page").slice(0, 120);
+type SupportUser = Awaited<ReturnType<typeof getCurrentUser>>;
+
+export async function SupportContent({ user, page = "account support" }: { user: SupportUser; page?: string }) {
+  const config = await getSiteConfig();
   const enabled = config["support.ticketsEnabled"] !== false;
 
   const tickets = user
@@ -92,6 +94,20 @@ export default async function SupportPage() {
           emptyHint={user ? "When you open one, it appears here with its full reply thread." : "Sign in to see your past tickets, or open one now — it takes a minute."}
         />
       </section>
+
+      <section className="mt-10 border-t pt-8" aria-labelledby="feedback-heading">
+        <h2 id="feedback-heading" className="mb-4 text-base font-bold">Feedback &amp; ideas</h2>
+        <FeedbackContent user={user} page={page} />
+      </section>
     </div>
   );
+}
+
+export default async function SupportPage() {
+  const [user, hdrs] = await Promise.all([getCurrentUser(), headers()]);
+  if (!user) {
+    const page = (hdrs.get("referer") ?? "support page").slice(0, 120);
+    return <main id="main-content" tabIndex={-1}><SupportContent user={null} page={page} /></main>;
+  }
+  return <main id="main-content" tabIndex={-1}><SupportContent user={user} /></main>;
 }

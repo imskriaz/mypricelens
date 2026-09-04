@@ -100,7 +100,7 @@ export function ShopsTable({ shops }: { shops: ShopRow[] }) {
               </p>
             </div>
 
-            <div className="flex items-center gap-2 text-xs">
+            <div className="flex w-full flex-wrap items-center gap-2 text-xs sm:w-auto">
               <label className="flex items-center gap-1.5">
                 <Switch
                   checked={s.syncEnabled}

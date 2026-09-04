@@ -1,13 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
-import { createService, removeService, setServiceRequestStatus, listServiceRequestsForOwner } from "@/lib/services";
+import { createService, removeService, setServiceRequestStatus, listServiceRequestsForOwner, listServiceRequestsForRequester, replyToServiceRequest } from "@/lib/services";
 import { db } from "@/lib/db";
 
 // GET /api/services — my service requests inbox (owners)
-export async function GET() {
+export async function GET(req: NextRequest) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ signedIn: false, requests: [] });
-  const requests = await listServiceRequestsForOwner(user.id);
+  const requests = req.nextUrl.searchParams.get("scope") === "requester"
+    ? await listServiceRequestsForRequester(user.id)
+    : await listServiceRequestsForOwner(user.id);
   return NextResponse.json({ signedIn: true, requests });
 }
 
@@ -48,6 +50,11 @@ export async function PATCH(req: NextRequest) {
     const result = await setServiceRequestStatus(user.id, String(body.requestId ?? ""), String(body.status ?? ""));
     if (!result.ok) return NextResponse.json({ error: result.error }, { status: 400 });
     return NextResponse.json({ ok: true, status: result.status });
+  }
+  if (body.action === "request-reply") {
+    const result = await replyToServiceRequest(user.id, String(body.requestId ?? ""), String(body.body ?? ""));
+    if (!result.ok) return NextResponse.json({ error: result.error }, { status: 400 });
+    return NextResponse.json({ ok: true, id: result.id });
   }
   return NextResponse.json({ error: "Unknown action" }, { status: 400 });
 }

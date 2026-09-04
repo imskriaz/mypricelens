@@ -29,7 +29,7 @@ export default async function ProfilePage({ params }: Params) {
   const trustLevel = profile.trust?.level ?? "NEW";
 
   return (
-    <div className="mx-auto max-w-2xl space-y-5">
+    <main id="main-content" tabIndex={-1} className="mx-auto max-w-2xl space-y-5">
       {/* header card */}
       <div className="rounded-2xl border bg-card p-4 shadow-sm sm:p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
@@ -51,7 +51,7 @@ export default async function ProfilePage({ params }: Params) {
           {viewer?.id !== profile.id ? (
             <FollowButton handle={profile.handle!} initialFollowing={profile.viewerFollows} />
           ) : (
-            <Link href="/me" className="rounded-full border bg-card px-3 py-1.5 text-[11px] font-semibold hover:bg-accent">
+            <Link href="/me/activity" className="rounded-full border bg-card px-3 py-1.5 text-[11px] font-semibold hover:bg-accent">
               Edit my profile
             </Link>
           )}
@@ -83,7 +83,7 @@ export default async function ProfilePage({ params }: Params) {
             {profile.recentReports.map((r) => (
               <Link
                 key={r.id}
-                href={`/${r.product.countrySlug}/products/${r.product.slug}`}
+                href={`/${r.product.countrySlug}/marketplace/products/${r.product.slug}`}
                 className="flex items-center gap-3 rounded-xl border bg-card px-3 py-2.5 hover:bg-accent/60"
               >
                 <span className="text-xl" aria-hidden>{r.product.emoji}</span>
@@ -123,12 +123,12 @@ export default async function ProfilePage({ params }: Params) {
 
       <p className="text-center text-[11px] leading-relaxed text-muted-foreground">
         Profiles show only public activity.{" "}
-        <Link href="/feedback" className="font-semibold text-primary hover:underline">
+        <Link href="/support" className="font-semibold text-primary hover:underline">
           Report a profile issue
         </Link>
         .
       </p>
-    </div>
+    </main>
   );
 }
 

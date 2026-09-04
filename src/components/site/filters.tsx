@@ -93,7 +93,7 @@ export function ProductsFilters({
       else next.set(k, v);
     }
     next.delete("page");
-    router.replace(`/${countrySlug}/products${next.toString() ? "?" + next.toString() : ""}`, { scroll: false });
+    router.replace(`/${countrySlug}/marketplace/products${next.toString() ? "?" + next.toString() : ""}`, { scroll: false });
   };
 
   useEffect(() => {
@@ -175,7 +175,7 @@ export function ProductsFilters({
         <select
           value={sort}
           onChange={(e) => push({ sort: e.target.value })}
-          className="h-9 rounded-full border bg-card px-3 text-[13px] font-medium outline-none"
+          className="h-9 rounded-full border bg-card px-3 text-[13px] font-medium outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50"
           aria-label="Sort products"
         >
           <option value="trending">Trending</option>

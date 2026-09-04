@@ -16,7 +16,7 @@ export function FooterModalLink({
     kind === "submit-source"
       ? "/submit-source"
       : kind === "feedback"
-        ? "/feedback"
+        ? "/support"
         : kind === "ad-contact"
           ? "/advertise"
           : "/support";

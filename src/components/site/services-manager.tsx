@@ -1,6 +1,6 @@
 "use client";
 
-// ServicesManager — /dash section for providers (shop owners + claimed
+// ServicesManager — /me dashboard section for providers (shop owners + claimed
 // providers): list services with add/remove, and an inbox for incoming
 // service requests with status updates.
 import { useCallback, useEffect, useState } from "react";
@@ -33,6 +33,7 @@ type RequestRow = {
   quantity: string | null;
   createdAt: string;
   service: { id: string; title: string; emoji: string; unit: string; rate: number | null };
+  messages: { id: string; authorId: string; body: string; createdAt: string }[];
 };
 
 const STATUS_STYLE: Record<string, string> = {
@@ -58,6 +59,7 @@ export function ServicesManager({
   const [form, setForm] = useState({
     owner: "", title: "", emoji: "🔧", unit: "per order", rate: "", rateNote: "", area: "", minOrder: "", description: "",
   });
+  const [replies, setReplies] = useState<Record<string, string>>({});
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -117,6 +119,7 @@ export function ServicesManager({
   };
 
   const remove = async (serviceId: string) => {
+    if (!window.confirm("Remove this service listing? Existing requests will remain visible.")) return;
     const res = await fetch("/api/services", {
       method: "PATCH",
       headers: { "content-type": "application/json" },
@@ -135,6 +138,13 @@ export function ServicesManager({
       body: JSON.stringify({ action: "request-status", requestId, status }),
     });
     if (res.ok) await load();
+  };
+
+  const reply = async (requestId: string) => {
+    const body = (replies[requestId] ?? "").trim();
+    if (body.length < 2) return;
+    const res = await fetch("/api/services", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "request-reply", requestId, body }) });
+    if (res.ok) { setReplies((x) => ({ ...x, [requestId]: "" })); await load(); }
   };
 
   const newCount = requests.filter((r) => r.status === "NEW").length;
@@ -164,12 +174,13 @@ export function ServicesManager({
         <form onSubmit={add} className="mt-3 space-y-2.5 rounded-xl border bg-muted/30 p-3">
           <div className="grid gap-2.5 sm:grid-cols-2">
             <div className="space-y-1">
-              <Label className="text-[11px]">Belongs to *</Label>
+              <Label htmlFor="svc-owner" className="text-[11px]">Belongs to *</Label>
               <select
+                id="svc-owner"
                 required
                 value={form.owner}
                 onChange={(e) => setForm({ ...form, owner: e.target.value })}
-                className="h-9 w-full rounded-lg border bg-card px-2 text-[13px] outline-none"
+                className="h-9 w-full rounded-lg border bg-card px-2 text-[13px] outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50"
               >
                 <option value="">Choose…</option>
                 {ownedEntities.map((o) => (
@@ -180,41 +191,41 @@ export function ServicesManager({
               </select>
             </div>
             <div className="space-y-1">
-              <Label className="text-[11px]">Service title *</Label>
-              <Input required value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} className="h-9" placeholder="e.g. Reefer truck — Dhaka city loop" />
+              <Label htmlFor="svc-title" className="text-[11px]">Service title *</Label>
+              <Input id="svc-title" required value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} className="h-9" placeholder="e.g. Reefer truck — Dhaka city loop" />
             </div>
           </div>
           <div className="grid gap-2.5 sm:grid-cols-4">
             <div className="space-y-1">
-              <Label className="text-[11px]">Emoji</Label>
-              <Input value={form.emoji} onChange={(e) => setForm({ ...form, emoji: e.target.value })} className="h-9" maxLength={4} />
+              <Label htmlFor="svc-emoji" className="text-[11px]">Emoji</Label>
+              <Input id="svc-emoji" value={form.emoji} onChange={(e) => setForm({ ...form, emoji: e.target.value })} className="h-9" maxLength={4} />
             </div>
             <div className="space-y-1">
-              <Label className="text-[11px]">Pricing unit</Label>
-              <Input value={form.unit} onChange={(e) => setForm({ ...form, unit: e.target.value })} className="h-9" placeholder="per trip / per kg" />
+              <Label htmlFor="svc-unit" className="text-[11px]">Pricing unit</Label>
+              <Input id="svc-unit" value={form.unit} onChange={(e) => setForm({ ...form, unit: e.target.value })} className="h-9" placeholder="per trip / per kg" />
             </div>
             <div className="space-y-1">
-              <Label className="text-[11px]">Rate ({currencySymbol})</Label>
-              <Input type="number" min={0} value={form.rate} onChange={(e) => setForm({ ...form, rate: e.target.value })} className="h-9" placeholder="leave empty = on request" />
+              <Label htmlFor="svc-rate" className="text-[11px]">Rate ({currencySymbol})</Label>
+              <Input id="svc-rate" type="number" min={0} value={form.rate} onChange={(e) => setForm({ ...form, rate: e.target.value })} className="h-9" placeholder="leave empty = on request" />
             </div>
             <div className="space-y-1">
-              <Label className="text-[11px]">Rate note</Label>
-              <Input value={form.rateNote} onChange={(e) => setForm({ ...form, rateNote: e.target.value })} className="h-9" placeholder="negotiable…" />
+              <Label htmlFor="svc-rate-note" className="text-[11px]">Rate note</Label>
+              <Input id="svc-rate-note" value={form.rateNote} onChange={(e) => setForm({ ...form, rateNote: e.target.value })} className="h-9" placeholder="negotiable…" />
             </div>
           </div>
           <div className="grid gap-2.5 sm:grid-cols-2">
             <div className="space-y-1">
-              <Label className="text-[11px]">Coverage / area</Label>
-              <Input value={form.area} onChange={(e) => setForm({ ...form, area: e.target.value })} className="h-9" placeholder="Dhaka + 50km" />
+              <Label htmlFor="svc-area" className="text-[11px]">Coverage / area</Label>
+              <Input id="svc-area" value={form.area} onChange={(e) => setForm({ ...form, area: e.target.value })} className="h-9" placeholder="Dhaka + 50km" />
             </div>
             <div className="space-y-1">
-              <Label className="text-[11px]">Minimum order</Label>
-              <Input value={form.minOrder} onChange={(e) => setForm({ ...form, minOrder: e.target.value })} className="h-9" placeholder="1 trip / 500 kg" />
+              <Label htmlFor="svc-min-order" className="text-[11px]">Minimum order</Label>
+              <Input id="svc-min-order" value={form.minOrder} onChange={(e) => setForm({ ...form, minOrder: e.target.value })} className="h-9" placeholder="1 trip / 500 kg" />
             </div>
           </div>
           <div className="space-y-1">
-            <Label className="text-[11px]">Description</Label>
-            <Textarea rows={2} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder="What's included, SLAs, conditions…" />
+            <Label htmlFor="svc-description" className="text-[11px]">Description</Label>
+            <Textarea id="svc-description" rows={2} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder="What's included, SLAs, conditions…" />
           </div>
           <div className="flex justify-end gap-2">
             <Button type="button" size="sm" variant="ghost" className="rounded-full" onClick={() => setAdding(false)}>Cancel</Button>
@@ -288,6 +299,8 @@ export function ServicesManager({
                       </span>
                     </div>
                     <p className="mt-1.5 text-[12px] leading-relaxed text-foreground/90">{r.message}</p>
+                    {r.messages.length ? <div className="mt-2 space-y-1 border-l-2 border-primary/30 pl-2 text-[11px] text-muted-foreground">{r.messages.map((m) => <p key={m.id}><span className="font-semibold text-foreground">Reply:</span> {m.body}</p>)}</div> : null}
+                    {r.status !== "CLOSED" ? <div className="mt-2 flex gap-1.5"><Input value={replies[r.id] ?? ""} onChange={(e) => setReplies((x) => ({ ...x, [r.id]: e.target.value }))} placeholder="Write a reply to the requester…" className="h-8 text-[11px]" /><Button type="button" size="sm" className="h-8 rounded-full text-[10px]" onClick={() => reply(r.id)}>Reply</Button></div> : null}
                     <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
                       <p className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
                         <Mail className="size-3" /> {r.name} · {r.email} · {new Date(r.createdAt).toLocaleDateString()}

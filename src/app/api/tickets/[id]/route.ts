@@ -20,7 +20,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
   const { id } = await params;
   const ticket = await db.supportTicket.findUnique({ where: { id }, include: { messages: { orderBy: { createdAt: "asc" } } } });
   if (!ticket) return NextResponse.json({ error: "Ticket not found" }, { status: 404 });
-  if (ticket.userId !== user.id && user.role !== "ADMIN") {
+  if (ticket.userId !== user.id && !user.roles.includes("ADMIN")) {
     return NextResponse.json({ error: "This ticket belongs to someone else" }, { status: 403 });
   }
   return NextResponse.json({
@@ -52,7 +52,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
 
   const ticket = await db.supportTicket.findUnique({ where: { id } });
   if (!ticket) return NextResponse.json({ error: "Ticket not found" }, { status: 404 });
-  const isStaff = user.role === "ADMIN";
+  const isStaff = user.roles.includes("ADMIN");
   if (ticket.userId !== user.id && !isStaff) {
     return NextResponse.json({ error: "This ticket belongs to someone else" }, { status: 403 });
   }

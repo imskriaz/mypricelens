@@ -124,7 +124,7 @@ export function ProductsTable({
             {products.map((p) => (
               <tr key={p.id} className="border-b last:border-0 hover:bg-accent/40">
                 <td className="px-3 py-2.5">
-                  <Link href={`/${p.countrySlug}/products/${p.slug}`} className="flex items-center gap-2 font-medium hover:text-primary">
+                  <Link href={`/${p.countrySlug}/marketplace/products/${p.slug}`} className="flex items-center gap-2 font-medium hover:text-primary">
                     <span className="text-base">{p.emoji}</span>
                     <span className="min-w-0">
                       <span className="block max-w-56 truncate">

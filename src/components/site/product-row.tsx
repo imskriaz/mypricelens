@@ -24,7 +24,7 @@ export function ProductRow({
   const hot = (product.views ?? 0) >= 3000;
   return (
     <div className="group flex items-center gap-2.5 rounded-xl border bg-card px-2.5 py-2.5 transition-shadow hover:shadow-md sm:gap-3 sm:px-3">
-      <Link href={`/${c}/products/${product.slug}`} className="flex min-w-0 flex-1 items-center gap-2.5 sm:gap-3">
+      <Link href={`/${c}/marketplace/products/${product.slug}`} className="flex min-w-0 flex-1 items-center gap-2.5 sm:gap-3">
         <ProductImage src={product.imageUrl} alt={product.name} emoji={product.emoji} size="sm" className="rounded-lg" />
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
@@ -123,7 +123,7 @@ export function ProductMiniCard({
   const c = country.slug;
   return (
     <Link
-      href={`/${c}/products/${product.slug}`}
+      href={`/${c}/marketplace/products/${product.slug}`}
       className="flex items-center gap-3 rounded-xl border bg-card p-2.5 transition-shadow hover:shadow-md"
     >
       <ProductImage src={product.imageUrl} alt={product.name} emoji={product.emoji} size="md" />

@@ -5,6 +5,7 @@
 import { randomBytes, randomInt, createHash } from "crypto";
 import { cookies } from "next/headers";
 import { db } from "./db";
+import { sendEmail } from "./email";
 
 export const SESSION_COOKIE = "pl_session";
 const SESSION_DAYS = 30;
@@ -166,8 +167,17 @@ export async function issueLoginCode(input: {
     },
   });
 
-  // No SMTP provider in this environment — the code is returned only for the
-  // config-gated local demo display. Never write authentication codes to logs.
+  const delivery = await sendEmail({
+    to: email,
+    subject: "Your PriceLens sign-in code",
+    body: `Your PriceLens sign-in code is ${code}. It expires in ${CODE_MINUTES} minutes. If you did not request it, ignore this message.`,
+    kind: "SYSTEM",
+  });
+  if (input.devDisplay === false && delivery.status !== "SENT") {
+    return { ok: false, error: "Email delivery is unavailable. Please try again later.", status: 503 };
+  }
+
+  // Local development may display the code only when explicitly enabled.
   return {
     ok: true,
     email,

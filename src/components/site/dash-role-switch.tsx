@@ -6,7 +6,7 @@ import { Loader2, Plus, Store, Wheat, UserRound, ShieldCheck } from "lucide-reac
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 
-// Claim an unowned shop from /dash (self-service link for shop owners)
+// Claim an unowned shop from /me/dashboard (self-service link for shop owners)
 export function DashClaimButton({ shopId }: { shopId: string }) {
   const router = useRouter();
   const { toast } = useToast();
@@ -22,7 +22,7 @@ export function DashClaimButton({ shopId }: { shopId: string }) {
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error ?? "Failed");
-      toast({ title: "Shop claimed!", description: "Competitor analysis is being prepared…" });
+      toast({ title: "Claim submitted", description: "An admin will verify the shop before owner access is granted." });
       router.refresh();
     } catch (err) {
       toast({ title: "Could not claim", description: (err as Error).message, variant: "destructive" });
@@ -44,7 +44,7 @@ export function DashClaimButton({ shopId }: { shopId: string }) {
 
 const ROLE_META = [
   { value: "USER", label: "Shopper", icon: UserRound, hint: "report prices, watch items, cart" },
-  { value: "SHOP_OWNER", label: "Shop owner", icon: Store, hint: "run a shop — /dash competitor analysis + API" },
+  { value: "SHOP_OWNER", label: "Shop owner", icon: Store, hint: "run a shop — competitor analysis + API" },
   { value: "PRODUCER", label: "Producer", icon: Wheat, hint: "list supply & take bids in the Market" },
   { value: "ADMIN", label: "Admin", icon: ShieldCheck, hint: "admin console" },
 ] as const;
@@ -89,7 +89,7 @@ export function DashRoleSwitch({
         title: `Active role: ${ROLE_META.find((r) => r.value === value)?.label ?? value}`,
         description:
           value === "SHOP_OWNER"
-            ? "Your shop tools are on /dash — competitor analysis, API keys, services."
+            ? "Your shop tools are in the Shop dashboard tab — competitor analysis, API keys, services."
             : value === "PRODUCER"
               ? "List supply in any country's Market."
               : value === "ADMIN"

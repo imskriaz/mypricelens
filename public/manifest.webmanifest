@@ -11,8 +11,10 @@
     { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
   ],
   "shortcuts": [
-    { "name": "Products", "url": "/bd/products" },
-    { "name": "Trends", "url": "/bd/trends" },
+    { "name": "Marketplace", "url": "/bd/marketplace/products" },
+    { "name": "Trends", "url": "/bd/trends/overview" },
+    { "name": "Community", "url": "/bd/community/shops" },
+    { "name": "Activity", "url": "/bd/activity" },
     { "name": "Cart", "url": "/bd/cart" }
   ]
 }

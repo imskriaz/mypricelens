@@ -49,13 +49,11 @@ export function Footer({
           <div>
             <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Explore</p>
             <ul className="space-y-1 text-sm">
-              <li><Link href={`/${c}/products`} className="hover:text-primary">Products</Link></li>
-              <li><Link href={`/${c}/trends?tab=changes`} className="hover:text-primary">Price changes</Link></li>
-              <li><Link href={`/${c}/trends`} className="hover:text-primary">Market trends</Link></li>
-              <li><Link href={`/${c}/market`} className="hover:text-primary">Market — supply &amp; services</Link></li>
-              <li><Link href={`/${c}/providers`} className="hover:text-primary">Providers</Link></li>
-              <li><Link href={`/${c}/community`} className="hover:text-primary">Community</Link></li>
-              <li><Link href="/tools" className="hover:text-primary">Smart tools</Link></li>
+              <li><Link href={`/${c}/trends/overview`} className="hover:text-primary">Trends</Link></li>
+              <li><Link href={`/${c}/marketplace/products`} className="hover:text-primary">Marketplace</Link></li>
+              <li><Link href={`/${c}/community/shops`} className="hover:text-primary">Community</Link></li>
+              <li><Link href={`/${c}/activity`} className="hover:text-primary">Activity</Link></li>
+              <li><Link href="/me/tools/budget" className="hover:text-primary">Smart tools</Link></li>
             </ul>
           </div>
           <div>

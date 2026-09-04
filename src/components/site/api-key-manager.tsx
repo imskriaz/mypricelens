@@ -1,6 +1,6 @@
 "use client";
 
-// ApiKeyManager — partner API tools on /dash. The SAME generate/verify pattern
+// ApiKeyManager — partner API tools in /me/dashboard. The SAME generate/verify pattern
 // works for every role: shop owners push prices for their shops, producers
 // push supply offers, admins can trigger syncs. Scopes derive from the user's
 // granted roles; the raw key is shown ONCE at creation.
@@ -94,6 +94,7 @@ export function ApiKeyManager({ shopKeys }: { shopKeys: string[] }) {
   };
 
   const revoke = async (id: string) => {
+    if (!window.confirm("Revoke this API key? Any integrations using it will stop immediately.")) return;
     const res = await fetch(`/api/partner/keys?id=${id}`, { method: "DELETE" });
     if (res.ok) {
       toast({ title: "Key revoked", description: "Machine access using it stops immediately." });

@@ -50,7 +50,7 @@ export async function getExchange(countrySlug: string, viewerId?: string): Promi
   return offers.map((o) => mapOffer(o, refCards, viewerId));
 }
 
-// detail view for a single offer (its own page at /:country/exchange/[offerId])
+// Detail view for a single offer at /:country/marketplace/offers/[offerId].
 export async function getOfferDetail(
   countrySlug: string,
   offerId: string,
@@ -191,8 +191,19 @@ export async function createOffer(input: {
     ? await db.product.findFirst({ where: { countryId: country.id, slug: input.productSlug } })
     : null;
 
-  const offer = await db.producerOffer.create({
-    data: {
+  const user = await db.user.findUnique({ where: { id: input.userId }, select: { role: true, roles: true } });
+  if (!user) return { ok: false, error: "User not found", status: 404 };
+  let grantedRoles: string[];
+  try {
+    const parsed = JSON.parse(user.roles ?? "[]");
+    grantedRoles = Array.isArray(parsed) ? parsed.filter((role): role is string => typeof role === "string") : [];
+  } catch {
+    grantedRoles = [];
+  }
+  grantedRoles = [...new Set(["USER", ...grantedRoles, "PRODUCER"])];
+
+  const offer = await db.$transaction(async (tx) => {
+    const created = await tx.producerOffer.create({ data: {
       countryId: country.id,
       producerId: input.userId,
       productId: product?.id ?? null,
@@ -204,14 +215,16 @@ export async function createOffer(input: {
       location: input.location?.trim().slice(0, 120) || null,
       status: "OPEN",
       expiresAt: new Date(Date.now() + 14 * 24 * 3600 * 1000),
-    },
+    } });
+    await tx.user.update({
+      where: { id: input.userId },
+      data: {
+        role: user.role === "USER" ? "PRODUCER" : user.role,
+        roles: JSON.stringify(grantedRoles),
+      },
+    });
+    return created;
   });
-
-  // producers who list become PRODUCER role automatically (they act as one)
-  const user = await db.user.findUnique({ where: { id: input.userId } });
-  if (user && user.role === "USER") {
-    await db.user.update({ where: { id: input.userId }, data: { role: "PRODUCER" } });
-  }
   return { ok: true, id: offer.id };
 }
 
@@ -248,7 +261,7 @@ export async function placeBid(input: {
       type: "SYSTEM",
       title: `New bid on "${offer.title}"`,
       body: `Someone bid ${input.price} / ${offer.unit} for ${input.quantity} ${offer.unit}. Your asking price is ${offer.askingPrice}.`,
-      link: `/${(await db.country.findUnique({ where: { id: offer.countryId } }))?.slug ?? ""}/exchange`,
+      link: `/${(await db.country.findUnique({ where: { id: offer.countryId } }))?.slug ?? ""}/marketplace/offers`,
     },
   });
   return { ok: true, bidId: bid.id };
@@ -258,14 +271,19 @@ export async function acceptBid(input: {
   userId: string;
   bidId: string;
 }): Promise<{ ok: true } | { ok: false; error: string; status: number }> {
-  const bid = await db.producerBid.findUnique({ where: { id: input.bidId }, include: { offer: true } });
-  if (!bid) return { ok: false, error: "Bid not found", status: 404 };
-  if (bid.offer.producerId !== input.userId) return { ok: false, error: "Only the producer can accept bids", status: 403 };
-  if (bid.offer.status !== "OPEN") return { ok: false, error: "Offer already closed", status: 400 };
-
-  await db.producerBid.update({ where: { id: bid.id }, data: { status: "WON" } });
-  await db.producerBid.updateMany({ where: { offerId: bid.offerId, id: { not: bid.id } }, data: { status: "LOST" } });
-  await db.producerOffer.update({ where: { id: bid.offerId }, data: { status: "MATCHED" } });
+  const accepted = await db.$transaction(async (tx) => {
+    const bid = await tx.producerBid.findUnique({ where: { id: input.bidId }, include: { offer: true } });
+    if (!bid) return { ok: false as const, error: "Bid not found", status: 404 };
+    if (bid.offer.producerId !== input.userId) return { ok: false as const, error: "Only the producer can accept bids", status: 403 };
+    const claimed = await tx.producerOffer.updateMany({ where: { id: bid.offerId, status: "OPEN" }, data: { status: "MATCHED" } });
+    if (!claimed.count) return { ok: false as const, error: "Offer already closed", status: 409 };
+    await tx.producerBid.update({ where: { id: bid.id }, data: { status: "WON" } });
+    await tx.producerBid.updateMany({ where: { offerId: bid.offerId, id: { not: bid.id } }, data: { status: "LOST" } });
+    await tx.exchangeOrder.create({ data: { offerId: bid.offerId, bidId: bid.id, producerId: bid.offer.producerId, buyerId: bid.bidderId, status: "MATCHED" } });
+    return { ok: true as const, bid };
+  });
+  if (!accepted.ok) return accepted;
+  const { bid } = accepted;
 
   const country = await db.country.findUnique({ where: { id: bid.offer.countryId } });
   await db.notification.create({
@@ -273,11 +291,32 @@ export async function acceptBid(input: {
       userId: bid.bidderId,
       type: "SYSTEM",
       title: `Your bid won — "${bid.offer.title}"`,
-      body: `The producer accepted your bid of ${bid.price} / ${bid.offer.unit} for ${bid.quantity} ${bid.offer.unit}. Coordinate delivery directly.`,
-      link: `/${country?.slug ?? ""}/exchange`,
+      body: `Your matched order is ready to coordinate: ${bid.price} / ${bid.offer.unit} for ${bid.quantity} ${bid.offer.unit}. Open the offer to track fulfillment.`,
+      link: `/${country?.slug ?? ""}/marketplace/offers/${bid.offerId}`,
     },
   });
   return { ok: true };
+}
+
+export async function updateExchangeOrder(userId: string, orderId: string, status: string, note?: string) {
+  const row = await db.exchangeOrder.findUnique({ where: { id: orderId } });
+  if (!row) return { ok: false as const, error: "Order not found", status: 404 };
+  if (row.producerId !== userId && row.buyerId !== userId) return { ok: false as const, error: "Not your order", status: 403 };
+  const transitions: Record<string, string[]> = {
+    MATCHED: ["IN_PROGRESS", "CANCELLED"],
+    IN_PROGRESS: ["READY", "CANCELLED"],
+    READY: ["COMPLETED", "CANCELLED"],
+  };
+  if (!transitions[row.status]?.includes(status)) {
+    return { ok: false as const, error: `Cannot change order from ${row.status} to ${status}`, status: 409 };
+  }
+  if (row.status === "COMPLETED" || row.status === "CANCELLED") return { ok: false as const, error: "Order is already closed", status: 409 };
+  const updated = await db.exchangeOrder.updateMany({ where: { id: orderId, status: row.status }, data: { status, note: note?.trim().slice(0, 500) || undefined } });
+  if (!updated.count) return { ok: false as const, error: "Order changed; refresh and try again", status: 409 };
+  const order = await db.exchangeOrder.findUniqueOrThrow({ where: { id: orderId } });
+  const recipient = row.producerId === userId ? row.buyerId : row.producerId;
+  await db.notification.create({ data: { userId: recipient, type: "SYSTEM", title: `Exchange order ${status.toLowerCase()}`, body: `The matched order status changed to ${status.toLowerCase()}.`, link: "/me/activity" } }).catch(() => {});
+  return { ok: true as const, order: { id: order.id, status: order.status, note: order.note } };
 }
 
 export async function closeOffer(input: {

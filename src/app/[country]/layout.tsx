@@ -37,7 +37,7 @@ export default async function CountryLayout({
         mega={mega}
         lang={lang}
       />
-      <main className="mx-auto w-full max-w-6xl flex-1 px-3 pb-12 pt-4 sm:px-4">{children}</main>
+      <main id="main-content" tabIndex={-1} className="mx-auto w-full max-w-6xl flex-1 px-3 pb-12 pt-4 sm:px-4">{children}</main>
       <Footer countries={countries.map((c) => ({ slug: c.slug, name: c.name, flag: c.flag }))} siteName={String(config["site.name"] ?? "PriceLens")} activeCountry={country.slug} lang={lang} />
       <ModalHost
         countries={countries.map((c) => ({ slug: c.slug, name: c.name, flag: c.flag }))}

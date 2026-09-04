@@ -23,9 +23,10 @@ const en: Dict = {
   // header / nav
   "nav.products": "Products",
   "nav.trends": "Trends",
-  "nav.market": "Market",
+  "nav.market": "Marketplace",
   "nav.providers": "Providers",
   "nav.community": "Community",
+  "nav.activity": "Activity",
   "nav.cart": "Cart",
   "nav.signin": "Sign in",
   "nav.signout": "Sign out",
@@ -137,9 +138,10 @@ const bn: Dict = {
   // header / nav
   "nav.products": "পণ্য",
   "nav.trends": "ট্রেন্ড",
-  "nav.market": "বাজার",
+  "nav.market": "মার্কেটপ্লেস",
   "nav.providers": "সরবরাহকারী",
   "nav.community": "কমিউনিটি",
+  "nav.activity": "কার্যক্রম",
   "nav.cart": "কার্ট",
   "nav.signin": "সাইন ইন",
   "nav.signout": "সাইন আউট",

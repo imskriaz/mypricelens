@@ -125,7 +125,7 @@ export function AdminShell({
           </div>
         </aside>
 
-        <main className="min-w-0 flex-1 p-4 sm:p-6">{children}</main>
+        <main id="main-content" tabIndex={-1} className="min-w-0 flex-1 p-4 sm:p-6">{children}</main>
       </div>
     </div>
   );

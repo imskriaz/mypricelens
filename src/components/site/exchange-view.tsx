@@ -53,25 +53,20 @@ export type Offer = {
 export function ExchangeClient({
   countrySlug,
   countryName,
-  flag,
   currencySymbol,
   initialOffers,
   signedIn,
-  embedded = false,
 }: {
   countrySlug: string;
   countryName: string;
-  flag: string;
   currencySymbol: string;
   initialOffers: Offer[];
   signedIn: boolean;
-  embedded?: boolean; // inside the Market tabs — no page header
 }) {
   const router = useRouter();
   const { toast } = useToast();
   const { openAuth } = useAuthModal();
   const [offers, setOffers] = useState<Offer[]>(initialOffers);
-  const [listOpen, setListOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [bidTarget, setBidTarget] = useState<Offer | null>(null);
 
@@ -111,28 +106,6 @@ export function ExchangeClient({
 
   return (
     <div className="space-y-5">
-      {/* header (hidden when embedded in the Market tabs) */}
-      {embedded ? null : (
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="flex items-center gap-2 text-lg font-bold tracking-tight sm:text-xl">
-            <Wheat className="size-5 text-amber-600" /> {flag} Producer exchange
-          </h1>
-          <p className="mt-0.5 max-w-xl text-xs leading-relaxed text-muted-foreground sm:text-sm">
-            Producers list what they grow or make at an asking price — shops and buyers bid.
-            Retail best prices sit next to every offer so everyone sees the spread.
-          </p>
-        </div>
-        <Button
-          size="sm"
-          className="rounded-full"
-          onClick={() => (signedIn ? setListOpen(true) : requireAccount("to list supply", "register"))}
-        >
-          <Plus className="mr-1 size-3.5" /> List supply
-        </Button>
-      </div>
-      )}
-
       {/* how it works strip — so main-site users immediately understand */}
       <div className="grid gap-2 sm:grid-cols-3">
         {[
@@ -207,18 +180,49 @@ export function ExchangeClient({
         onPlace={placeBid}
       />
 
-      {/* list supply dialog (producers — account required) */}
+    </div>
+  );
+}
+
+export function SubmitSupplyButton({
+  countrySlug,
+  countryName,
+  currencySymbol,
+  signedIn,
+}: {
+  countrySlug: string;
+  countryName: string;
+  currencySymbol: string;
+  signedIn: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const router = useRouter();
+  const { openAuth } = useAuthModal();
+  const requireAccount = (intent: string, mode: "login" | "register" = "login") => openAuth({ mode, intent });
+
+  return (
+    <>
+      <Button
+        type="button"
+        size="sm"
+        className="rounded-full"
+        onClick={() => signedIn ? setOpen(true) : requireAccount("to list supply", "register")}
+      >
+        <Plus className="size-3.5 sm:mr-1" />
+        <span className="hidden sm:inline">Submit offer</span>
+        <span className="sr-only sm:hidden">Submit offer</span>
+      </Button>
       <ListSupplyDialog
-        open={listOpen}
-        setOpen={setListOpen}
+        open={open}
+        setOpen={setOpen}
         countrySlug={countrySlug}
         countryName={countryName}
         currencySymbol={currencySymbol}
         signedIn={signedIn}
-        onCreated={reload}
+        onCreated={async () => router.refresh()}
         requireAccount={requireAccount}
       />
-    </div>
+    </>
   );
 }
 
@@ -243,7 +247,7 @@ export function OfferRow({
   matched?: boolean;
 }) {
   const c = { currencySymbol };
-  const detailHref = `/${countrySlug}/market/${offer.id}`;
+  const detailHref = `/${countrySlug}/marketplace/offers/${offer.id}`;
 
   return (
     <li className={cn(
@@ -423,7 +427,7 @@ export function QuickBidModal({
           </div>
           <div className="flex items-center justify-between gap-2">
             <Link
-              href={offer ? `/${countrySlug}/market/${offer.id}` : "#"}
+              href={offer ? `/${countrySlug}/marketplace/offers/${offer.id}` : `/${countrySlug}/marketplace/offers`}
               className="text-[11px] font-semibold text-primary hover:underline"
               onClick={onClose}
             >

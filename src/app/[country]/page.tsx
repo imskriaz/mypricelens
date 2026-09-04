@@ -60,7 +60,7 @@ export default async function CountryHome({ params }: Params) {
             <PlusCircle className="size-4" /> {t("home.submitShop")}
           </Link>
         </div>
-        <form action={`/${c.slug}/products`} className="mt-4 flex max-w-lg gap-2">
+        <form action={`/${c.slug}/marketplace/products`} className="mt-4 flex max-w-lg gap-2">
           <div className="relative flex-1">
             <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-white/60" />
             <input
@@ -98,7 +98,7 @@ export default async function CountryHome({ params }: Params) {
           subtitle="Near their 30-day low or dropping right now — checked across every synced shop"
           icon={<Sparkles className="size-4.5 text-primary" />}
           action={
-            <Link href={`/${c.slug}/products?sort=drop`} className="flex items-center gap-1 text-xs font-semibold text-primary hover:underline">
+            <Link href={`/${c.slug}/marketplace/products?sort=drop`} className="flex items-center gap-1 text-xs font-semibold text-primary hover:underline">
               See all drops <ArrowRight className="size-3" />
             </Link>
           }
@@ -130,7 +130,7 @@ export default async function CountryHome({ params }: Params) {
             subtitle="What everyone is checking — product views from the impression matrix"
             icon={<Eye className="size-4.5 text-orange-500" />}
             action={
-              <Link href={`/${c.slug}/products?sort=popular`} className="flex items-center gap-1 text-xs font-semibold text-primary hover:underline">
+              <Link href={`/${c.slug}/marketplace/products?sort=popular`} className="flex items-center gap-1 text-xs font-semibold text-primary hover:underline">
                 Most popular <ArrowRight className="size-3" />
               </Link>
             }
@@ -151,7 +151,7 @@ export default async function CountryHome({ params }: Params) {
             subtitle="Date-wise price changes from the latest provider snapshot"
             icon={<TrendingDown className="size-4.5 text-emerald-600" />}
             action={
-              <Link href={`/${c.slug}/trends?tab=changes`} className="flex items-center gap-1 text-xs font-semibold text-primary hover:underline">
+              <Link href={`/${c.slug}/trends/changes`} className="flex items-center gap-1 text-xs font-semibold text-primary hover:underline">
                 All changes <ArrowRight className="size-3" />
               </Link>
             }
@@ -164,7 +164,7 @@ export default async function CountryHome({ params }: Params) {
               <ul className="space-y-1.5">
                 {data.drops.slice(0, 5).map((p) => (
                   <li key={p.id}>
-                    <Link href={`/${c.slug}/products/${p.slug}`} className="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 hover:bg-accent">
+                    <Link href={`/${c.slug}/marketplace/products/${p.slug}`} className="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 hover:bg-accent">
                       <span className="flex min-w-0 items-center gap-2">
                         <span className="text-base">{p.emoji}</span>
                         <span className="min-w-0">
@@ -194,7 +194,7 @@ export default async function CountryHome({ params }: Params) {
                 ))}
                 {data.topConsensus.slice(0, 2).map((p) => (
                   <li key={p.id} className="flex items-center justify-between rounded-lg bg-amber-50/60 px-2 py-1.5 dark:bg-amber-950/30">
-                    <Link href={`/${c.slug}/products/${p.slug}`} className="flex items-center gap-1.5 text-[13px] font-medium hover:underline">
+                    <Link href={`/${c.slug}/marketplace/products/${p.slug}`} className="flex items-center gap-1.5 text-[13px] font-medium hover:underline">
                       <Users className="size-3 text-amber-600" /> {p.name} consensus
                     </Link>
                     <span className="text-[13px] font-bold tabular-nums text-amber-700 dark:text-amber-300">
@@ -215,7 +215,7 @@ export default async function CountryHome({ params }: Params) {
           subtitle={`Best-price index across ${data.stats.products} products — first day = 100`}
           icon={<LineChart className="size-4.5 text-primary" />}
           action={
-            <Link href={`/${c.slug}/trends`} className="flex items-center gap-1 text-xs font-semibold text-primary hover:underline">
+            <Link href={`/${c.slug}/trends/overview`} className="flex items-center gap-1 text-xs font-semibold text-primary hover:underline">
               Full trends <ArrowRight className="size-3" />
             </Link>
           }
@@ -233,7 +233,7 @@ export default async function CountryHome({ params }: Params) {
             <ul className="space-y-1.5">
               {data.categoryHeat.slice(0, 7).map((cat) => (
                 <li key={cat.slug}>
-                  <Link href={`/${c.slug}/products?category=${cat.slug}`} className="flex items-center justify-between rounded-lg px-2 py-1 hover:bg-accent">
+                  <Link href={`/${c.slug}/marketplace/products?category=${cat.slug}`} className="flex items-center justify-between rounded-lg px-2 py-1 hover:bg-accent">
                     <span className="text-[13px]">{cat.emoji} {cat.name}</span>
                     <DeltaBadge pct={cat.change7} />
                   </Link>
@@ -252,7 +252,7 @@ export default async function CountryHome({ params }: Params) {
             subtitle="Latest user-reported prices — a separate signal from auto-synced shop prices"
             icon={<Users className="size-4.5 text-amber-600" />}
             action={
-              <Link href={`/${c.slug}/community`} className="flex items-center gap-1 text-xs font-semibold text-primary hover:underline">
+              <Link href={`/${c.slug}/community/people`} className="flex items-center gap-1 text-xs font-semibold text-primary hover:underline">
                 Meet the reporters <ArrowRight className="size-3" />
               </Link>
             }
@@ -261,7 +261,7 @@ export default async function CountryHome({ params }: Params) {
             {data.communityPulse.map((r) => (
               <Link
                 key={r.id}
-                href={`/${c.slug}/products/${r.productSlug}`}
+                href={`/${c.slug}/marketplace/products/${r.productSlug}`}
                 className="flex items-center gap-2.5 rounded-xl border border-amber-200/70 bg-amber-50/50 p-2.5 hover:shadow-md dark:border-amber-900/60 dark:bg-amber-950/30"
               >
                 <span className="text-xl">{r.emoji}</span>
@@ -286,21 +286,21 @@ export default async function CountryHome({ params }: Params) {
             subtitle="Farmers list supply and buyers bid; transport, cold storage and wholesale list their services."
             icon={<Wheat className="size-4.5 text-amber-600" />}
             action={
-              <Link href={`/${c.slug}/market`} className="flex items-center gap-1 text-xs font-semibold text-primary hover:underline">
+              <Link href={`/${c.slug}/marketplace/offers`} className="flex items-center gap-1 text-xs font-semibold text-primary hover:underline">
                 Open the Market <ArrowRight className="size-3" />
               </Link>
             }
           />
           <div className="grid grid-cols-3 gap-2.5">
-            <Link href={`/${c.slug}/market`} className="rounded-xl border bg-gradient-to-br from-amber-50 to-emerald-50 p-3 hover:shadow-md dark:from-amber-950/40 dark:to-emerald-950/40">
+            <Link href={`/${c.slug}/marketplace/offers`} className="rounded-xl border bg-gradient-to-br from-amber-50 to-emerald-50 p-3 hover:shadow-md dark:from-amber-950/40 dark:to-emerald-950/40">
               <div className="text-2xl font-bold tabular-nums text-amber-700 dark:text-amber-300">{exchange.open}</div>
               <div className="text-[11px] font-medium text-muted-foreground">open supply offers</div>
             </Link>
-            <Link href={`/${c.slug}/market`} className="rounded-xl border bg-gradient-to-br from-amber-50 to-emerald-50 p-3 hover:shadow-md dark:from-amber-950/40 dark:to-emerald-950/40">
+            <Link href={`/${c.slug}/marketplace/offers`} className="rounded-xl border bg-gradient-to-br from-amber-50 to-emerald-50 p-3 hover:shadow-md dark:from-amber-950/40 dark:to-emerald-950/40">
               <div className="text-2xl font-bold tabular-nums text-amber-700 dark:text-amber-300">{exchange.bids}</div>
               <div className="text-[11px] font-medium text-muted-foreground">bids placed</div>
             </Link>
-            <Link href={`/${c.slug}/market`} className="rounded-xl border bg-gradient-to-br from-amber-50 to-emerald-50 p-3 hover:shadow-md dark:from-amber-950/40 dark:to-emerald-950/40">
+            <Link href={`/${c.slug}/marketplace/offers`} className="rounded-xl border bg-gradient-to-br from-amber-50 to-emerald-50 p-3 hover:shadow-md dark:from-amber-950/40 dark:to-emerald-950/40">
               <div className="text-2xl font-bold tabular-nums text-amber-700 dark:text-amber-300">{exchange.producers}</div>
               <div className="text-[11px] font-medium text-muted-foreground">producers selling</div>
             </Link>
@@ -317,7 +317,7 @@ export default async function CountryHome({ params }: Params) {
           subtitle="Categories → subcategories — the same directory as the mega menu, with what each one is sold in"
           icon={<span className="text-base">🗂️</span>}
           action={
-            <Link href={`/${c.slug}/products`} className="flex items-center gap-1 text-xs font-semibold text-primary hover:underline">
+            <Link href={`/${c.slug}/marketplace/products`} className="flex items-center gap-1 text-xs font-semibold text-primary hover:underline">
               Full directory <ArrowRight className="size-3" />
             </Link>
           }
@@ -329,7 +329,7 @@ export default async function CountryHome({ params }: Params) {
               className="flex flex-col gap-1.5 rounded-xl border bg-card p-3 transition-shadow hover:shadow-md"
             >
               <Link
-                href={`/${c.slug}/products?category=${cat.slug}`}
+                href={`/${c.slug}/marketplace/products?category=${cat.slug}`}
                 className="flex flex-col items-center gap-1 text-center"
               >
                 <span className="text-2xl">{cat.emoji}</span>
@@ -341,7 +341,7 @@ export default async function CountryHome({ params }: Params) {
                   {cat.subs.slice(0, 4).map((s) => (
                     <Link
                       key={s.slug}
-                      href={`/${c.slug}/products?category=${cat.slug}&sub=${s.slug}`}
+                      href={`/${c.slug}/marketplace/products?category=${cat.slug}&sub=${s.slug}`}
                       className="text-[10px] text-muted-foreground hover:text-primary hover:underline"
                       title={s.units.length ? `Sold in ${s.units.slice(0, 3).join(", ")}` : `${s.count} products`}
                     >
@@ -349,7 +349,7 @@ export default async function CountryHome({ params }: Params) {
                     </Link>
                   ))}
                   {cat.subs.length > 4 ? (
-                    <Link href={`/${c.slug}/products?category=${cat.slug}`} className="text-[10px] font-medium text-primary hover:underline">
+                    <Link href={`/${c.slug}/marketplace/products?category=${cat.slug}`} className="text-[10px] font-medium text-primary hover:underline">
                       +{cat.subs.length - 4}
                     </Link>
                   ) : null}

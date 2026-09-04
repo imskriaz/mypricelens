@@ -19,6 +19,7 @@ export type Member = {
   followers: number;
   trust: { level: string; score: number } | null;
   countrySlugs: string[];
+  viewerFollows?: boolean;
 };
 
 const LEVEL_STYLE: Record<string, string> = {
@@ -31,7 +32,9 @@ const LEVEL_STYLE: Record<string, string> = {
 export function CommunityGrid({ members, countrySlug }: { members: Member[]; countrySlug: string }) {
   const router = useRouter();
   const { openAuth } = useAuthModal();
-  const [followed, setFollowed] = useState<Record<string, boolean>>({});
+  const [followed, setFollowed] = useState<Record<string, boolean>>(() =>
+    Object.fromEntries(members.filter((m) => m.handle).map((m) => [m.handle!, !!m.viewerFollows]))
+  );
   const [busy, setBusy] = useState<string | null>(null);
 
   const toggleFollow = async (handle: string | null) => {

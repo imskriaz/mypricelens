@@ -1,13 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { getCurrentUser } from "@/lib/auth";
+import { requireAdmin } from "@/lib/auth";
 import { checkImageSrc } from "@/lib/images";
 import { invalidateMarketCache } from "@/lib/market";
 
 // GET /api/admin/images — image health summary
 export async function GET() {
-  const user = await getCurrentUser();
-  if (!user || user.role !== "ADMIN") {
+  const user = await requireAdmin();
+  if (!user) {
     return NextResponse.json({ error: "Admin only" }, { status: 403 });
   }
   const rows = await db.product.findMany({
@@ -26,8 +26,8 @@ export async function GET() {
 // POST /api/admin/images — re-check every product image URL (fresh, bypasses
 // the 24h cache) and update statuses. Bounded to keep the request fast.
 export async function POST(req: NextRequest) {
-  const user = await getCurrentUser();
-  if (!user || user.role !== "ADMIN") {
+  const user = await requireAdmin();
+  if (!user) {
     return NextResponse.json({ error: "Admin only" }, { status: 403 });
   }
 

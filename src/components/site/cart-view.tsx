@@ -141,7 +141,7 @@ export function CartClient({
             build the smartest plan — split or single store.
           </p>
           <Button asChild className="rounded-full">
-            <Link href={`/${countrySlug}/products`}>{t("cart.browse")}</Link>
+            <Link href={`/${countrySlug}/marketplace/products`}>{t("cart.browse")}</Link>
           </Button>
         </div>
       </div>
@@ -165,7 +165,11 @@ export function CartClient({
             <Loader2 className={loading ? "mr-1 size-3.5 animate-spin" : "hidden"} />
             Refresh prices
           </Button>
-          <Button variant="ghost" size="sm" className="rounded-full text-muted-foreground" onClick={() => { clear(); toast({ title: "Cart cleared" }); }}>
+          <Button variant="ghost" size="sm" className="rounded-full text-muted-foreground" onClick={() => {
+            if (!window.confirm("Clear all items from your cart?")) return;
+            clear();
+            toast({ title: "Cart cleared" });
+          }}>
             <Trash2 className="mr-1 size-3.5" /> Clear
           </Button>
         </div>
@@ -179,7 +183,7 @@ export function CartClient({
               const best = it.bestShop;
               return (
                 <div key={it.slug} className="flex items-center gap-2.5 rounded-xl border bg-card px-2.5 py-2.5 sm:px-3">
-                  <Link href={`/${countrySlug}/products/${it.slug}`} className="flex min-w-0 flex-1 items-center gap-2.5 sm:gap-3">
+                  <Link href={`/${countrySlug}/marketplace/products/${it.slug}`} className="flex min-w-0 flex-1 items-center gap-2.5 sm:gap-3">
                     <ProductImage src={it.imageUrl} alt={it.name} emoji={it.emoji} size="sm" />
                     <div className="min-w-0 flex-1">
                       <span className="block truncate text-[13px] font-semibold leading-tight sm:text-sm">{it.name}</span>

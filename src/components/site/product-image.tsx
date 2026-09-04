@@ -49,6 +49,8 @@ export function ProductImage({
       <img
         src={src}
         alt={alt}
+        width={80}
+        height={80}
         loading="lazy"
         decoding="async"
         referrerPolicy="no-referrer"

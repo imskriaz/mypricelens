@@ -1,6 +1,6 @@
 "use client";
 
-// SmartToolsClient — two calculators under the user profile menu (/tools):
+// SmartToolsClient — two calculators under /me/tools/{budget|tracker}:
 //   · Monthly budget  — household plan (size, meals, routine items) estimated
 //     against LIVE best prices, with per-person / per-meal breakdown.
 //   · Cost tracker    — log actual purchases, monthly totals vs the budget.
@@ -62,6 +62,7 @@ export function SmartToolsClient({
   userName,
   initialPlan,
   initialCost,
+  initialTab = "budget",
   lang = "en",
 }: {
   countries: CountryLite[];
@@ -70,9 +71,11 @@ export function SmartToolsClient({
   userName: string | null;
   initialPlan: Plan | null;
   initialCost: CostSummary;
+  initialTab?: "budget" | "tracker";
   lang?: Lang;
 }) {
-  const [tab, setTab] = useState<"budget" | "tracker">(initialPlan ? "budget" : "budget");
+  const router = useRouter();
+  const [tab, setTab] = useState<"budget" | "tracker">(initialTab);
   const t = makeT(lang);
 
   return (
@@ -103,9 +106,10 @@ export function SmartToolsClient({
       <div className="flex items-center justify-between gap-2 border-b pb-2">
         <div className="flex items-center gap-1" role="tablist" aria-label="Smart tools">
           <button
+            type="button"
             role="tab"
             aria-selected={tab === "budget"}
-            onClick={() => setTab("budget")}
+            onClick={() => { setTab("budget"); router.replace("/me/tools/budget", { scroll: false }); }}
             className={cn(
               "flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] font-semibold",
               tab === "budget" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-accent hover:text-foreground"
@@ -114,9 +118,10 @@ export function SmartToolsClient({
             <Wallet className="size-3.5" /> {t("tools.budget")}
           </button>
           <button
+            type="button"
             role="tab"
             aria-selected={tab === "tracker"}
-            onClick={() => setTab("tracker")}
+            onClick={() => { setTab("tracker"); router.replace("/me/tools/tracker", { scroll: false }); }}
             className={cn(
               "flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] font-semibold",
               tab === "tracker" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-accent hover:text-foreground"
@@ -297,7 +302,7 @@ function BudgetCalculator({
               id="hh-country"
               value={country}
               onChange={(e) => setCountry(e.target.value)}
-              className="h-9 w-full rounded-lg border bg-card px-2 text-[13px] outline-none"
+              className="h-9 w-full rounded-lg border bg-card px-2 text-[13px] outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50"
             >
               {countries.map((c) => (
                 <option key={c.slug} value={c.slug}>{c.flag} {c.name}</option>
@@ -308,6 +313,7 @@ function BudgetCalculator({
         <div className="mt-2.5 flex flex-wrap gap-1.5">
           {(["daily", "weekly", "monthly"] as const).map((r) => (
             <button
+              type="button"
               key={r}
               onClick={() => setPlan({ ...plan, routine: r })}
               className={cn(
@@ -335,6 +341,7 @@ function BudgetCalculator({
         <div ref={boxRef} className="relative mt-3">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
+            aria-label="Search products to add"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             onFocus={() => suggestions.length && setSearchOpen(true)}
@@ -563,6 +570,7 @@ function CostTracker({
   };
 
   const remove = async (id: string) => {
+    if (!window.confirm("Delete this purchase entry?")) return;
     const res = await fetch(`/api/costs?id=${id}`, { method: "DELETE" });
     if (res.ok) {
       const json = await res.json();
@@ -603,7 +611,7 @@ function CostTracker({
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="ct-cat" className="text-[11px]">Category</Label>
-            <select id="ct-cat" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} className="h-9 rounded-lg border bg-card px-2 text-[13px] outline-none">
+            <select id="ct-cat" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} className="h-9 rounded-lg border bg-card px-2 text-[13px] outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50">
               {CATEGORIES.map((c) => (
                 <option key={c.value} value={c.value}>{c.label}</option>
               ))}

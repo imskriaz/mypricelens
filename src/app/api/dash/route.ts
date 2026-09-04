@@ -32,7 +32,7 @@ export async function POST(req: NextRequest) {
     if (body.action === "claimShop" && body.shopId) {
       const result = await claimShop(user.id, String(body.shopId));
       if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
-      return NextResponse.json({ ok: true, role: "SHOP_OWNER" });
+      return NextResponse.json({ ok: true, pending: result.pending, message: "Claim submitted for review" });
     }
     return NextResponse.json({ error: "Unknown action" }, { status: 400 });
   } catch {

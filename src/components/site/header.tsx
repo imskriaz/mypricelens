@@ -7,7 +7,7 @@ import { useTheme } from "next-themes";
 import {
   Search, Globe, ChevronDown, Menu, X, Sun, Moon, LogIn, LogOut,
   User, TrendingUp, ShoppingCart, LayoutDashboard, Boxes, Wheat, Bell, Check, LifeBuoy, UserRoundPlus,
-  LayoutGrid, Flame, ChevronRight, Calculator, Users, Megaphone, Sparkles, Plus,
+  LayoutGrid, Flame, ChevronRight, Calculator, Users, Megaphone, Sparkles, Plus, Activity,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -137,6 +137,7 @@ function NotificationsBell() {
         <button
           className="relative flex size-9 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground"
           aria-label={`Notifications${unread ? ` (${unread} unread)` : ""}`}
+          title="Notifications"
         >
           <Bell className="size-4" />
           {unread > 0 ? (
@@ -160,7 +161,7 @@ function NotificationsBell() {
             {items.slice(0, 10).map((n) => (
               <li key={n.id}>
                 <Link
-                  href={n.link ?? "/me"}
+                  href={n.link ?? "/me/activity"}
                   onClick={() => { markOne(n.id); setOpen(false); }}
                   className={cn(
                     "block px-3 py-2.5 hover:bg-accent",
@@ -205,7 +206,7 @@ function ProductsPanel({ country, currencySymbol, mega }: { country: string; cur
         {mega.tree.map((cat) => (
           <div key={cat.slug} className="min-w-0">
             <Link
-              href={`/${c}/products?category=${cat.slug}`}
+              href={`/${c}/marketplace/products?category=${cat.slug}`}
               className="group/cat flex items-center gap-1.5 text-[13px] font-bold tracking-tight hover:text-primary"
             >
               <span aria-hidden>{cat.emoji}</span>
@@ -219,7 +220,7 @@ function ProductsPanel({ country, currencySymbol, mega }: { country: string; cur
                 {cat.subs.map((s) => (
                   <Link
                     key={s.slug}
-                    href={`/${c}/products?category=${cat.slug}&sub=${s.slug}`}
+                    href={`/${c}/marketplace/products?category=${cat.slug}&sub=${s.slug}`}
                     className="text-[12px] text-muted-foreground transition-colors hover:text-foreground hover:underline"
                     title={`${s.count} products${s.units.length ? ` · sold in ${s.units.slice(0, 3).join(", ")}` : ""}`}
                   >
@@ -246,7 +247,7 @@ function ProductsPanel({ country, currencySymbol, mega }: { country: string; cur
           {mega.trending.map((t) => (
             <li key={t.slug}>
               <Link
-                href={`/${c}/products/${t.slug}`}
+                href={`/${c}/marketplace/products/${t.slug}`}
                 className="flex items-center gap-2.5 rounded-lg px-1.5 py-1.5 hover:bg-accent"
               >
                 <ProductImage src={t.imageUrl} alt={t.name} emoji={t.emoji} size="xs" className="rounded-md" />
@@ -265,7 +266,7 @@ function ProductsPanel({ country, currencySymbol, mega }: { country: string; cur
           ))}
         </ul>
         <Link
-          href={`/${c}/products`}
+          href={`/${c}/marketplace/products`}
           className="mt-3 flex items-center justify-center gap-1 rounded-full border bg-card px-3 py-1.5 text-[11px] font-semibold hover:bg-accent"
         >
           <LayoutGrid className="size-3" /> Full product directory
@@ -287,7 +288,7 @@ function TrendsPanel({ country, mega, t }: { country: string; mega: NonNullable<
         <ul className="mt-2 space-y-1">
           {mega.trends.movers.slice(0, 5).map((m) => (
             <li key={m.slug}>
-              <Link href={`/${c}/products/${m.slug}`} className="flex items-center gap-2.5 rounded-lg px-1.5 py-1.5 hover:bg-accent">
+              <Link href={`/${c}/marketplace/products/${m.slug}`} className="flex items-center gap-2.5 rounded-lg px-1.5 py-1.5 hover:bg-accent">
                 <span className="text-base" aria-hidden>{m.emoji}</span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[12px] font-semibold leading-tight">{m.name}</span>
@@ -298,7 +299,7 @@ function TrendsPanel({ country, mega, t }: { country: string; mega: NonNullable<
             </li>
           ))}
         </ul>
-        <Link href={`/${c}/trends?tab=changes`} className="mt-3 flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline">
+        <Link href={`/${c}/trends/changes`} className="mt-3 flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline">
           See all price changes <ChevronRight className="size-3" />
         </Link>
       </div>
@@ -307,7 +308,7 @@ function TrendsPanel({ country, mega, t }: { country: string; mega: NonNullable<
         <ul className="mt-2 space-y-1.5">
           {mega.trends.heat.slice(0, 5).map((h) => (
             <li key={h.slug}>
-              <Link href={`/${c}/products?category=${h.slug}`} className="flex items-center gap-2 rounded-lg px-1.5 py-1 hover:bg-accent">
+              <Link href={`/${c}/marketplace/products?category=${h.slug}`} className="flex items-center gap-2 rounded-lg px-1.5 py-1 hover:bg-accent">
                 <span aria-hidden>{h.emoji}</span>
                 <span className="min-w-0 flex-1 truncate text-[12px] font-medium">{h.name}</span>
                 <DeltaBadge pct={h.change7} currency={{ currencySymbol: "" }} />
@@ -328,10 +329,10 @@ function TrendsPanel({ country, mega, t }: { country: string; mega: NonNullable<
           </p>
         </div>
         <div className="flex flex-col gap-1.5">
-          <Link href={`/${c}/trends`} className="flex items-center justify-center gap-1 rounded-full border bg-card px-3 py-1.5 text-[11px] font-semibold hover:bg-accent">
+          <Link href={`/${c}/trends/overview`} className="flex items-center justify-center gap-1 rounded-full border bg-card px-3 py-1.5 text-[11px] font-semibold hover:bg-accent">
             <TrendingUp className="size-3" /> Trends overview
           </Link>
-          <Link href={`/${c}/trends?tab=changes`} className="flex items-center justify-center gap-1 rounded-full border bg-card px-3 py-1.5 text-[11px] font-semibold hover:bg-accent">
+          <Link href={`/${c}/trends/changes`} className="flex items-center justify-center gap-1 rounded-full border bg-card px-3 py-1.5 text-[11px] font-semibold hover:bg-accent">
             Price changes
           </Link>
         </div>
@@ -352,7 +353,7 @@ function MarketPanel({ country, mega, t }: { country: string; mega: NonNullable<
         <ul className="mt-2 space-y-1">
           {mega.market.latestOffers.map((o) => (
             <li key={o.id}>
-              <Link href={`/${c}/market/${o.id}`} className="flex items-center gap-2.5 rounded-lg px-1.5 py-1.5 hover:bg-accent">
+              <Link href={`/${c}/marketplace/offers/${o.id}`} className="flex items-center gap-2.5 rounded-lg px-1.5 py-1.5 hover:bg-accent">
                 <span className="text-base" aria-hidden>🌾</span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[12px] font-semibold leading-tight">{o.title}</span>
@@ -371,10 +372,10 @@ function MarketPanel({ country, mega, t }: { country: string; mega: NonNullable<
           ) : null}
         </ul>
         <div className="mt-3 flex flex-wrap gap-1.5">
-          <Link href={`/${c}/market`} className="flex items-center gap-1 rounded-full border bg-card px-3 py-1.5 text-[11px] font-semibold hover:bg-accent">
+          <Link href={`/${c}/marketplace/offers`} className="flex items-center gap-1 rounded-full border bg-card px-3 py-1.5 text-[11px] font-semibold hover:bg-accent">
             <Wheat className="size-3" /> {mega.market.openOffers} {t("mega.offers")}
           </Link>
-          <Link href={`/${c}/market?tab=services`} className="flex items-center gap-1 rounded-full border bg-card px-3 py-1.5 text-[11px] font-semibold hover:bg-accent">
+          <Link href={`/${c}/marketplace/services`} className="flex items-center gap-1 rounded-full border bg-card px-3 py-1.5 text-[11px] font-semibold hover:bg-accent">
             <Boxes className="size-3" /> {mega.market.services} {t("mega.services")}
           </Link>
         </div>
@@ -418,7 +419,7 @@ function ProvidersPanel({ country, mega, t }: { country: string; mega: NonNullab
       <div className="p-4">
         <p className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground">{t("mega.providersTitle")}</p>
         <div className="mt-2 grid grid-cols-2 gap-1.5 xl:grid-cols-3">
-          <Link href={`/${c}/providers`} className="flex items-center gap-2 rounded-lg border bg-card px-2.5 py-2 hover:bg-accent">
+          <Link href={`/${c}/community/shops`} className="flex items-center gap-2 rounded-lg border bg-card px-2.5 py-2 hover:bg-accent">
             <span className="text-base" aria-hidden>🛒</span>
             <span className="min-w-0">
               <span className="block text-[12px] font-semibold">Shops</span>
@@ -426,7 +427,7 @@ function ProvidersPanel({ country, mega, t }: { country: string; mega: NonNullab
             </span>
           </Link>
           {mega.providers.byType.map((g) => (
-            <Link key={g.type} href={`/${c}/providers${g.href}`} className="flex items-center gap-2 rounded-lg border bg-card px-2.5 py-2 hover:bg-accent">
+            <Link key={g.type} href={`/${c}/community${g.href}`} className="flex items-center gap-2 rounded-lg border bg-card px-2.5 py-2 hover:bg-accent">
               <span className="text-base" aria-hidden>{g.emoji}</span>
               <span className="min-w-0">
                 <span className="block truncate text-[12px] font-semibold">{g.label}</span>
@@ -451,7 +452,7 @@ function ProvidersPanel({ country, mega, t }: { country: string; mega: NonNullab
           >
             <Plus className="size-3" /> Submit a provider
           </button>
-          <Link href={`/${c}/community`} className="flex items-center justify-center gap-1 rounded-full border bg-card px-3 py-1.5 text-[11px] font-semibold hover:bg-accent">
+          <Link href={`/${c}/community/shops`} className="flex items-center justify-center gap-1 rounded-full border bg-card px-3 py-1.5 text-[11px] font-semibold hover:bg-accent">
             <Users className="size-3" /> Community
           </Link>
         </div>
@@ -495,7 +496,8 @@ export function Header({
 
   // mega menu state (desktop): hover + click, closes on navigation.
   // WHICH panel is open — every nav item is a mega trigger now.
-  const [megaPanel, setMegaPanel] = useState<null | "products" | "trends" | "market" | "providers">(null);
+  type Panel = "trends" | "marketplace" | "community";
+  const [megaPanel, setMegaPanel] = useState<Panel | null>(null);
   const megaTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
     setMegaPanel(null);
@@ -503,7 +505,7 @@ export function Header({
   useEffect(() => () => {
     if (megaTimer.current) clearTimeout(megaTimer.current);
   }, []);
-  const openMegaNow = (panel: "products" | "trends" | "market" | "providers") => {
+  const openMegaNow = (panel: Panel) => {
     if (megaTimer.current) clearTimeout(megaTimer.current);
     setMegaPanel(panel);
   };
@@ -556,12 +558,12 @@ export function Header({
   const submitSearch = (e: React.FormEvent) => {
     e.preventDefault();
     setOpen(false);
-    router.push(`/${c}/products?q=${encodeURIComponent(q)}`);
+    router.push(`/${c}/marketplace/products?q=${encodeURIComponent(q)}`);
   };
 
   const switchCountry = (slug: string) => {
     document.cookie = `pl_country=${slug}; path=/; max-age=${365 * 24 * 3600}`;
-    router.push(`/${slug}/products`);
+    router.push(`/${slug}/marketplace/products`);
   };
 
   const switchLang = (code: string) => {
@@ -579,22 +581,24 @@ export function Header({
   const roles = user?.roles ?? [];
   const has = (r: string) => roles.includes(r);
 
-  // nav entries — every one is a mega trigger (desktop)
-  type Panel = "products" | "trends" | "market" | "providers";
-  const nav: { panel: Panel | null; href: string; label: string; icon: typeof ShoppingCart }[] = [
-    { panel: "products", href: `/${c}/products`, label: t("nav.products"), icon: ShoppingCart },
-    { panel: "trends", href: `/${c}/trends`, label: t("nav.trends"), icon: TrendingUp },
-    { panel: "market", href: `/${c}/market`, label: t("nav.market"), icon: Wheat },
-    { panel: "providers", href: `/${c}/providers`, label: t("nav.providers"), icon: Boxes },
+  const nav: { panel: Panel | null; href: string; activePath: string; label: string; icon: typeof ShoppingCart }[] = [
+    { panel: "trends", href: `/${c}/trends/overview`, activePath: `/${c}/trends`, label: t("nav.trends"), icon: TrendingUp },
+    { panel: "marketplace", href: `/${c}/marketplace/products`, activePath: `/${c}/marketplace`, label: t("nav.market"), icon: ShoppingCart },
+    { panel: "community", href: `/${c}/community/shops`, activePath: `/${c}/community`, label: t("nav.community"), icon: Users },
+    { panel: null, href: `/${c}/activity`, activePath: `/${c}/activity`, label: t("nav.activity"), icon: Activity },
   ];
 
   const panelBody = (panel: Panel) => {
     if (!mega) return null;
     switch (panel) {
-      case "products": return <ProductsPanel country={c} currencySymbol={activeCountry.currencySymbol ?? "৳"} mega={mega} />;
       case "trends": return <TrendsPanel country={c} mega={mega} t={t} />;
-      case "market": return <MarketPanel country={c} mega={mega} t={t} />;
-      case "providers": return <ProvidersPanel country={c} mega={mega} t={t} />;
+      case "marketplace": return (
+        <div className="max-h-[min(76vh,620px)] overflow-y-auto">
+          <ProductsPanel country={c} currencySymbol={activeCountry.currencySymbol ?? "৳"} mega={mega} />
+          <div className="border-t"><MarketPanel country={c} mega={mega} t={t} /></div>
+        </div>
+      );
+      case "community": return <ProvidersPanel country={c} mega={mega} t={t} />;
     }
   };
 
@@ -605,7 +609,7 @@ export function Header({
           Maintenance mode — data may be stale. See /admin/config.
         </div>
       ) : null}
-      <div className="mx-auto flex h-14 max-w-6xl items-center gap-2 px-3 sm:gap-3 sm:px-4">
+      <div className="mx-auto flex h-14 max-w-6xl items-center gap-1 px-3 sm:px-4">
         {/* logo */}
         <Link href={`/${c}`} className="flex items-center gap-2 font-bold tracking-tight">
           <BrandMark className="size-8 shrink-0 drop-shadow-sm" />
@@ -615,10 +619,10 @@ export function Header({
         {/* country switcher */}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <button className="flex items-center gap-1 rounded-lg border bg-card px-2 py-1.5 text-sm font-medium hover:bg-accent">
+            <button className="flex size-9 items-center justify-center gap-1 rounded-full border bg-card text-sm font-medium hover:bg-accent sm:w-auto sm:px-2" aria-label={t("nav.country")} title={t("nav.country")}>
               <span className="text-base leading-none">{activeCountry.flag}</span>
-              <span className="hidden sm:inline">{activeCountry.code}</span>
-              <ChevronDown className="size-3.5 text-muted-foreground" />
+              <span className="hidden xl:inline">{activeCountry.code}</span>
+              <ChevronDown className="hidden size-3 text-muted-foreground sm:block" />
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" className="w-44">
@@ -654,7 +658,7 @@ export function Header({
                   {suggestions.map((s) => (
                     <li key={s.slug}>
                       <Link
-                        href={`/${c}/products/${s.slug}`}
+                        href={`/${c}/marketplace/products/${s.slug}`}
                         onClick={() => setOpen(false)}
                         className="flex items-center gap-2.5 px-3 py-2 hover:bg-accent"
                       >
@@ -683,38 +687,41 @@ export function Header({
           ) : null}
         </div>
 
-        {/* desktop nav — ALL items are mega menu triggers */}
         <nav className="relative hidden items-center gap-0.5 lg:flex" aria-label="Main">
-          {nav.map((n) => (
-            <div
-              key={n.panel}
-              onMouseEnter={() => mega && openMegaNow(n.panel!)}
-              onMouseLeave={closeMegaSoon}
-            >
+          {nav.map((n) => n.panel ? (
+            <div key={n.href} onMouseEnter={() => mega && openMegaNow(n.panel!)} onMouseLeave={closeMegaSoon}>
               <button
                 type="button"
+                aria-label={n.label}
+                title={n.label}
                 aria-expanded={megaPanel === n.panel}
                 aria-haspopup="true"
                 onClick={() => setMegaPanel(megaPanel === n.panel ? null : n.panel!)}
                 className={cn(
-                  "flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[13px] font-medium hover:bg-accent",
-                  (isActive(n.href) || megaPanel === n.panel) && "bg-accent text-primary"
+                  "flex size-9 items-center justify-center gap-1 rounded-full text-[12px] font-medium hover:bg-accent xl:w-auto xl:px-2.5",
+                  (isActive(n.activePath) || megaPanel === n.panel) && "bg-accent text-primary"
                 )}
               >
-                {n.label}
-                <ChevronDown className={cn("size-3 transition-transform", megaPanel === n.panel && "rotate-180")} />
+                <n.icon className="size-3.5" />
+                <span className="sr-only xl:not-sr-only">{n.label}</span>
+                <ChevronDown className={cn("hidden size-3 transition-transform xl:block", megaPanel === n.panel && "rotate-180")} />
               </button>
             </div>
+          ) : (
+            <Link
+              key={n.href}
+              href={n.href}
+              aria-label={n.label}
+              title={n.label}
+              className={cn(
+                "flex size-9 items-center justify-center gap-1 rounded-full text-[12px] font-medium hover:bg-accent xl:w-auto xl:px-2.5",
+                isActive(n.activePath) && "bg-accent text-primary"
+              )}
+            >
+              <n.icon className="size-3.5" />
+              <span className="sr-only xl:not-sr-only">{n.label}</span>
+            </Link>
           ))}
-          <Link
-            href={`/${c}/community`}
-            className={cn(
-              "rounded-lg px-2.5 py-1.5 text-[13px] font-medium hover:bg-accent",
-              isActive(`/${c}/community`) && "bg-accent text-primary"
-            )}
-          >
-            {t("nav.community")}
-          </Link>
         </nav>
 
         {/* language switcher */}
@@ -795,21 +802,21 @@ export function Header({
                 </span>
               </DropdownMenuLabel>
               <DropdownMenuItem asChild>
-                <Link href="/me" className="gap-2"><User className="size-3.5" /> {t("nav.myActivity")}</Link>
+                <Link href="/me/activity" className="gap-2"><User className="size-3.5" /> Dashboard</Link>
               </DropdownMenuItem>
               <DropdownMenuItem asChild>
-                <Link href="/tools" className="gap-2"><Calculator className="size-3.5" /> {t("nav.smartTools")}</Link>
+                <Link href="/me/tools/budget" className="gap-2"><Calculator className="size-3.5" /> {t("nav.smartTools")}</Link>
               </DropdownMenuItem>
               {has("SHOP_OWNER") || has("PRODUCER") ? (
                 <DropdownMenuItem asChild>
-                  <Link href="/dash" className="gap-2"><LayoutDashboard className="size-3.5" /> {t("nav.shopDashboard")}</Link>
+                  <Link href="/me/dashboard" className="gap-2"><LayoutDashboard className="size-3.5" /> {t("nav.shopDashboard")}</Link>
                 </DropdownMenuItem>
               ) : null}
               <DropdownMenuItem asChild>
-                <Link href="/support" className="gap-2"><LifeBuoy className="size-3.5" /> {t("nav.support")}</Link>
+                <button type="button" onClick={() => openUiModal("support", { page: pathname })} className="flex w-full items-center gap-2"><LifeBuoy className="size-3.5" /> {t("nav.support")}</button>
               </DropdownMenuItem>
               <DropdownMenuItem asChild>
-                <Link href="/feedback" className="gap-2"><Megaphone className="size-3.5" /> {t("nav.feedback")}</Link>
+                <button type="button" onClick={() => openUiModal("feedback", { page: pathname })} className="flex w-full items-center gap-2"><Megaphone className="size-3.5" /> {t("nav.feedback")}</button>
               </DropdownMenuItem>
               {has("ADMIN") ? (
                 <DropdownMenuItem asChild>
@@ -854,14 +861,7 @@ export function Header({
                 </Link>
               ))}
               <Link
-                href={`/${c}/community`}
-                onClick={() => setMenuOpen(false)}
-                className="flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-medium hover:bg-accent"
-              >
-                <Users className="size-4 text-muted-foreground" /> {t("nav.community")}
-              </Link>
-              <Link
-                href="/tools"
+                href={user ? "/me/tools/budget" : "/login?next=%2Fme%2Ftools%2Fbudget"}
                 onClick={() => setMenuOpen(false)}
                 className="flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-medium hover:bg-accent"
               >
@@ -886,7 +886,7 @@ export function Header({
                       </summary>
                       <div className="flex flex-wrap gap-x-2 gap-y-1 pb-2 pl-7 pr-2">
                         <Link
-                          href={`/${c}/products?category=${cat.slug}`}
+                          href={`/${c}/marketplace/products?category=${cat.slug}`}
                           onClick={() => setMenuOpen(false)}
                           className="text-[12px] font-medium text-primary hover:underline"
                         >
@@ -895,7 +895,7 @@ export function Header({
                         {cat.subs.map((s) => (
                           <Link
                             key={s.slug}
-                            href={`/${c}/products?category=${cat.slug}&sub=${s.slug}`}
+                            href={`/${c}/marketplace/products?category=${cat.slug}&sub=${s.slug}`}
                             onClick={() => setMenuOpen(false)}
                             className="text-[12px] text-muted-foreground hover:text-foreground hover:underline"
                           >
@@ -921,22 +921,22 @@ export function Header({
               {user ? (
                 <>
                   <Link
-                    href="/me"
+                    href="/me/activity"
                     onClick={() => setMenuOpen(false)}
                     className="flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-medium hover:bg-accent"
                   >
                     <User className="size-4 text-muted-foreground" /> {t("nav.myActivity")}
                   </Link>
                   <Link
-                    href="/support"
-                    onClick={() => setMenuOpen(false)}
+                    href="#support"
+                    onClick={(e) => { e.preventDefault(); setMenuOpen(false); openUiModal("support", { page: pathname }); }}
                     className="flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-medium hover:bg-accent"
                   >
                     <LifeBuoy className="size-4 text-muted-foreground" /> {t("nav.support")}
                   </Link>
                   {has("SHOP_OWNER") || has("PRODUCER") ? (
                     <Link
-                      href="/dash"
+                      href="/me/dashboard"
                       onClick={() => setMenuOpen(false)}
                       className="flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-medium hover:bg-accent"
                     >

@@ -69,7 +69,7 @@ export async function POST(req: NextRequest) {
         contextLabel = `Reading: ${detail.product.name}`;
         pageCtx = [
           "THE USER IS CURRENTLY VIEWING THIS PRODUCT PAGE (answer about THIS product by default):",
-          `- ${detail.product.name}${detail.product.brand ? ` (${detail.product.brand})` : ""} ${detail.product.unit} — /${country.slug}/products/${detail.product.slug}`,
+          `- ${detail.product.name}${detail.product.brand ? ` (${detail.product.brand})` : ""} ${detail.product.unit} — /${country.slug}/marketplace/products/${detail.product.slug}`,
           detail.bestPrice != null
             ? `- Best auto price: ${detail.bestPrice} ${country.currencySymbol} at ${best?.shop.name ?? "—"}${best?.inStock ? "" : " (OUT OF STOCK)"} · ${detail.providerCount} provider listings`
             : "- No provider listing yet — community reports are the current signal",
@@ -85,21 +85,27 @@ export async function POST(req: NextRequest) {
       }
     } else if (page.path) {
       const path = String(page.path).slice(0, 120);
-      if (path.includes("/providers")) {
-        contextLabel = "Reading: Providers directory";
-        pageCtx = "THE USER IS ON the Providers directory page (shops, manufacturers, cold storage, distributors, wholesale, transport — anyone can submit or claim a listing).";
+      if (path.includes("/community")) {
+        contextLabel = "Reading: Community";
+        pageCtx = "THE USER IS ON the Community section (providers, shops, and people who contribute prices — anyone can submit or claim a provider listing).";
       } else if (path.includes("/trends")) {
         contextLabel = "Reading: Trends";
         pageCtx = "THE USER IS ON the Trends page (market index, category trends, price changes between any two dates).";
-      } else if (path.includes("/exchange")) {
-        contextLabel = "Reading: Producer exchange";
-        pageCtx = "THE USER IS ON the Producer exchange page (producers list supply, buyers bid — offers and bids need an account).";
+      } else if (path.includes("/marketplace/products")) {
+        contextLabel = "Reading: Products";
+        pageCtx = "THE USER IS ON the Marketplace products section (category browsing, filters, provider prices, and separate community reports).";
+      } else if (path.includes("/marketplace/services")) {
+        contextLabel = "Reading: Services";
+        pageCtx = "THE USER IS ON the Marketplace services section (provider rates, coverage, and service requests).";
+      } else if (path.includes("/marketplace/offers")) {
+        contextLabel = "Reading: Offers";
+        pageCtx = "THE USER IS ON the Marketplace offers section (producers list supply, buyers bid, and accepted bids become orders).";
       } else if (path.includes("/cart")) {
         contextLabel = "Reading: Cart";
         pageCtx = "THE USER IS ON the Cart page (country-level, no account needed; shows the cheapest way to buy the basket).";
-      } else if (path.includes("/products")) {
-        contextLabel = "Reading: Products";
-        pageCtx = "THE USER IS ON the Products directory page (category → subcategory browsing with filters).";
+      } else if (path.includes("/activity")) {
+        contextLabel = "Reading: Activity";
+        pageCtx = "THE USER IS ON the public activity feed showing recent changes across prices, products, providers, services, offers, and community contributions.";
       }
       if (page.title) {
         pageCtx += `\nPage title: "${String(page.title).slice(0, 80)}"`;
@@ -125,7 +131,7 @@ export async function POST(req: NextRequest) {
           "Live prices (auto-synced provider snapshots, best price first):",
           ...[...found.values()].map(
             (p) =>
-              `- ${p.emoji} ${p.name} (${p.unit}, ${p.categoryName}): best ${p.bestPrice != null ? p.bestPrice : "n/a"} ${country.currencySymbol} at ${p.bestShop ?? "—"} — page /${country.slug}/products/${p.slug}`
+              `- ${p.emoji} ${p.name} (${p.unit}, ${p.categoryName}): best ${p.bestPrice != null ? p.bestPrice : "n/a"} ${country.currencySymbol} at ${p.bestShop ?? "—"} — page /${country.slug}/marketplace/products/${p.slug}`
           ),
         ].join("\n")
       : "No catalog product matched the question.";

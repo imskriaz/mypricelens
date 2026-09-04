@@ -40,7 +40,7 @@ export function ChangesFilters({
       if (!v) next.delete(k);
       else next.set(k, v);
     }
-    router.replace(`/${countrySlug}/trends${next.toString() ? "?" + next.toString() : ""}`, { scroll: false });
+    router.replace(`/${countrySlug}/trends/changes${next.toString() ? "?" + next.toString() : ""}`, { scroll: false });
   };
 
   const sorted = [...dates].sort();
@@ -74,7 +74,7 @@ export function ChangesFilters({
           <select
             value={date}
             onChange={(e) => push({ date: e.target.value })}
-            className="h-9 rounded-full border bg-card px-3 text-[13px] font-medium outline-none"
+            className="h-9 rounded-full border bg-card px-3 text-[13px] font-medium outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50"
             aria-label="Pick date"
           >
             {dates.slice(0, 30).map((d) => (
@@ -87,7 +87,7 @@ export function ChangesFilters({
             <select
               value={from}
               onChange={(e) => push({ from: e.target.value })}
-              className="h-7 max-w-[42vw] rounded-md bg-card px-1 text-[13px] font-medium outline-none"
+              className="h-7 max-w-[42vw] rounded-md bg-card px-1 text-[13px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
               aria-label="Range start date"
             >
               {sorted.map((d) => (
@@ -98,7 +98,7 @@ export function ChangesFilters({
             <select
               value={to}
               onChange={(e) => push({ to: e.target.value })}
-              className="h-7 max-w-[42vw] rounded-md bg-card px-1 text-[13px] font-medium outline-none"
+              className="h-7 max-w-[42vw] rounded-md bg-card px-1 text-[13px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
               aria-label="Range end date"
             >
               {sorted.map((d) => (
@@ -130,7 +130,7 @@ export function ChangesFilters({
         <select
           value={category}
           onChange={(e) => push({ category: e.target.value || null })}
-          className="h-9 rounded-full border bg-card px-3 text-[13px] font-medium outline-none"
+          className="h-9 rounded-full border bg-card px-3 text-[13px] font-medium outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50"
           aria-label="Filter by category"
         >
           <option value="">All categories</option>

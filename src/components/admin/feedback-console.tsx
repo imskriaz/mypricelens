@@ -179,7 +179,7 @@ export function FeedbackConsole() {
                 <div className="mt-2 flex flex-wrap justify-end gap-1.5">
                   {r.targetSlug ? (
                     <a
-                      href={r.targetType === "SHOP" ? "/admin/shops" : `/bd/products/${r.targetSlug}`}
+                      href={r.targetType === "SHOP" ? "/admin/shops" : `/bd/marketplace/products/${r.targetSlug}`}
                       target={r.targetType === "SHOP" ? undefined : "_blank"}
                       rel="noreferrer"
                       className="flex h-7 items-center rounded-full border bg-card px-3 text-xs font-medium hover:bg-accent"

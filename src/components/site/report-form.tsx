@@ -203,9 +203,9 @@ export function ReportPriceForm({
 
         <TabsContent value="online" className="mt-3 space-y-0">
           <div className="space-y-1">
-            <Label>Which website / shop?</Label>
+            <Label htmlFor="rp-shop">Which website / shop?</Label>
             <Select value={shopId} onValueChange={setShopId}>
-              <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+              <SelectTrigger id="rp-shop" className="w-full"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="none">Other / not listed</SelectItem>
                 {shops.map((s) => (

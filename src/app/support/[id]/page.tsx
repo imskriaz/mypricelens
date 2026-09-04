@@ -28,7 +28,7 @@ export default async function TicketDetailPage({ params }: Params) {
   if (ticket.userId !== user.id && !isStaff) notFound();
 
   return (
-    <div className="mx-auto max-w-2xl px-4 py-8">
+    <main id="main-content" tabIndex={-1} className="mx-auto max-w-2xl px-4 py-8">
       {/* breadcrumbs */}
       <nav aria-label="Breadcrumb" className="mb-4 flex items-center gap-1 text-xs text-muted-foreground">
         <Link href="/" className="hover:text-foreground">PriceLens</Link>
@@ -99,6 +99,6 @@ export default async function TicketDetailPage({ params }: Params) {
           </p>
         </div>
       )}
-    </div>
+    </main>
   );
 }

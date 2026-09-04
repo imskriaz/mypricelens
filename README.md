@@ -79,6 +79,16 @@ defaults to port `3012` when `PORT` is not supplied. The standalone build
 contains the application, never a database file or an `.env` file. `npm start`
 loads the ignored `.env.local`. Apply migrations before directing traffic.
 
+### Scheduled provider synchronization
+
+The standalone server can run the scheduler itself. Set a long random
+`CRON_SECRET`, `INTERNAL_SCHEDULER_ENABLED=true`, and optionally
+`INTERNAL_SCHEDULER_INTERVAL_MINUTES=5`. The scheduler checks the protected
+`/api/cron/sync` endpoint at that interval; each shop runs only when its own
+configured interval is due. Set the internal scheduler to `false` when an
+external hosting scheduler invokes the endpoint with `x-cron-secret` or a
+Bearer token. Concurrent calls in one server process are rejected.
+
 ## Cloudflare Tunnel
 
 The tunnel/public hostname must route to the complete Next.js site, not an

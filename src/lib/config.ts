@@ -30,7 +30,7 @@ export const CONFIG_DEFS: ConfigDef[] = [
   { key: "sync.imageCheckPerRun", label: "Image URL checks per sync run", hint: "Network checks are capped so syncs stay fast; verdicts are cached 24h per URL", type: "number", category: "sync", default: 8 },
   // community
   { key: "chat.enabled", label: "AI assistant (chat bubble)", hint: "Floating AI helper with live price context on every page", type: "boolean", category: "community", default: true },
-  { key: "support.ticketsEnabled", label: "Support tickets", hint: "Public /support page + human ticket queue in the admin console", type: "boolean", category: "community", default: true },
+  { key: "support.ticketsEnabled", label: "Support tickets", hint: "Guest-capable support form and human ticket queue in the admin console", type: "boolean", category: "community", default: true },
   { key: "support.ticketEmailNotifications", label: "Ticket email notifications", hint: "Email the requester when a ticket is opened and when staff replies (see the Emails outbox)", type: "boolean", category: "community", default: true },
   { key: "community.reportsEnabled", label: "Community price reports", hint: "Let users report prices on product pages", type: "boolean", category: "community", default: true },
   { key: "community.requireLogin", label: "Require login to report", hint: "When off, guests can report with name/email/phone (account auto-created)", type: "boolean", category: "community", default: false },
@@ -39,7 +39,7 @@ export const CONFIG_DEFS: ConfigDef[] = [
   { key: "community.commentsEnabled", label: "Product comments", hint: "Community discussion under each product", type: "boolean", category: "community", default: true },
   { key: "community.categoriesEnabled", label: "Community categories", hint: "Let users expand the category list when submitting products/sites", type: "boolean", category: "community", default: true },
   { key: "community.categoryModeration", label: "New categories need review", hint: "Community-added categories start PENDING until an admin approves them", type: "boolean", category: "community", default: true },
-  { key: "feedback.enabled", label: "Feedback form", hint: "Public feedback page (/feedback) + footer link", type: "boolean", category: "community", default: true },
+  { key: "feedback.enabled", label: "Feedback form", hint: "Feedback form in the shared support entry point and footer modal", type: "boolean", category: "community", default: true },
   { key: "feedback.guestEmail", label: "Ask guests for email", hint: "Guests may leave an email so we can reply", type: "boolean", category: "community", default: true },
   { key: "contentReports.enabled", label: "Content flagging", hint: "'Report' buttons on products, prices, comments and shops", type: "boolean", category: "community", default: true },
   // intake

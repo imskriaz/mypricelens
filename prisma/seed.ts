@@ -1150,7 +1150,7 @@ async function main() {
   // ---------------------------------------------------------------------------
   const feedbackSeeds: { email: string | null; kind: string; message: string; page: string | null; status: string; daysAgo: number }[] = [
     { email: null, kind: "IDEA", message: "Please add Rangeler Bazar and Agora — their prices are usually lower for vegetables in Dhaka.", page: "/bd", status: "NEW", daysAgo: 1 },
-    { email: "shopper23@example.com", kind: "BUG", message: "The 7-day chart on the potato page looks cut off on my phone (small screen).", page: "/bd/products/potato", status: "NEW", daysAgo: 2 },
+    { email: "shopper23@example.com", kind: "BUG", message: "The 7-day chart on the potato page looks cut off on my phone (small screen).", page: "/bd/marketplace/products/potato", status: "NEW", daysAgo: 2 },
     { email: null, kind: "PRAISE", message: "Love that auto prices and community prices are separate. So much clearer than other sites.", page: "/bd", status: "REVIEWED", daysAgo: 5 },
     { email: "nusrat@example.com", kind: "IDEA", message: "A weekly email digest of my basket items would be amazing.", page: null, status: "DONE", daysAgo: 9 },
   ];
@@ -1282,21 +1282,21 @@ async function main() {
             userId: users["rahim@example.com"], type: "PRICE_MOVE",
             title: "Onion dropped 8.4% at Chaldal",
             body: "Onion is now ৳128/kg at Chaldal — down from ৳140 yesterday. You watch this price.",
-            link: "/bd/products/onion", productId: onion.id,
+            link: "/bd/marketplace/products/onion", productId: onion.id,
             createdAt: daysAgoDate(0, 9),
           },
           {
             userId: users["nusrat@example.com"], type: "PRICE_MOVE",
             title: "Onion alert — price moving up",
             body: "Best onion price rose 5.9% across shops today. Current best: ৳132/kg.",
-            link: "/bd/products/onion", productId: onion.id,
+            link: "/bd/marketplace/products/onion", productId: onion.id,
             createdAt: daysAgoDate(1, 14),
           },
           {
             userId: users["rahim@example.com"], type: "PRICE_MOVE",
             title: "Onion spike: +12% in 2 days",
             body: "Multiple shops raised onion prices. Best price went from ৳118 to ৳132/kg.",
-            link: "/bd/products/onion", productId: onion.id,
+            link: "/bd/marketplace/products/onion", productId: onion.id,
             createdAt: daysAgoDate(3, 10), readAt: daysAgoDate(2, 8),
           },
         ],
@@ -1471,7 +1471,7 @@ async function main() {
       data: {
         userId: rahim, email: "rahim@example.com", name: "Rahim Ahmed",
         subject: "Onion price at Chaldal looks stale", category: "PRICING", priority: "HIGH",
-        status: "STAFF_REPLY", page: "/bd/products/onion", source: "SUPPORT",
+        status: "STAFF_REPLY", page: "/bd/marketplace/products/onion", source: "SUPPORT",
         messages: {
           create: [
             { sender: "USER", senderName: "Rahim Ahmed", body: "The Chaldal row for onion (1kg) still shows ৳118 but I checked their site this morning and it's ৳132. Can you sync it again?", createdAt: daysAgoDate(2, 10) },
@@ -1500,7 +1500,7 @@ async function main() {
       data: {
         userId: rahim, email: "rahim@example.com", name: "Rahim Ahmed",
         subject: "AI chat couldn't find mustard oil", category: "QUESTION", priority: "LOW",
-        status: "RESOLVED", page: "/bd/products", source: "CHATBOT",
+        status: "RESOLVED", page: "/bd/marketplace/products", source: "CHATBOT",
         messages: {
           create: [
             { sender: "USER", senderName: "Rahim Ahmed", body: "The bubble didn't know mustard oil prices — is it broken?", createdAt: daysAgoDate(5, 12) },
@@ -1537,7 +1537,7 @@ async function main() {
         },
         {
           toEmail: "tanvir@example.com", subject: "🎯 Potato (Local) hit your target ৳38",
-          body: "Best price is now ৳37 at Daraz Mart — at or below the ৳38 you asked for. Link: /bd/products/potato\n\n— PriceLens",
+          body: "Best price is now ৳37 at Daraz Mart — at or below the ৳38 you asked for. Link: /bd/marketplace/products/potato\n\n— PriceLens",
           kind: "TARGET", status: "SENT", createdAt: daysAgoDate(0, 11),
         },
       ],
@@ -1645,7 +1645,7 @@ async function main() {
         {
           placement: "products-top", title: "Karwan Bazar spot prices — SMS every morning",
           body: "The wholesale depot posts overnight rates at 5:30am. Get the highlights before you shop.",
-          ctaLabel: "About the depot", link: "/bd/providers/karwan-bazar-wholesale-depot",
+          ctaLabel: "About the depot", link: "/bd/community/karwan-bazar-wholesale-depot",
           contactName: "Depot Office", contactEmail: "karwan@example.com",
           note: "Would like a products-page banner, monthly budget discussed by email.",
           status: "ACTIVE", impressions: 989, clicks: 61, startsAt: daysAgoDate(12), createdAt: daysAgoDate(14),
@@ -1653,7 +1653,7 @@ async function main() {
         {
           placement: "market-top", title: "ColdChain BD — move your harvest cold",
           body: "Reefer trucks from ৳4,500 per trip. Dhaka + divisional lines.",
-          ctaLabel: "See services", link: "/bd/providers/coldchain-bd",
+          ctaLabel: "See services", link: "/bd/community/coldchain-bd",
           contactName: "Dispatch Desk", contactEmail: "dispatch@coldchainbd.example.com",
           note: "Interested in a banner above the Market for the onion season.",
           status: "PENDING", impressions: 0, clicks: 0, createdAt: daysAgoDate(1),

@@ -184,9 +184,9 @@ export function SubmitProductButton({
               <Input id="sp-unit" placeholder="e.g. 500 g" value={form.unit} onChange={(e) => setForm({ ...form, unit: e.target.value })} />
             </div>
             <div className="space-y-1">
-              <Label>Category *</Label>
+              <Label htmlFor="sp-category">Category *</Label>
               <Select value={category} onValueChange={pickCategory}>
-                <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+                <SelectTrigger id="sp-category" className="w-full"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {categories.map((c) => (
                     <SelectItem key={c.slug} value={c.slug}>{c.emoji} {c.name}</SelectItem>
@@ -204,9 +204,9 @@ export function SubmitProductButton({
           {/* subcategory — appears when the picked category has subcategories */}
           {!isNewCategory && subs.length ? (
             <div className="space-y-1">
-              <Label>Subcategory</Label>
+              <Label htmlFor="sp-subcategory">Subcategory</Label>
               <Select value={sub} onValueChange={setSub}>
-                <SelectTrigger className="w-full"><SelectValue placeholder="General (no subcategory)" /></SelectTrigger>
+                <SelectTrigger id="sp-subcategory" className="w-full"><SelectValue placeholder="General (no subcategory)" /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="__none">General (no subcategory)</SelectItem>
                   {subs.map((s) => (
@@ -344,8 +344,8 @@ export function SubmitProductButton({
           </div>
 
           <div className="space-y-1">
-            <Label>Icon</Label>
-            <div className="flex flex-wrap gap-1">
+            <span id="sp-icon-label" className="text-sm font-medium">Icon</span>
+            <div className="flex flex-wrap gap-1" aria-labelledby="sp-icon-label">
               {EMOJIS.map((em) => (
                 <button
                   key={em}

@@ -100,9 +100,15 @@ const include = {
 } satisfies Record<string, unknown>;
 
 // all active services (Market services tab) — optional provider-type filter
-export async function listServices(filter: { providerType?: string; limit?: number } = {}): Promise<ServiceRow[]> {
+export async function listServices(filter: { providerType?: string; countryId?: string; limit?: number } = {}): Promise<ServiceRow[]> {
   const where: Record<string, unknown> = { status: "ACTIVE" };
   if (filter.providerType) where.provider = { type: filter.providerType };
+  if (filter.countryId) {
+    where.OR = [
+      { shop: { countryId: filter.countryId } },
+      { provider: { countryId: filter.countryId } },
+    ];
+  }
   const rows = await db.providerService.findMany({
     where,
     orderBy: [{ createdAt: "desc" }],
@@ -212,8 +218,8 @@ export async function requestService(input: {
         userId: owner,
         type: "SYSTEM",
         title: `New service request — ${service.title}`,
-        body: `${input.name} asked about ${input.quantity ?? "your service"}. Check /dash to reply.`,
-        link: "/dash?tab=services",
+        body: `${input.name} asked about ${input.quantity ?? "your service"}. Check your shop dashboard to reply.`,
+        link: "/me/dashboard",
       },
     }).catch(() => {});
   }
@@ -233,6 +239,7 @@ export async function listServiceRequestsForOwner(userId: string) {
       service: {
         select: { id: true, title: true, emoji: true, unit: true, rate: true },
       },
+      messages: { orderBy: { createdAt: "asc" }, select: { id: true, authorId: true, body: true, createdAt: true } },
     },
   });
   return rows.map((r) => ({
@@ -244,7 +251,52 @@ export async function listServiceRequestsForOwner(userId: string) {
     quantity: r.quantity,
     createdAt: r.createdAt.toISOString(),
     service: r.service,
+    messages: r.messages.map((m) => ({ id: m.id, authorId: m.authorId, body: m.body, createdAt: m.createdAt.toISOString() })),
   }));
+}
+
+export async function listServiceRequestsForRequester(userId: string) {
+  const rows = await db.serviceRequest.findMany({
+    where: { userId },
+    orderBy: { createdAt: "desc" },
+    take: 50,
+    include: {
+      service: {
+        select: {
+          id: true, title: true, emoji: true, unit: true, rate: true,
+          shop: { select: { name: true } }, provider: { select: { name: true } },
+        },
+      },
+      messages: { orderBy: { createdAt: "asc" }, select: { id: true, authorId: true, body: true, createdAt: true } },
+    },
+  });
+  return rows.map((r) => ({
+    id: r.id, status: r.status, message: r.message, quantity: r.quantity,
+    createdAt: r.createdAt.toISOString(),
+    service: {
+      id: r.service.id, title: r.service.title, emoji: r.service.emoji,
+      unit: r.service.unit, rate: r.service.rate,
+      providerName: r.service.provider?.name ?? r.service.shop?.name ?? "Provider",
+    },
+    messages: r.messages.map((m) => ({ id: m.id, authorId: m.authorId, body: m.body, createdAt: m.createdAt.toISOString() })),
+  }));
+}
+
+export async function replyToServiceRequest(userId: string, requestId: string, body: string) {
+  const text = body.trim();
+  if (text.length < 2) return { ok: false as const, error: "Reply is too short" };
+  const row = await db.serviceRequest.findUnique({ where: { id: requestId }, include: { service: { include: { provider: true, shop: true } } } });
+  if (!row) return { ok: false as const, error: "Request not found" };
+  const ownerId = row.service.provider?.claimedById ?? row.service.shop?.ownerId ?? row.service.ownerId;
+  const isOwner = ownerId === userId;
+  const isRequester = row.userId === userId;
+  if (!isOwner && !isRequester) return { ok: false as const, error: "Not your request" };
+  if (row.status === "CLOSED") return { ok: false as const, error: "This request is closed" };
+  const message = await db.serviceRequestMessage.create({ data: { requestId, authorId: userId, body: text.slice(0, 2000) } });
+  await db.serviceRequest.update({ where: { id: requestId }, data: { status: isOwner ? "REPLIED" : row.status } });
+  const recipient = isOwner ? row.userId : ownerId;
+  if (recipient) await db.notification.create({ data: { userId: recipient, type: "SYSTEM", title: `New message — ${row.service.title}`, body: text.slice(0, 180), link: isOwner ? "/me/activity" : "/me/dashboard" } }).catch(() => {});
+  return { ok: true as const, id: message.id };
 }
 
 export async function setServiceRequestStatus(userId: string, requestId: string, status: string) {
@@ -268,7 +320,7 @@ export async function setServiceRequestStatus(userId: string, requestId: string,
         type: "SYSTEM",
         title: `Your service request is now ${next.toLowerCase()}`,
         body: `${row.service.title} — status updated by the provider.`,
-        link: "/me",
+        link: "/me/activity",
       },
     }).catch(() => {});
   }

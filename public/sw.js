@@ -9,7 +9,7 @@
  *
  * Dev-server friendliness: HMR/websocket paths are skipped entirely.
  */
-const VERSION = "pricelens-v2";
+const VERSION = "pricelens-v4";
 const SHELL = `${VERSION}-shell`;
 const PAGES = `${VERSION}-pages`;
 const DATA = `${VERSION}-data`;
@@ -33,11 +33,9 @@ self.addEventListener("activate", (event) => {
 });
 
 const isDataApi = (url) =>
-  url.pathname.startsWith("/api/products") ||
+  url.pathname.startsWith("/api/offline/snapshot") ||
   url.pathname.startsWith("/api/search") ||
-  url.pathname.startsWith("/api/cart/summary") ||
-  url.pathname.startsWith("/api/overview") ||
-  url.pathname.startsWith("/api/country");
+  url.pathname.startsWith("/api/country-meta");
 const isStaticAsset = (url) =>
   url.pathname.startsWith("/_next/static/") ||
   url.pathname.startsWith("/icon-") ||
@@ -53,6 +51,11 @@ self.addEventListener("fetch", (event) => {
   if (url.pathname.startsWith("/_next/webpack") || url.pathname.startsWith("/__next")) return;
   if (url.pathname.startsWith("/_next/image")) return; // on-demand optimizer — network only
   if (url.pathname.startsWith("/admin")) return; // admin console always needs fresh data
+  // Never cache authenticated or potentially personalized pages. A stale
+  // offline response must not expose one account's data to another user.
+  if (url.pathname === "/me" || url.pathname.startsWith("/me/") ||
+      url.pathname === "/support" || url.pathname.startsWith("/support/") ||
+      url.pathname === "/login" || url.pathname.startsWith("/login/")) return;
   if (url.pathname === "/sw.js") return;
 
   // pages: network-first, cache fallback, offline page last
@@ -60,8 +63,13 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       fetch(req)
         .then((res) => {
-          const copy = res.clone();
-          caches.open(PAGES).then((cache) => cache.put(req, copy)).catch(() => {});
+          const policy = res.headers.get("cache-control") ?? "";
+          // Next marks personalized server-rendered pages private/no-store.
+          // Never copy those responses into the shared browser cache.
+          if (res.ok && !/(?:private|no-store)/i.test(policy) && !res.headers.has("set-cookie")) {
+            const copy = res.clone();
+            caches.open(PAGES).then((cache) => cache.put(req, copy)).catch(() => {});
+          }
           return res;
         })
         .catch(() =>
@@ -82,7 +90,8 @@ self.addEventListener("fetch", (event) => {
         const hit = await cache.match(req);
         const refresh = fetch(req)
           .then((res) => {
-            if (res.ok) cache.put(req, res.clone());
+            const policy = res.headers.get("cache-control") ?? "";
+            if (res.ok && !/(?:private|no-store)/i.test(policy) && !res.headers.has("set-cookie")) cache.put(req, res.clone());
             return res;
           })
           .catch(() => null);
@@ -114,5 +123,14 @@ self.addEventListener("fetch", (event) => {
 self.addEventListener("message", (event) => {
   if (event.data === "pricelens:purge") {
     caches.keys().then((keys) => keys.forEach((k) => caches.delete(k)));
+    return;
+  }
+  if (event.data?.type === "pricelens:warm-offline" && /^[a-z]{2}$/.test(event.data.country ?? "")) {
+    const request = new Request(new URL(`/api/offline/snapshot?country=${event.data.country}`, self.location.origin));
+    event.waitUntil(
+      fetch(request)
+        .then((response) => response.ok ? caches.open(DATA).then((cache) => cache.put(request, response)) : undefined)
+        .catch(() => undefined)
+    );
   }
 });

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { CheckCircle2, Gavel, Loader2, Send, KeyRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -35,11 +35,34 @@ export function OfferDetailClient({
   const [qty, setQty] = useState(String(Math.min(Math.round(offer.quantity / 4) || 1, offer.quantity)));
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
+  const [order, setOrder] = useState<{ id: string; status: string; note: string | null } | null>(null);
+  const [orderBusy, setOrderBusy] = useState(false);
   const c = { currencySymbol };
 
   const isProducer = viewerId === offer.producer.id;
   const myBidIn = offer.bids.some((b) => b.isMine);
   const open = offer.status === "OPEN";
+
+  useEffect(() => {
+    if (!signedIn || !offer.status.includes("MATCHED")) return;
+    fetch("/api/exchange/order").then((r) => r.ok ? r.json() : null).then((json) => {
+      const found = json?.orders?.find((o: { offerId: string }) => o.offerId === offer.id);
+      if (found) setOrder({ id: found.id, status: found.status, note: found.note });
+    }).catch(() => {});
+  }, [offer.id, offer.status, signedIn]);
+
+  const updateOrder = async (status: string) => {
+    if (!order) return;
+    setOrderBusy(true);
+    try {
+      const res = await fetch("/api/exchange/order", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ orderId: order.id, status }) });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error ?? "Could not update order");
+      setOrder(json.order);
+      toast({ title: `Order marked ${status.toLowerCase()}` });
+    } catch (err) { toast({ title: "Could not update order", description: (err as Error).message, variant: "destructive" }); }
+    finally { setOrderBusy(false); }
+  };
 
   const placeBid = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -102,7 +125,7 @@ export function OfferDetailClient({
       const json = await res.json();
       if (!res.ok) throw new Error(json.error ?? "Failed");
       toast({ title: "Offer closed" });
-      router.push(`/${countrySlug}/exchange`);
+      router.push(`/${countrySlug}/marketplace/offers`);
     } catch (err) {
       toast({ title: "Could not close", description: (err as Error).message, variant: "destructive" });
     } finally {
@@ -219,6 +242,21 @@ export function OfferDetailClient({
             </div>
           </div>
         )
+      ) : null}
+
+      {order ? (
+        <div className="rounded-2xl border border-emerald-200 bg-emerald-50/50 p-3 dark:border-emerald-900 dark:bg-emerald-950/20">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs font-bold text-emerald-800 dark:text-emerald-200">Fulfillment: {order.status.replace("_", " ")}</p>
+            <span className="flex gap-1.5">
+              {order.status === "MATCHED" ? <Button type="button" size="sm" className="h-7 rounded-full text-[10px]" disabled={orderBusy} onClick={() => updateOrder("IN_PROGRESS")}>Start coordination</Button> : null}
+              {order.status === "IN_PROGRESS" ? <Button type="button" size="sm" className="h-7 rounded-full text-[10px]" disabled={orderBusy} onClick={() => updateOrder("READY")}>Mark ready</Button> : null}
+              {order.status === "READY" ? <Button type="button" size="sm" className="h-7 rounded-full text-[10px]" disabled={orderBusy} onClick={() => updateOrder("COMPLETED")}>Complete</Button> : null}
+              {!["COMPLETED", "CANCELLED"].includes(order.status) ? <Button type="button" size="sm" variant="outline" className="h-7 rounded-full text-[10px]" disabled={orderBusy} onClick={() => updateOrder("CANCELLED")}>Cancel</Button> : null}
+            </span>
+          </div>
+          <p className="mt-1 text-[11px] text-emerald-700/90 dark:text-emerald-300/90">Both sides can advance this status; each update creates a notification.</p>
+        </div>
       ) : null}
 
       {/* producer actions */}

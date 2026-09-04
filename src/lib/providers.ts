@@ -1,7 +1,10 @@
 // Provider directory — non-shop providers (manufacturers, transport/logistics,
-// wholesalers, farms) shown under /:country/providers. Shops stay in the Shop
+// wholesalers, farms) shown under /:country/community/{type}. Shops stay in the Shop
 // model (price sources) and appear under the same page's Shops tab.
 import { db } from "./db";
+import { sendEmail } from "./email";
+export { PROVIDER_TYPES, isValidProviderType, providerTypeLabel, providerTypeMeta, resolveProviderType } from "./provider-meta";
+export type { ProviderType } from "./provider-meta";
 
 export type ProviderRow = {
   id: string;
@@ -22,7 +25,7 @@ export type ProviderRow = {
 
 export const PROVIDER_TABS = [
   { value: "shops", label: "Shops", emoji: "🛒", type: "SHOP" },
-  { value: "manufacturers", label: "Manufacturers", emoji: "🏭", type: "MANUFACTUR" },
+  { value: "manufacturers", label: "Manufacturers", emoji: "🏭", type: "MANUFACTURER" },
   { value: "distributors", label: "Distributors", emoji: "🏬", type: "DISTRIBUTOR" },
   { value: "wholesale", label: "Wholesale & farms", emoji: "📦", type: "WHOLESALE" },
   { value: "cold-storage", label: "Cold storage", emoji: "❄️", type: "COLD_STORAGE" },
@@ -34,7 +37,6 @@ export type ProviderTabValue = (typeof PROVIDER_TABS)[number]["value"];
 export function isValidProviderTab(v: string | undefined): v is ProviderTabValue {
   return !!v && PROVIDER_TABS.some((t) => t.value === v);
 }
-
 export async function getProvidersByType(countryId: string, types: string[]): Promise<ProviderRow[]> {
   const rows = await db.provider.findMany({
     where: { countryId, type: { in: types }, status: "ACTIVE" },
@@ -59,133 +61,53 @@ export async function getProvidersByType(countryId: string, types: string[]): Pr
   }));
 }
 
-export function providerTypeLabel(type: string): string {
-  switch (type) {
-    case "MANUFACTURER": return "manufacturer";
-    case "TRANSPORT": return "transport / logistics provider";
-    case "WHOLESALE": return "wholesaler";
-    case "FARM": return "farm / producer";
-    case "COLD_STORAGE": return "cold storage / warehousing provider";
-    case "DISTRIBUTOR": return "distributor";
-    default: return "provider";
+export async function submitProviderClaim(
+  user: { id: string; name: string; email: string },
+  providerId: string,
+  note?: string,
+): Promise<{ ok: true; ticketId: string } | { ok: false; error: string; status: number }> {
+  const provider = await db.provider.findUnique({ where: { id: providerId }, include: { country: true } });
+  if (!provider) return { ok: false, error: "Provider not found", status: 404 };
+  if (provider.status !== "ACTIVE") return { ok: false, error: "This listing is not active", status: 400 };
+  if (provider.claimStatus === "APPROVED") return { ok: false, error: "This listing is already claimed", status: 409 };
+  if (provider.claimStatus === "PENDING") {
+    return { ok: false, error: provider.claimedById === user.id ? "Your claim is already under review" : "Another claim is already under review", status: 409 };
   }
+
+  const message = note?.trim().slice(0, 500) || null;
+  const result = await db.$transaction(async (tx) => {
+    const claimed = await tx.provider.updateMany({
+      where: { id: provider.id, claimStatus: provider.claimStatus },
+      data: { claimedById: user.id, claimStatus: "PENDING", claimedAt: new Date() },
+    });
+    if (!claimed.count) return null;
+    return tx.supportTicket.create({
+      data: {
+        userId: user.id, email: user.email, name: user.name,
+        subject: `Provider claim — ${provider.name}`, category: "PARTNERSHIP",
+        priority: "NORMAL", status: "OPEN", page: `/${provider.country.slug}/community/shops`, source: "SUPPORT",
+        messages: { create: { sender: "USER", senderName: user.name, body: `I'd like to claim the "${provider.name}" listing (${provider.type.toLowerCase()} — ${provider.location ?? "location n/a"}).${message ? `\n\n${message}` : ""}\n\nClaim submitted from the Providers directory. Contact email on file: ${user.email}.` } },
+      },
+    });
+  });
+  if (!result) return { ok: false, error: "Another claim was submitted first", status: 409 };
+  await sendEmail({ to: user.email, subject: `Claim received — ${provider.name}`, body: `Hi ${user.name},\n\nWe received your claim for the "${provider.name}" listing. Our team checks the contact email against the provider's public records, then approves it in the directory. You'll get an email here when it's decided.\n\n— PriceLens`, kind: "CLAIM", relatedId: provider.id });
+  return { ok: true, ticketId: result.id };
 }
 
-// intake-facing metadata for the typed submit form (/submit-source?type=…)
-export const PROVIDER_TYPES = ["SHOP", "MANUFACTURER", "TRANSPORT", "WHOLESALE", "FARM", "COLD_STORAGE", "DISTRIBUTOR"] as const;
-export type ProviderType = (typeof PROVIDER_TYPES)[number];
-
-export function isValidProviderType(v: string | undefined): v is ProviderType {
-  return !!v && (PROVIDER_TYPES as readonly string[]).includes(v);
-}
-
-// resolves ?type= from URLs — accepts upper/lower and plural forms
-// ("manufacturers" → MANUFACTURER, "shops" → SHOP, …)
-export function resolveProviderType(v: string | string[] | undefined, fallback: ProviderType = "SHOP"): ProviderType {
-  const raw = Array.isArray(v) ? v[0] : v;
-  if (!raw) return fallback;
-  const upper = raw.trim().toUpperCase();
-  if ((PROVIDER_TYPES as readonly string[]).includes(upper)) return upper as ProviderType;
-  const singular = upper.endsWith("S") ? upper.slice(0, -1) : upper;
-  if ((PROVIDER_TYPES as readonly string[]).includes(singular)) return singular as ProviderType;
-  return fallback;
-}
-
-export function providerTypeMeta(type: ProviderType): {
-  label: string;
-  emoji: string;
-  submitTitle: string;
-  siteNameLabel: string;
-  urlRequired: boolean;
-  notesLabel: string;
-  notesPlaceholder: string;
-  showCategories: boolean;
-  showSiteCategory: boolean;
-} {
-  switch (type) {
-    case "MANUFACTURER":
-      return {
-        label: "manufacturer",
-        emoji: "🏭",
-        submitTitle: "Submit a manufacturer",
-        siteNameLabel: "Company name *",
-        urlRequired: false,
-        notesLabel: "What do they make? *",
-        notesPlaceholder: "e.g. Packaged spices, rice bran oil, biscuits — brands and product lines",
-        showCategories: true,
-        showSiteCategory: false,
-      };
-    case "TRANSPORT":
-      return {
-        label: "transport provider",
-        emoji: "🚚",
-        submitTitle: "Submit a transport / logistics provider",
-        siteNameLabel: "Company name *",
-        urlRequired: false,
-        notesLabel: "Services & coverage *",
-        notesPlaceholder: "e.g. Refrigerated trucking, Dhaka–Chattogram corridor, cold-chain warehousing",
-        showCategories: false,
-        showSiteCategory: false,
-      };
-    case "WHOLESALE":
-      return {
-        label: "wholesaler",
-        emoji: "📦",
-        submitTitle: "Submit a wholesaler / depot",
-        siteNameLabel: "Business name *",
-        urlRequired: false,
-        notesLabel: "What do they trade? *",
-        notesPlaceholder: "e.g. Wholesale rice & lentils from Karwan Bazar depot, min. lot 50kg",
-        showCategories: true,
-        showSiteCategory: false,
-      };
-    case "FARM":
-      return {
-        label: "farm",
-        emoji: "🌾",
-        submitTitle: "Submit a farm / producer",
-        siteNameLabel: "Farm name *",
-        urlRequired: false,
-        notesLabel: "What do they grow or raise? *",
-        notesPlaceholder: "e.g. Seasonal vegetables, 12 acres, Pabna; supplies Dhaka wet markets",
-        showCategories: true,
-        showSiteCategory: false,
-      };
-    case "COLD_STORAGE":
-      return {
-        label: "cold storage",
-        emoji: "❄️",
-        submitTitle: "Submit a cold storage / warehousing provider",
-        siteNameLabel: "Facility name *",
-        urlRequired: false,
-        notesLabel: "Capacity & conditions *",
-        notesPlaceholder: "e.g. 10,000-ton potato cold store, 10–15°C, seasonal rental, Savar",
-        showCategories: true,
-        showSiteCategory: false,
-      };
-    case "DISTRIBUTOR":
-      return {
-        label: "distributor",
-        emoji: "🏬",
-        submitTitle: "Submit a distributor",
-        siteNameLabel: "Company name *",
-        urlRequired: false,
-        notesLabel: "Lines & coverage *",
-        notesPlaceholder: "e.g. FMCG distribution across 64 districts, min. order 50k ৳, 48h delivery",
-        showCategories: true,
-        showSiteCategory: false,
-      };
-    default:
-      return {
-        label: "shop",
-        emoji: "🛒",
-        submitTitle: "Submit a shop for daily price tracking",
-        siteNameLabel: "Website / shop name *",
-        urlRequired: true,
-        notesLabel: "About the data *",
-        notesPlaceholder: "e.g. Daily grocery & vegetables — prices shown on each product page, no login needed",
-        showCategories: true,
-        showSiteCategory: true,
-      };
+export async function reviewProviderClaim(providerId: string, action: "verify" | "approveClaim" | "rejectClaim") {
+  const provider = await db.provider.findUnique({ where: { id: providerId }, include: { claimedBy: true } });
+  if (!provider) return { ok: false as const, error: "Provider not found", status: 404 };
+  if (action === "verify") {
+    await db.provider.update({ where: { id: providerId }, data: { verifiedAt: new Date() } });
+    return { ok: true as const, verified: true };
   }
+  if (action === "approveClaim") {
+    if (!provider.claimedById || provider.claimStatus !== "PENDING") return { ok: false as const, error: "No pending claim on this listing", status: 400 };
+    await db.provider.update({ where: { id: providerId }, data: { claimStatus: "APPROVED", verifiedAt: provider.verifiedAt ?? new Date() } });
+    if (provider.claimedBy) await sendEmail({ to: provider.claimedBy.email, subject: `Claim approved — ${provider.name}`, body: `Hi ${provider.claimedBy.name},\n\nYour claim for "${provider.name}" is approved — the directory now shows it as claimed by you.\n\n— PriceLens`, kind: "CLAIM", relatedId: provider.id });
+    return { ok: true as const, claimStatus: "APPROVED" };
+  }
+  await db.provider.update({ where: { id: providerId }, data: { claimStatus: "REJECTED", claimedById: null, claimedAt: null } });
+  return { ok: true as const, claimStatus: "REJECTED" };
 }

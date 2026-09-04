@@ -1,0 +1,12 @@
+{
+  "expo": {
+    "name": "PriceLens",
+    "slug": "pricelens",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "scheme": "pricelens",
+    "android": { "package": "com.pricelens.app" },
+    "ios": { "bundleIdentifier": "com.pricelens.app" }
+  }
+}

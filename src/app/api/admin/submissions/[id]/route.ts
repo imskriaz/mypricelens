@@ -43,7 +43,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const activate = autoActivate || runFirstSync;
 
   // provider-directory submissions (manufacturer / transport / wholesale / farm)
-  // approve into the Provider model — shown on /:country/providers under its tab.
+  // approve into the Provider model — shown on /:country/community/{type}.
   if (submission.providerType !== "SHOP") {
     const emoji =
       submission.providerType === "MANUFACTURER" ? "🏭" :

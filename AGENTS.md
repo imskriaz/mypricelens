@@ -35,6 +35,12 @@
 
 ## Code quality and validation
 
+- Treat each implementation milestone as a Git milestone: after its relevant
+  validation passes, commit the milestone with a focused message and push it to
+  the configured upstream before calling the milestone complete. If a push
+  fails, report the milestone as committed but unpushed; never imply remote
+  delivery succeeded.
+
 - Keep TypeScript strict for application code; do not restore
   `ignoreBuildErrors` to hide failures.
 - Use the shared Prisma client from `src/lib/db.ts`; do not instantiate ad-hoc
@@ -66,3 +72,30 @@
   local database.
 - Serve the project on port `3012` by default; keep `PORT` configurable for
   local environments and keep proxy/health-check targets aligned.
+
+## Account information architecture
+
+- Keep authenticated account capabilities under `/me` as context-aware tabs
+  with clean canonical paths: `/me/activity`, `/me/dashboard`, and
+  `/me/tools/{budget|tracker}`. Render them inside the shared website
+  header/footer shell.
+- Keep country navigation intentionally small: Trends, Marketplace, Community,
+  and Activity. Marketplace sections use `/[country]/marketplace/{products|services|offers}`;
+  Community uses direct `/[country]/community/{provider-type|people|provider-slug}`
+  paths; Trends uses `/[country]/trends/{overview|changes}`.
+- Support and feedback remain shared, guest-capable entry points and open as
+  site modals where a modal host is mounted; do not embed them inside `/me`.
+- Do not preserve retired `/dash`, `/tools`, `/feedback`, `/me`, country-level
+  `/products`, `/providers`, `/market`, `/trends`, or query-string tab pages as
+  redirect compatibility shells. Update internal links and workflows to
+  canonical destinations instead.
+
+<!-- BEGIN:nextjs-agent-rules -->
+
+# This is NOT the Next.js you know
+
+This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
+
+This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
+
+<!-- END:nextjs-agent-rules -->

@@ -1603,12 +1603,12 @@ export async function getMegaMenuData(country: CountryRow): Promise<MegaMenuData
     db.provider.count({ where: { countryId: country.id, status: "ACTIVE", verifiedAt: { not: null } } }),
   ]);
   const TYPE_META: Record<string, { label: string; emoji: string; href: string }> = {
-    MANUFACTURER: { label: "Manufacturers", emoji: "🏭", href: "?tab=manufacturers" },
-    DISTRIBUTOR: { label: "Distributors", emoji: "🏬", href: "?tab=distributors" },
-    WHOLESALE: { label: "Wholesale & farms", emoji: "📦", href: "?tab=wholesale" },
-    COLD_STORAGE: { label: "Cold storage", emoji: "❄️", href: "?tab=cold-storage" },
-    TRANSPORT: { label: "Transport", emoji: "🚚", href: "?tab=transport" },
-    FARM: { label: "Farms", emoji: "🌾", href: "?tab=wholesale" },
+    MANUFACTURER: { label: "Manufacturers", emoji: "🏭", href: "/manufacturers" },
+    DISTRIBUTOR: { label: "Distributors", emoji: "🏬", href: "/distributors" },
+    WHOLESALE: { label: "Wholesale & farms", emoji: "📦", href: "/wholesale" },
+    COLD_STORAGE: { label: "Cold storage", emoji: "❄️", href: "/cold-storage" },
+    TRANSPORT: { label: "Transport", emoji: "🚚", href: "/transport" },
+    FARM: { label: "Farms", emoji: "🌾", href: "/wholesale" },
   };
   const providers: MegaMenuData["providers"] = {
     shops: shopsCount,

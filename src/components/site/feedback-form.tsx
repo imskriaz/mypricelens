@@ -66,8 +66,8 @@ export function FeedbackForm({ page, signedIn, userEmail }: { page: string; sign
   return (
     <form onSubmit={submit} className="space-y-4 rounded-2xl border p-4 sm:p-5">
       <div>
-        <Label>What kind of feedback?</Label>
-        <div className="mt-1.5 grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <span id="feedback-kind-label" className="text-sm font-medium">What kind of feedback?</span>
+        <div className="mt-1.5 grid grid-cols-2 gap-2 sm:grid-cols-4" aria-labelledby="feedback-kind-label">
           {KINDS.map((k) => (
             <button
               key={k.value}

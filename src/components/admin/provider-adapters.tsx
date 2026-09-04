@@ -8,6 +8,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { StatusBadge } from "@/components/site/shared";
 import { timeAgo } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 
 export type ProviderShop = {
   id: string;
@@ -175,6 +177,7 @@ export function ProviderAdapters({ shops }: { shops: ProviderShop[] }) {
                     ? "Simulation adapter: generates mean-reverting prices around the shop's own last-known values — same matching + snapshot pipeline as a live adapter."
                     : "Live adapter: attempts a real HTTP fetch. Parsers register per-site; a missing parser ends PARTIAL/FAILED with an honest log line."}
                 </p>
+                <ScrapeConfigEditor shop={s} onSaved={() => router.refresh()} />
                 <div className="mt-2 flex items-center gap-2">
                   <StatusBadge status={s.lastSyncStatus ?? "UNKNOWN"} />
                   <a
@@ -191,4 +194,43 @@ export function ProviderAdapters({ shops }: { shops: ProviderShop[] }) {
       </Tabs>
     </div>
   );
+}
+
+function ScrapeConfigEditor({ shop, onSaved }: { shop: ProviderShop; onSaved: () => void }) {
+  const { toast } = useToast();
+  const existing = (() => { try { return shop.adapterConfig ? JSON.parse(shop.adapterConfig) as { itemSelector?: string; selectors?: Record<string, string> } : {}; } catch { return {}; } })();
+  const [itemSelector, setItemSelector] = useState(existing.itemSelector ?? "");
+  const [fields, setFields] = useState({ name: existing.selectors?.name ?? "", price: existing.selectors?.price ?? "", unit: existing.selectors?.unit ?? "", brand: existing.selectors?.brand ?? "", availability: existing.selectors?.availability ?? "", image: existing.selectors?.image ?? "", url: existing.selectors?.url ?? "" });
+  const [preview, setPreview] = useState<{ text: string; mapSample: string; items: Record<string, string>[] } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    const selectors = Object.fromEntries(Object.entries(fields).filter(([, v]) => v.trim()).map(([k, v]) => [k, v.trim()]));
+    if (!selectors.name || !selectors.price) { toast({ title: "Name and price selectors are required", variant: "destructive" }); return; }
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/admin/shops/${shop.id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ adapterMode: "live", adapterConfig: { itemSelector: itemSelector.trim() || undefined, selectors } }) });
+      const json = await res.json(); if (!res.ok) throw new Error(json.error);
+      toast({ title: "Live scrape mapping saved" }); onSaved();
+    } catch (e) { toast({ title: "Could not save mapping", description: (e as Error).message, variant: "destructive" }); }
+    finally { setBusy(false); }
+  };
+  const fetchPreview = async () => {
+    setBusy(true);
+    try {
+      const res = await fetch("/api/scrape/preview", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ url: shop.website, config: { itemSelector: itemSelector.trim() || undefined, selectors: Object.fromEntries(Object.entries(fields).filter(([, v]) => v.trim())) } }) });
+      const json = await res.json(); if (!res.ok) throw new Error(json.error); setPreview({ text: json.result.text, mapSample: json.result.mapSample, items: json.result.items });
+    } catch (e) { toast({ title: "Preview failed", description: (e as Error).message, variant: "destructive" }); }
+    finally { setBusy(false); }
+  };
+  const mapWithAi = async () => {
+    if (!preview) { toast({ title: "Preview the page first" }); return; }
+    setBusy(true);
+    try {
+      const res = await fetch("/api/scrape/map", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ content: preview.mapSample, fields: ["name", "price", "unit", "brand", "availability", "image", "url"] }) });
+      const json = await res.json(); if (!res.ok) throw new Error(json.error);
+      const map = json.map ?? {}; setItemSelector(String(map.itemSelector ?? "")); setFields((f) => ({ ...f, ...(map.selectors ?? {}) })); toast({ title: json.source === "llm" ? "LLM mapping applied" : "Deterministic mapping suggested", description: json.warning ?? "Review selectors, then save the mapping." });
+    } catch (e) { toast({ title: "AI mapping failed", description: (e as Error).message, variant: "destructive" }); }
+    finally { setBusy(false); }
+  };
+  return <div className="mt-3 space-y-2 border-t pt-3"><p className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground">Live page mapping</p><p className="text-[11px] text-muted-foreground">Select CSS class/id selectors for each field, preview the real page, or let the mapper suggest selectors.</p><div className="grid gap-2 sm:grid-cols-2"><Input value={itemSelector} onChange={(e) => setItemSelector(e.target.value)} placeholder="Item selector (e.g. .product-card)" aria-label="Item selector" />{Object.entries(fields).map(([field, value]) => <Input key={field} value={value} onChange={(e) => setFields((f) => ({ ...f, [field]: e.target.value }))} placeholder={`${field} selector (e.g. .price)`} aria-label={`${field} selector`} />)}</div><div className="flex flex-wrap gap-1.5"><Button type="button" size="sm" variant="outline" className="rounded-full" disabled={busy} onClick={fetchPreview}>Preview page</Button><Button type="button" size="sm" variant="outline" className="rounded-full" disabled={busy || !preview} onClick={mapWithAi}>Map with AI</Button><Button type="button" size="sm" className="rounded-full" disabled={busy} onClick={save}>Save live mapping</Button></div>{preview ? <div className="max-h-28 overflow-auto rounded-lg bg-muted/40 p-2 font-mono text-[10px]">{preview.items.length ? JSON.stringify(preview.items.slice(0, 3), null, 2) : preview.text.slice(0, 800)}</div> : null}</div>;
 }

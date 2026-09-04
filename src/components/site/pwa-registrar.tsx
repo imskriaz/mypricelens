@@ -34,6 +34,12 @@ export function PwaRegistrar() {
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker
         .register("/sw.js", { scope: "/" })
+        .then((registration) => {
+          const country = window.location.pathname.match(/^\/([a-z]{2})(?:\/|$)/)?.[1] ??
+            window.localStorage.getItem("pricelens:last-country") ?? "bd";
+          window.localStorage.setItem("pricelens:last-country", country);
+          registration.active?.postMessage({ type: "pricelens:warm-offline", country });
+        })
         .catch(() => { /* dev quirk or unsupported — non-fatal */ });
     }
     const onPrompt = (e: Event) => {

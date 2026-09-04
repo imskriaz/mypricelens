@@ -2,8 +2,7 @@
 
 // ModalHost — renders the site-wide modal dialogs (submit provider, support
 // ticket, feedback, ad contact, service request). Mounted in the country
-// layout so every page can open them via useUiModal() without navigating
-// away. Standalone pages remain for direct URLs / SEO.
+// layout so every page can open them via useUiModal() without navigating away.
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -18,7 +17,7 @@ import { SubmitSourceForm } from "./submit-source-form";
 import { NewTicketForm } from "./support-view";
 import { FeedbackForm } from "./feedback-form";
 import { useUiModal } from "./modal-store";
-import { resolveProviderType, type ProviderType } from "@/lib/providers";
+import { resolveProviderType, type ProviderType } from "@/lib/provider-meta";
 
 type Props = {
   countries: { slug: string; name: string; flag: string }[];
@@ -134,11 +133,11 @@ export function ModalHost({ countries, defaultCountry, signedIn, userEmail }: Pr
               <div className="rounded-xl border bg-muted/40 p-3.5">
                 <p className="font-semibold">Manage services in your dashboard</p>
                 <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">
-                  Shop owners and claimed providers add, edit and remove services from /dash — rates, coverage
+                  Shop owners and claimed providers add, edit and remove services from the shop dashboard — rates, coverage
                   areas and minimum orders all live there.
                 </p>
                 <Button asChild size="sm" className="mt-3 rounded-full" onClick={() => closeUiModal()}>
-                  <Link href="/dash?tab=services">
+                  <Link href="/me/dashboard">
                     Open dashboard <ArrowRight className="size-3.5" />
                   </Link>
                 </Button>
@@ -152,7 +151,7 @@ export function ModalHost({ countries, defaultCountry, signedIn, userEmail }: Pr
                 </p>
                 <div className="mt-3 flex flex-wrap gap-2">
                   <Button asChild size="sm" className="rounded-full" onClick={() => closeUiModal()}>
-                    <Link href="/dash?tab=services">I have an account</Link>
+                    <Link href="/me/dashboard">I have an account</Link>
                   </Button>
                   <Button
                     size="sm"
@@ -203,13 +202,17 @@ function AdContactForm({ placement, onClose }: { placement: string; onClose: () 
   return (
     <form onSubmit={submit} className="space-y-3">
       <div className="grid gap-3 sm:grid-cols-2">
-        <div className="space-y-1.5">
+        <div className="space-y-1.5 sm:col-span-2">
           <Label htmlFor="ad-name">Your name *</Label>
-          <Input id="ad-name" required value={form.contactName} onChange={(e) => setForm({ ...form, contactName: e.target.value })} className="h-9" />
+          <Input id="ad-name" required autoComplete="name" value={form.contactName} onChange={(e) => setForm({ ...form, contactName: e.target.value })} className="h-9" />
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="ad-email">Email *</Label>
-          <Input id="ad-email" type="email" required value={form.contactEmail} onChange={(e) => setForm({ ...form, contactEmail: e.target.value })} className="h-9" />
+          <Input id="ad-email" type="email" required autoComplete="email" value={form.contactEmail} onChange={(e) => setForm({ ...form, contactEmail: e.target.value })} className="h-9" />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="ad-phone">Phone</Label>
+          <Input id="ad-phone" type="tel" autoComplete="tel" value={form.contactPhone} onChange={(e) => setForm({ ...form, contactPhone: e.target.value })} className="h-9" />
         </div>
       </div>
       <div className="space-y-1.5">
@@ -220,15 +223,9 @@ function AdContactForm({ placement, onClose }: { placement: string; onClose: () 
         <Label htmlFor="ad-body">Body text</Label>
         <Textarea id="ad-body" rows={2} placeholder="One or two sentences shown on the card" value={form.body} onChange={(e) => setForm({ ...form, body: e.target.value })} />
       </div>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <div className="space-y-1.5">
-          <Label htmlFor="ad-link">Target link</Label>
-          <Input id="ad-link" placeholder="https://…" value={form.link} onChange={(e) => setForm({ ...form, link: e.target.value })} className="h-9" />
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="ad-phone">Phone</Label>
-          <Input id="ad-phone" value={form.contactPhone} onChange={(e) => setForm({ ...form, contactPhone: e.target.value })} className="h-9" />
-        </div>
+      <div className="space-y-1.5">
+        <Label htmlFor="ad-link">Target link</Label>
+        <Input id="ad-link" type="url" placeholder="https://…" value={form.link} onChange={(e) => setForm({ ...form, link: e.target.value })} className="h-9" />
       </div>
       <div className="space-y-1.5">
         <Label htmlFor="ad-note">Anything else (budget, timing…)</Label>

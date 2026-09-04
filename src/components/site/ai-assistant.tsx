@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Bot, Send, X, LifeBuoy, Loader2, Sparkles, MessageCircleQuestion, BookOpen } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useUiModal } from "./modal-store";
 
 // Floating AI assistant — live on every screen (hidden inside /admin).
 // Answers price questions with live catalog context (see /api/chat) and can
@@ -28,6 +28,7 @@ export function AiAssistant({
   enabled: boolean;
 }) {
   const pathname = usePathname();
+  const openUiModal = useUiModal((s) => s.openUiModal);
   // active country = first URL segment on country pages, else the default
   const active =
     countries.find((c) => pathname?.split("/")[1] === c.slug) ??
@@ -56,8 +57,8 @@ export function AiAssistant({
 
   // page context — pre-fills the assistant with what the user is looking at
   const pageContext = () => {
-    const parts = (pathname ?? "").split("/").filter(Boolean); // e.g. ["bd","products","onion"]
-    const productSlug = parts.length >= 3 && parts[1] === "products" ? parts[2] : undefined;
+    const parts = (pathname ?? "").split("/").filter(Boolean); // e.g. ["bd","marketplace","products","onion"]
+    const productSlug = parts.length >= 4 && parts[1] === "marketplace" && parts[2] === "products" ? parts[3] : undefined;
     return {
       path: pathname ?? "/",
       title: typeof document !== "undefined" ? document.title.slice(0, 90) : undefined,
@@ -68,13 +69,13 @@ export function AiAssistant({
   // suggestions adapt to the current page
   const pageAwareSuggestions = (() => {
     const parts = (pathname ?? "").split("/").filter(Boolean);
-    if (parts.length >= 3 && parts[1] === "products") {
+    if (parts.length >= 4 && parts[1] === "marketplace" && parts[2] === "products") {
       return ["Is now a good time to buy this?", "Where else can I buy it?", "Will the price drop more?"];
     }
     if (pathname?.includes("/cart")) {
       return ["Which shop is cheapest for my cart?", "How do I split my basket?", "What prices dropped today?"];
     }
-    if (pathname?.includes("/providers")) {
+    if (pathname?.includes("/community/")) {
       return ["How do I submit a provider?", "What does a cold storage provider do?", "How does claiming a listing work?"];
     }
     return SUGGESTIONS;
@@ -140,14 +141,14 @@ export function AiAssistant({
                 <Sparkles className="size-2.5 text-amber-500" /> live prices · {countrySlug.toUpperCase()} · no account needed
               </p>
             </div>
-            <Link
-              href="/support"
-              onClick={() => setOpen(false)}
+            <button
+              type="button"
+              onClick={() => { setOpen(false); openUiModal("support", { page: pathname ?? "" }); }}
               className="flex items-center gap-1 rounded-full border bg-card px-2.5 py-1 text-[10px] font-semibold text-muted-foreground hover:bg-accent"
               title="Human support — open a ticket"
             >
               <LifeBuoy className="size-3" /> human support
-            </Link>
+            </button>
           </div>
 
           {/* page context chip — what the assistant can see */}

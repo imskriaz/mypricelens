@@ -15,6 +15,7 @@ export type CommunityMember = {
   followers: number;
   trust: { level: string; score: number } | null;
   countrySlugs: string[]; // where the member is active
+  viewerFollows?: boolean;
 };
 
 export type PublicProfile = CommunityMember & {
@@ -37,7 +38,7 @@ const publicUserSelect = {
 
 export async function getCommunityDirectory(
   countryId: string,
-  opts: { q?: string; limit?: number } = {}
+  opts: { q?: string; limit?: number; viewerId?: string | null } = {}
 ): Promise<CommunityMember[]> {
   const limit = opts.limit ?? 60;
   const q = (opts.q ?? "").trim().toLowerCase();
@@ -70,6 +71,10 @@ export async function getCommunityDirectory(
 
   const trust = await getReporterTrust({ id: countryId } as CountryRow).catch(() => null);
 
+  const viewerFollows = opts.viewerId
+    ? new Set((await db.follow.findMany({ where: { followerId: opts.viewerId, followingId: { in: users.map((u) => u.id) } }, select: { followingId: true } })).map((f) => f.followingId))
+    : new Set<string>();
+
   let members: CommunityMember[] = users.map((u) => ({
     id: u.id,
     handle: u.handle,
@@ -81,6 +86,7 @@ export async function getCommunityDirectory(
     followers: followerCount.get(u.id) ?? 0,
     trust: trust?.get(u.id) ?? null,
     countrySlugs: [],
+    viewerFollows: viewerFollows.has(u.id),
   }));
   members = members.filter((m) => m.reportCount + m.listedCount > 0);
   if (q) members = members.filter((m) => m.name.toLowerCase().includes(q) || (m.handle ?? "").includes(q));

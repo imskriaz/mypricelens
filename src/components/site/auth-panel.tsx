@@ -211,24 +211,23 @@ export function AuthPanel({
         ))}
       </div>
 
-      <div className="space-y-1">
-        <Label htmlFor="ap-email">Email</Label>
-        <div className="relative">
-          <Mail className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            id="ap-email" type="email" className="pl-8" placeholder="you@example.com" value={email}
-            onChange={(e) => { setEmail(e.target.value); setNotFound(false); }} required autoComplete="email"
-          />
-        </div>
-      </div>
-
       {isRegister ? (
         <div className="grid gap-3 sm:grid-cols-2">
-          <div className="space-y-1">
+          <div className="space-y-1 sm:col-span-2">
             <Label htmlFor="ap-name">Your name</Label>
             <div className="relative">
               <UserRound className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
               <Input id="ap-name" className="pl-8" placeholder="e.g. Rahim Ahmed" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" required />
+            </div>
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="ap-email">Email</Label>
+            <div className="relative">
+              <Mail className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                id="ap-email" type="email" className="pl-8" placeholder="you@example.com" value={email}
+                onChange={(e) => { setEmail(e.target.value); setNotFound(false); }} required autoComplete="email"
+              />
             </div>
           </div>
           <div className="space-y-1">
@@ -240,13 +239,25 @@ export function AuthPanel({
           </div>
         </div>
       ) : (
-        <p className="text-[11px] leading-relaxed text-muted-foreground">
-          No password — we email a one-time code. New here? Switch to{" "}
-          <button type="button" onClick={() => switchMode("register")} className="font-semibold text-primary hover:underline">
-            Create account
-          </button>
-          .
-        </p>
+        <>
+          <div className="space-y-1">
+            <Label htmlFor="ap-email">Email</Label>
+            <div className="relative">
+              <Mail className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                id="ap-email" type="email" className="pl-8" placeholder="you@example.com" value={email}
+                onChange={(e) => { setEmail(e.target.value); setNotFound(false); }} required autoComplete="email"
+              />
+            </div>
+          </div>
+          <p className="text-[11px] leading-relaxed text-muted-foreground">
+            No password — we email a one-time code. New here? Switch to{" "}
+            <button type="button" onClick={() => switchMode("register")} className="font-semibold text-primary hover:underline">
+              Create account
+            </button>
+            .
+          </p>
+        </>
       )}
 
       {notFound && !isRegister ? (

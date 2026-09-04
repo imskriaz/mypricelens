@@ -25,8 +25,8 @@ export function GuestFields({
     setGuest({ ...guest, [k]: e.target.value });
 
   return (
-    <div className="grid gap-3 sm:grid-cols-3">
-      <div className="space-y-1">
+    <div className="grid gap-3 sm:grid-cols-2">
+      <div className="space-y-1 sm:col-span-2">
         <Label htmlFor={`${idPrefix}-name`}>Your name *</Label>
         <div className="relative">
           <UserRound className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />

@@ -54,7 +54,7 @@ export function ProviderServices({
           size="sm"
           variant="outline"
           className="rounded-full"
-          onClick={() => openUiModal("support", { page: `/providers` })}
+          onClick={() => openUiModal("support", { page: `/${countrySlug}/community/shops` })}
         >
           <Plus className="mr-1 size-3.5" /> Contact the team about this provider
         </Button>
@@ -108,7 +108,7 @@ export function ProviderServices({
       <p className="pt-1 text-center text-[11px] text-muted-foreground">
         <BadgeCheck className="mr-1 inline size-3 text-primary" />
         Requests go straight to the provider — they reply by email. Also listed in the{" "}
-        <Link href={`/${countrySlug}/market?tab=services`} className="font-semibold text-primary hover:underline">
+        <Link href={`/${countrySlug}/marketplace/services`} className="font-semibold text-primary hover:underline">
           Market services tab
         </Link>
         .

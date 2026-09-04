@@ -29,7 +29,7 @@ export default async function SubmitSourcePage({
   const meta = providerTypeMeta(providerType);
 
   return (
-    <div className="mx-auto max-w-3xl px-4 py-8">
+    <main id="main-content" tabIndex={-1} className="mx-auto max-w-3xl px-4 py-8">
       <div className="mb-6">
         <h1 className="text-xl font-bold tracking-tight sm:text-2xl">{meta.submitTitle}</h1>
         <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
@@ -77,6 +77,6 @@ export default async function SubmitSourcePage({
           <p className="text-xs text-muted-foreground">The site admin can re-open the intake form from /admin/config.</p>
         </div>
       )}
-    </div>
+    </main>
   );
 }

@@ -17,3 +17,28 @@ if (!existsSync(server)) {
 }
 
 await import(pathToFileURL(server).href);
+
+if (process.env.INTERNAL_SCHEDULER_ENABLED?.toLowerCase() === "true") {
+  const secret = process.env.CRON_SECRET?.trim();
+  if (!secret || secret === "replace-with-a-long-random-secret") {
+    throw new Error("INTERNAL_SCHEDULER_ENABLED requires a non-placeholder CRON_SECRET");
+  }
+  const intervalMinutes = Math.max(1, Number(process.env.INTERNAL_SCHEDULER_INTERVAL_MINUTES ?? 5) || 5);
+  const endpoint = `http://127.0.0.1:${process.env.PORT}/api/cron/sync`;
+  let running = false;
+  const tick = async () => {
+    if (running) return;
+    running = true;
+    try {
+      const response = await fetch(endpoint, { headers: { "x-cron-secret": secret }, signal: AbortSignal.timeout(15 * 60_000) });
+      const summary = await response.json().catch(() => ({}));
+      if (!response.ok) console.error(`Scheduled sync failed: HTTP ${response.status}`);
+      else console.log(`Scheduled sync: checked=${summary.checked ?? 0} due=${summary.due ?? 0} processed=${summary.processed ?? 0}`);
+    } catch (error) {
+      console.error(`Scheduled sync failed: ${error instanceof Error ? error.message : "unknown error"}`);
+    } finally { running = false; }
+  };
+  setTimeout(() => void tick(), 15_000);
+  setInterval(() => void tick(), intervalMinutes * 60_000);
+  console.log(`Internal scheduler enabled (${intervalMinutes} minute check interval)`);
+}

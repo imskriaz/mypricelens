@@ -13,7 +13,7 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { OtpInlineChallenge } from "./guest-fields";
-import { providerTypeMeta, type ProviderType } from "@/lib/providers";
+import { providerTypeMeta, type ProviderType } from "@/lib/provider-meta";
 
 type CountryOption = { slug: string; name: string; flag: string };
 type CategoryOption = { slug: string; name: string; emoji: string };
@@ -192,7 +192,7 @@ export function SubmitSourceForm({
         {accountCreated ? (
           <p className="rounded-lg bg-emerald-50 px-3 py-1.5 text-xs font-medium text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
             Your account was created and you&apos;re signed in — check{" "}
-            <Link href="/me" className="underline">My activity</Link> to track this submission.
+            <Link href="/me/activity" className="underline">My activity</Link> to track this submission.
           </p>
         ) : null}
         <div className="mt-2 flex flex-wrap justify-center gap-2">
@@ -213,8 +213,8 @@ export function SubmitSourceForm({
       <fieldset className="space-y-3 rounded-2xl border p-4">
         <legend className="px-1 text-sm font-bold">1 · Your contact details</legend>
         {!signedIn ? (
-          <div className="grid gap-3 sm:grid-cols-3">
-            <div className="space-y-1">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1 sm:col-span-2">
               <Label htmlFor="ss-name">Name *</Label>
               <Input id="ss-name" placeholder="e.g. Mahmud Hasan" value={form.submitterName} onChange={(e) => setForm({ ...form, submitterName: e.target.value })} required autoComplete="name" />
             </div>
@@ -268,9 +268,9 @@ export function SubmitSourceForm({
             <Input id="ss-url" type="url" placeholder="https://example.com" value={form.siteUrl} onChange={(e) => setForm({ ...form, siteUrl: e.target.value })} required={meta.urlRequired} />
           </div>
           <div className="space-y-1">
-            <Label>Country *</Label>
+            <Label htmlFor="ss-country">Country *</Label>
             <Select value={form.country} onValueChange={(v) => setForm({ ...form, country: v })}>
-              <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+              <SelectTrigger id="ss-country" className="w-full"><SelectValue /></SelectTrigger>
               <SelectContent>
                 {countries.map((ct) => (
                   <SelectItem key={ct.slug} value={ct.slug}>{ct.flag} {ct.name}</SelectItem>
@@ -280,9 +280,9 @@ export function SubmitSourceForm({
           </div>
           {meta.showSiteCategory ? (
             <div className="space-y-1">
-              <Label>Type of website *</Label>
+              <Label htmlFor="ss-category">Type of website *</Label>
               <Select value={form.siteCategory} onValueChange={(v) => setForm({ ...form, siteCategory: v })}>
-                <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+                <SelectTrigger id="ss-category" className="w-full"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {SITE_CATEGORIES.map((cat) => (
                     <SelectItem key={cat.value} value={cat.value}>{cat.label}</SelectItem>
