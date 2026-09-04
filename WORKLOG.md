@@ -171,3 +171,20 @@ public browsing.
   desktop, and authenticated `/me/activity` at 390px. Database validation,
   Prisma generation/deployment, strict TypeScript, lint, build, and the full
   PostgreSQL workflow audit passed.
+
+## 2026-09-04 — mobile backend milestone
+
+- Added revocable 30-day bearer sessions for native clients while retaining the
+  existing httpOnly web-cookie session. Only a SHA-256 token digest is stored in
+  PostgreSQL; the raw mobile token is returned once after OTP verification.
+- All existing authenticated workflow APIs now accept the native bearer session,
+  so mobile and web use the same watchlist, reporting, commenting, following,
+  service-request, exchange-order, notification, and profile logic.
+- Added a mobile discovery read model sourced directly from the existing market,
+  activity, community, provider, service, and exchange domain functions.
+- Expanded the watchlist response with product, country, target-price, and
+  creation metadata without changing its existing fields.
+- Production build, strict TypeScript, lint, and `npm run audit:mobile-api`
+  passed. The HTTP audit proved anonymous discovery, bearer OTP sign-in,
+  authenticated discovery, watchlist, service requests, exchange orders,
+  notifications, token revocation, and cleanup of its temporary account.

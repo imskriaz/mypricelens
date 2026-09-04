@@ -20,6 +20,7 @@
     "start": "node .zscripts/start.mjs",
     "audit:web": "node .zscripts/audit-pages.mjs",
     "audit:workflows": "tsx .zscripts/audit-workflows.ts",
+    "audit:mobile-api": "tsx .zscripts/audit-mobile-api.ts",
     "lint": "eslint .",
     "db:generate": "prisma generate",
     "db:validate": "prisma validate",

@@ -8,12 +8,34 @@ export async function GET() {
   if (!user) return NextResponse.json({ signedIn: false, slugs: [] });
   const rows = await db.favorite.findMany({
     where: { userId: user.id },
-    include: { product: { select: { slug: true, name: true, emoji: true } } },
+    orderBy: { createdAt: "desc" },
+    include: {
+      product: {
+        select: {
+          id: true,
+          slug: true,
+          name: true,
+          emoji: true,
+          unit: true,
+          country: { select: { slug: true, currencySymbol: true } },
+        },
+      },
+    },
   });
   return NextResponse.json({
     signedIn: true,
     slugs: rows.map((r) => r.product.slug),
-    items: rows.map((r) => ({ slug: r.product.slug, name: r.product.name, emoji: r.product.emoji })),
+    items: rows.map((r) => ({
+      productId: r.product.id,
+      slug: r.product.slug,
+      name: r.product.name,
+      emoji: r.product.emoji,
+      unit: r.product.unit,
+      countrySlug: r.product.country.slug,
+      currencySymbol: r.product.country.currencySymbol,
+      targetPrice: r.targetPrice,
+      createdAt: r.createdAt.toISOString(),
+    })),
   });
 }
 

@@ -3,7 +3,7 @@
 // There is NO password field anywhere in the product. The passwordHash column
 // only exists for legacy seeded rows and is never read by the UI flows.
 import { randomBytes, randomInt, createHash } from "crypto";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { db } from "./db";
 import { sendEmail } from "./email";
 
@@ -16,22 +16,45 @@ function tokenHash(token: string): string {
   return createHash("sha256").update(token).digest("hex");
 }
 
-export async function createSession(userId: string): Promise<void> {
+export type BearerSession = {
+  token: string;
+  expiresAt: string;
+};
+
+async function createSessionRecord(userId: string): Promise<{ token: string; expiresAt: Date }> {
   const token = randomBytes(32).toString("hex");
   const expiresAt = new Date(Date.now() + SESSION_DAYS * 24 * 3600 * 1000);
   await db.session.create({ data: { token: tokenHash(token), userId, expiresAt } });
+  return { token, expiresAt };
+}
+
+export async function createSession(userId: string): Promise<void> {
+  const { token, expiresAt } = await createSessionRecord(userId);
   const jar = await cookies();
   jar.set(SESSION_COOKIE, token, {
     httpOnly: true,
     sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
     path: "/",
     expires: expiresAt,
   });
 }
 
+export async function createBearerSession(userId: string): Promise<BearerSession> {
+  const { token, expiresAt } = await createSessionRecord(userId);
+  return { token, expiresAt: expiresAt.toISOString() };
+}
+
+async function getRequestSessionToken(): Promise<string | null> {
+  const authorization = (await headers()).get("authorization")?.trim() ?? "";
+  const bearer = /^Bearer\s+([a-f0-9]{64})$/i.exec(authorization)?.[1];
+  if (bearer) return bearer;
+  return (await cookies()).get(SESSION_COOKIE)?.value ?? null;
+}
+
 export async function destroySession(): Promise<void> {
   const jar = await cookies();
-  const token = jar.get(SESSION_COOKIE)?.value;
+  const token = await getRequestSessionToken();
   if (token) {
     await db.session.deleteMany({ where: { token: tokenHash(token) } });
   }
@@ -81,8 +104,7 @@ async function uniqueHandle(name: string): Promise<string> {
 }
 
 export async function getCurrentUser(): Promise<SessionUser | null> {
-  const jar = await cookies();
-  const token = jar.get(SESSION_COOKIE)?.value;
+  const token = await getRequestSessionToken();
   if (!token) return null;
   const session = await db.session.findUnique({
     where: { token: tokenHash(token) },
@@ -189,7 +211,8 @@ export async function issueLoginCode(input: {
 
 export async function verifyLoginCode(
   email: string,
-  code: string
+  code: string,
+  options: { createSession?: boolean } = {},
 ): Promise<{ ok: true; user: { id: string; name: string; email: string; role: string; roles: string[] }; created: boolean } | { ok: false; error: string; status: number }> {
   const norm = String(email ?? "").trim().toLowerCase();
   const digits = String(code ?? "").replace(/\D/g, "");
@@ -223,7 +246,7 @@ export async function verifyLoginCode(
     return { ok: false, error: "This account is disabled", status: 403 };
   }
 
-  await createSession(user.id);
+  if (options.createSession !== false) await createSession(user.id);
   return { ok: true, user: { id: user.id, name: user.name, email: user.email, role: user.role, roles: JSON.parse(user.roles ?? "[]") }, created };
 }
 
