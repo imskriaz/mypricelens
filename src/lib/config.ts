@@ -1,6 +1,7 @@
 // Website-level configuration with typed defaults + DB overrides (see /admin/config)
 import { db } from "./db";
 import { isLocalAccountEmail } from "./local-account";
+import { cache, invalidateCachePrefix } from "./cache";
 
 export type ConfigValue = string | number | boolean;
 
@@ -90,6 +91,10 @@ export function redactSecretConfig(config: SiteConfigMap): SiteConfigMap {
 }
 
 export async function getSiteConfig(): Promise<SiteConfigMap> {
+  return cache("site-config", () => loadSiteConfig(), 30_000);
+}
+
+async function loadSiteConfig(): Promise<SiteConfigMap> {
   const map: SiteConfigMap = {};
   for (const def of CONFIG_DEFS) map[def.key] = def.default;
   try {
@@ -122,6 +127,7 @@ export async function setConfigValue(key: string, value: ConfigValue): Promise<v
       hint: def.hint,
     },
   });
+  invalidateCachePrefix("site-config");
 }
 
 /**
@@ -177,6 +183,7 @@ export async function applyAdminConfigUpdates(
       applied.push(key);
     }
   });
+  invalidateCachePrefix("site-config");
   return applied;
 }
 
