@@ -2,18 +2,46 @@
 // verified once; sessions are DB-backed with an httpOnly cookie.
 // There is NO password field anywhere in the product. The passwordHash column
 // only exists for legacy seeded rows and is never read by the UI flows.
-import { randomBytes, randomInt, createHash } from "crypto";
+import { randomBytes, randomInt, createHash, createHmac, timingSafeEqual, scryptSync } from "crypto";
 import { cookies, headers } from "next/headers";
 import { db } from "./db";
 import { sendEmail } from "./email";
+import { isDemoAccountEmail } from "./demo-account";
 
 export const SESSION_COOKIE = "pl_session";
 const SESSION_DAYS = 30;
 const CODE_MINUTES = 10;
 const MAX_ATTEMPTS = 5;
 
+export function hashPassword(password: string): string {
+  const salt = randomBytes(16).toString("hex");
+  return `scrypt$${salt}$${scryptSync(password, salt, 64).toString("hex")}`;
+}
+function verifyPassword(password: string, encoded: string): boolean {
+  const [, salt, expected] = encoded.split("$");
+  if (!salt || !expected) return false;
+  const actual = scryptSync(password, salt, 64).toString("hex");
+  return actual.length === expected.length && timingSafeEqual(Buffer.from(actual), Buffer.from(expected));
+}
+
+export async function signInWithPassword(email: string, password: string) {
+  const value = email.trim();
+  const user = value.includes("@")
+    ? await db.user.findUnique({ where: { email: value.toLowerCase() } })
+    : await db.user.findFirst({ where: { phone: value } });
+  if (!user || !verifyPassword(password, user.passwordHash)) return { ok: false as const, error: "Invalid email or password" };
+  await createSession(user.id);
+  return { ok: true as const, user: toSessionUser(user) };
+}
+
 function tokenHash(token: string): string {
   return createHash("sha256").update(token).digest("hex");
+}
+
+export function hashLoginCode(code: string): string {
+  const secret = process.env.AUTH_CODE_SECRET?.trim();
+  if (!secret || secret.length < 32) throw new Error("AUTH_CODE_SECRET must be configured with at least 32 characters");
+  return createHmac("sha256", secret).update(code).digest("hex");
 }
 
 export type BearerSession = {
@@ -140,17 +168,10 @@ export type IssuedCode = {
   ok: true;
   email: string;
   isNewUser: boolean;
-  devCode: string | null; // shown on screen in demo mode (no SMTP here)
+  devCode: string | null; // shown only in explicitly enabled local development
+  deliveryStatus: "QUEUED" | "SENT" | "FAILED";
   expiresInMin: number;
 };
-
-// Rate limit: max 5 live codes per email per hour
-async function liveCodeCount(email: string): Promise<number> {
-  const since = new Date(Date.now() - 3600 * 1000);
-  return db.loginCode.count({
-    where: { email, createdAt: { gte: since }, usedAt: null },
-  });
-}
 
 export async function issueLoginCode(input: {
   email: string;
@@ -163,39 +184,62 @@ export async function issueLoginCode(input: {
   const name = String(input.name ?? "").trim();
   const phone = String(input.phone ?? "").trim() || null;
   const purpose = input.purpose ?? "LOGIN";
+  const devDisplay = process.env.NODE_ENV !== "production" && input.devDisplay === true && isDemoAccountEmail(email);
 
   if (!/^\S+@\S+\.\S+$/.test(email)) return { ok: false, error: "Enter a valid email", status: 400 };
   if (name && name.length < 2) return { ok: false, error: "Name is too short", status: 400 };
 
   const existing = await db.user.findUnique({ where: { email } });
   if (existing && !existing.active) return { ok: false, error: "This account is disabled", status: 403 };
-  if (!existing && purpose === "LOGIN" && !name) {
-    return { ok: false, error: "Add your name so we can create the account", status: 400 };
-  }
-
-  if ((await liveCodeCount(email)) >= 5) {
-    return { ok: false, error: "Too many codes requested — try again in a few minutes", status: 429 };
+  if (!existing && !phone) return { ok: false, error: "Phone is required to create an account", status: 400 };
+  if (!existing && phone && !/^\+?[0-9][0-9\s()-]{6,20}$/.test(phone)) {
+    return { ok: false, error: "Enter a valid phone number", status: 400 };
   }
 
   const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
-  await db.loginCode.create({
-    data: {
-      email,
-      code,
-      purpose,
-      name: existing ? existing.name : name || null,
-      phone: existing ? existing.phone : phone,
-      expiresAt: new Date(Date.now() + CODE_MINUTES * 60 * 1000),
-    },
+  const loginCode = await db.$transaction(async (tx) => {
+    // Serialize reservations for this address across app processes. Replaced
+    // and consumed codes still count toward the hourly delivery limit.
+    await tx.$queryRaw`SELECT true AS locked FROM pg_advisory_xact_lock(hashtext(${`otp:${email}`}))`;
+    const count = await tx.loginCode.count({
+      where: { email, createdAt: { gte: new Date(Date.now() - 3600 * 1000) } },
+    });
+    if (count >= 5) return null;
+    // Invalidate on reservation under the same lock. Delivery completions can
+    // arrive out of order; an older request must never invalidate a newer code.
+    await tx.loginCode.updateMany({ where: { email, usedAt: null }, data: { usedAt: new Date() } });
+    return tx.loginCode.create({
+      data: {
+        email,
+        code: hashLoginCode(code),
+        purpose,
+        name: existing ? existing.name : name || null,
+        phone: existing ? existing.phone : phone,
+        expiresAt: new Date(Date.now() + CODE_MINUTES * 60 * 1000),
+      },
+    });
   });
+  if (!loginCode) return { ok: false, error: "Too many codes requested — try again in an hour", status: 429 };
 
   const delivery = await sendEmail({
     to: email,
     subject: "Your PriceLens sign-in code",
     body: `Your PriceLens sign-in code is ${code}. It expires in ${CODE_MINUTES} minutes. If you did not request it, ignore this message.`,
     kind: "SYSTEM",
+    sensitive: true,
   });
-  if (input.devDisplay === false && delivery.status !== "SENT") {
+  if (delivery.id) {
+    if (delivery.status === "SENT") {
+      await db.emailLog.update({ where: { id: delivery.id }, data: { body: "[redacted one-time sign-in message]" } }).catch(() => {});
+    } else {
+      await db.emailLog.update({ where: { id: delivery.id }, data: { status: "DISCARDED", body: "[redacted undelivered one-time sign-in message]" } }).catch(() => {});
+    }
+  }
+  if (!devDisplay && delivery.status !== "SENT") {
+    // Do not leave unusable live codes behind: repeated provider outages must
+    // not consume the per-address rate limit or create verifiable codes that
+    // were never delivered.
+    await db.loginCode.delete({ where: { id: loginCode.id } }).catch(() => {});
     return { ok: false, error: "Email delivery is unavailable. Please try again later.", status: 503 };
   }
 
@@ -204,7 +248,8 @@ export async function issueLoginCode(input: {
     ok: true,
     email,
     isNewUser: !existing,
-    devCode: input.devDisplay === false ? null : code,
+    devCode: devDisplay ? code : null,
+    deliveryStatus: delivery.status,
     expiresInMin: CODE_MINUTES,
   };
 }
@@ -226,12 +271,25 @@ export async function verifyLoginCode(
   const live = rows.find((r) => r.expiresAt > new Date() && r.attempts < MAX_ATTEMPTS);
   if (!live) return { ok: false, error: "No active code — request a new one", status: 401 };
 
-  if (live.code !== digits) {
+  const expected = Buffer.from(hashLoginCode(digits), "utf8");
+  const actual = Buffer.from(live.code, "utf8");
+  if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) {
     await db.loginCode.update({ where: { id: live.id }, data: { attempts: { increment: 1 } } });
     return { ok: false, error: "That code doesn't match — check your email", status: 401 };
   }
 
-  await db.loginCode.update({ where: { id: live.id }, data: { usedAt: new Date() } });
+  // Claim the code atomically. Concurrent verification requests must not both
+  // create sessions from the same one-time credential.
+  const claimed = await db.loginCode.updateMany({
+    where: {
+      id: live.id,
+      usedAt: null,
+      expiresAt: { gt: new Date() },
+      attempts: { lt: MAX_ATTEMPTS },
+    },
+    data: { usedAt: new Date() },
+  });
+  if (claimed.count !== 1) return { ok: false, error: "That code was already used — request a new one", status: 401 };
 
   // find-or-create the account (passwordless — no password ever)
   let user = await db.user.findUnique({ where: { email: norm } });
@@ -251,10 +309,8 @@ export async function verifyLoginCode(
 }
 
 // ---------------------------------------------------------------------------
-// Guest submission helper — "create & auto-login on submit", passwordless.
-//   · NEW email      → account created immediately, user signed in.
-//   · EXISTING email → a confirmation code is issued and the client asks for
-//     it inline (once). After verifying, the client re-submits signed in.
+// Guest submission helper — confirm email ownership before any account or
+// domain row is created. After verification, the client re-submits signed in.
 // ---------------------------------------------------------------------------
 export type GuestFieldsInput = {
   name?: unknown;
@@ -274,20 +330,9 @@ export async function resolveGuestUser(
   const email = String(guest.email ?? "").trim().toLowerCase();
   const phone = String(guest.phone ?? "").trim() || null;
 
-  if (name.length < 2) return { ok: false, error: "Name is too short", status: 400 };
+  if (name && name.length < 2) return { ok: false, error: "Name is too short", status: 400 };
   if (!/^\S+@\S+\.\S+$/.test(email)) return { ok: false, error: "Enter a valid email", status: 400 };
 
-  const existing = await db.user.findUnique({ where: { email } });
-  if (!existing) {
-    const user = await db.user.create({
-      data: { name, email, phone, role: "USER", roles: JSON.stringify(["USER"]), handle: await uniqueHandle(name), passwordHash: "otp" },
-    });
-    await createSession(user.id);
-    return { ok: true, user: { id: user.id, name: user.name, email: user.email, role: user.role, roles: ["USER"] }, created: true };
-  }
-  if (!existing.active) return { ok: false, error: "This account is disabled", status: 403 };
-
-  // existing email → confirm with a one-time code (no password exists)
   const issued = await issueLoginCode({ email, name, phone: phone ?? undefined, purpose: "GUEST_CONFIRM", devDisplay: devDisplay });
   if (!issued.ok) return { ok: false, error: issued.error, status: issued.status };
   return {
@@ -295,7 +340,9 @@ export async function resolveGuestUser(
     otpRequired: true,
     email,
     devCode: issued.devCode,
-    error: `${email} already has an account — enter the code we just sent to confirm it's you.`,
+    error: issued.deliveryStatus === "SENT"
+      ? `Enter the code we sent to ${email} to confirm your email.`
+      : `Enter the local development code shown to confirm ${email}.`,
     status: 200,
   };
 }

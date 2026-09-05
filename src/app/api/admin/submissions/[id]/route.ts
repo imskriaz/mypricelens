@@ -3,12 +3,12 @@ import { db } from "@/lib/db";
 import { requireAdmin } from "@/lib/auth";
 import { getSiteConfig } from "@/lib/config";
 import { slugify } from "@/lib/matching";
-import { runShopSync } from "@/lib/sync";
 import { invalidateMarketCache } from "@/lib/market";
 
 // POST — approve or reject a public source submission.
-// Approving creates a Shop (linked to the submission) with a simulation adapter,
-// optionally runs the first sync immediately (deterministic catalog build).
+// Approving creates a disabled live Shop. An administrator must save a reviewed
+// extraction mapping before enabling sync, so intake can never publish inferred
+// or simulated provider prices.
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const admin = await requireAdmin();
   if (!admin) return NextResponse.json({ error: "Admin required" }, { status: 403 });
@@ -26,10 +26,11 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   }
 
   if (action === "reject") {
-    await db.sourceSubmission.update({
-      where: { id },
+    const rejected = await db.sourceSubmission.updateMany({
+      where: { id, status: "PENDING" },
       data: { status: "REJECTED", reviewNote: reviewNote ?? "Rejected", reviewedAt: new Date() },
     });
+    if (!rejected.count) return NextResponse.json({ error: "Submission is no longer pending" }, { status: 409 });
     return NextResponse.json({ ok: true, status: "REJECTED" });
   }
 
@@ -39,8 +40,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
 
   const config = await getSiteConfig();
   const autoActivate = Boolean(config["intake.autoApproveShops"]);
-  // "Run first sync immediately" implies activation — syncing a PENDING shop is pointless.
-  const activate = autoActivate || runFirstSync;
+  const activate = autoActivate;
 
   // provider-directory submissions (manufacturer / transport / wholesale / farm)
   // approve into the Provider model — shown on /:country/community/{type}.
@@ -50,66 +50,77 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       submission.providerType === "TRANSPORT" ? "🚚" :
       submission.providerType === "FARM" ? "🌾" : "📦";
 
-    const provider = await db.provider.create({
-      data: {
-        countryId: submission.countryId,
-        type: submission.providerType,
-        name: submission.siteName,
-        website: submission.siteUrl || "",
-        description: submission.dataNotes,
-        location: submission.notes?.replace(/^location:\s*/i, "") ?? null,
-        emoji,
-        status: "ACTIVE",
-        sourceSubmissionId: submission.id,
-        submittedById: submission.submittedById ?? null,
-      },
+    const provider = await db.$transaction(async (tx) => {
+      const claimed = await tx.sourceSubmission.updateMany({ where: { id, status: "PENDING" }, data: { status: "REVIEWING" } });
+      if (!claimed.count) return null;
+      const baseSlug = slugify(submission.siteName) || "provider";
+      const slug = `${baseSlug}-${submission.id.slice(-6).toLowerCase()}`;
+      const created = await tx.provider.create({
+        data: {
+          countryId: submission.countryId,
+          type: submission.providerType,
+          slug,
+          name: submission.siteName,
+          website: submission.siteUrl || "",
+          description: submission.dataNotes,
+          location: submission.notes?.replace(/^location:\s*/i, "") ?? null,
+          emoji,
+          status: "ACTIVE",
+          sourceSubmissionId: submission.id,
+          submittedById: submission.submittedById ?? null,
+          claimedById: submission.submittedById ?? null,
+          claimStatus: submission.submittedById ? "APPROVED" : null,
+          claimedAt: submission.submittedById ? new Date() : null,
+        },
+      });
+      await tx.sourceSubmission.update({ where: { id }, data: { status: "APPROVED", reviewNote: reviewNote ?? "Approved — listed in the provider directory", reviewedAt: new Date(), createdProviderId: created.id } });
+      return created;
     });
-    await db.sourceSubmission.update({
-      where: { id },
-      data: {
-        status: "APPROVED",
-        reviewNote: reviewNote ?? "Approved — listed in the provider directory",
-        reviewedAt: new Date(),
-        createdProviderId: provider.id,
-      },
-    });
+    if (!provider) return NextResponse.json({ error: "Submission is no longer pending" }, { status: 409 });
     invalidateMarketCache();
     return NextResponse.json({ ok: true, status: "APPROVED", providerId: provider.id });
   }
 
-  let slug = slugify(submission.siteName) || `shop-${Date.now().toString(36)}`;
-  const slugTaken = await db.shop.findFirst({ where: { countryId: submission.countryId, slug } });
-  if (slugTaken) slug = `${slug}-${Date.now().toString(36).slice(-4)}`;
-
-  const shop = await db.shop.create({
-    data: {
-      countryId: submission.countryId,
-      key: `${submission.country.slug}-${slug}-${Date.now().toString(36).slice(-4)}`,
-      slug,
-      name: submission.siteName,
-      tagline: submission.siteCategory,
-      website: submission.siteUrl,
-      color: "#0d9488",
-      siteCategory: submission.siteCategory,
-      status: activate ? "ACTIVE" : "PENDING",
-      adapterKey: slug,
-      adapterMode: "simulation",
-      adapterConfig: JSON.stringify({ priceLevel: 1, volatilityPct: 1, catalogSize: 12 }),
-      syncEnabled: true,
-      syncIntervalHours: Number(config["sync.defaultIntervalHours"] ?? 24),
-      sourceSubmissionId: submission.id,
-    },
+  const baseSlug = slugify(submission.siteName) || "shop";
+  const slug = `${baseSlug}-${submission.id.slice(-6).toLowerCase()}`;
+  const shop = await db.$transaction(async (tx) => {
+    const claimed = await tx.sourceSubmission.updateMany({ where: { id, status: "PENDING" }, data: { status: "REVIEWING" } });
+    if (!claimed.count) return null;
+    const created = await tx.shop.create({
+      data: {
+        countryId: submission.countryId,
+        ownerId: submission.submittedById ?? null,
+        key: `${submission.country.slug}-${slug}`,
+        slug,
+        name: submission.siteName,
+        tagline: submission.siteCategory,
+        website: submission.siteUrl,
+        color: "#0d9488",
+        siteCategory: submission.siteCategory,
+        status: activate ? "ACTIVE" : "PENDING",
+        adapterKey: slug,
+        adapterMode: "live",
+        adapterConfig: null,
+        syncEnabled: false,
+        syncIntervalHours: Number(config["sync.defaultIntervalHours"] ?? 24),
+        sourceSubmissionId: submission.id,
+      },
+    });
+    await tx.sourceSubmission.update({ where: { id }, data: { status: "APPROVED", reviewNote: reviewNote ?? "Approved — live mapping required before sync", reviewedAt: new Date(), createdShopId: created.id } });
+    return created;
   });
+  if (!shop) return NextResponse.json({ error: "Submission is no longer pending" }, { status: 409 });
 
-  await db.sourceSubmission.update({
-    where: { id },
-    data: { status: "APPROVED", reviewNote: reviewNote ?? "Approved — adapter created", reviewedAt: new Date(), createdShopId: shop.id },
-  });
-
-  let firstRun: Awaited<ReturnType<typeof runShopSync>> | null = null;
-  if (runFirstSync) {
-    firstRun = await runShopSync(shop.id, "MANUAL");
-  }
   invalidateMarketCache();
-  return NextResponse.json({ ok: true, status: "APPROVED", shopId: shop.id, shopStatus: shop.status, firstRun });
+  return NextResponse.json({
+    ok: true,
+    status: "APPROVED",
+    shopId: shop.id,
+    shopStatus: shop.status,
+    firstRun: null,
+    firstRunSkipped: runFirstSync
+      ? "Save and review a live page mapping before the first sync."
+      : null,
+    syncReady: false,
+  });
 }

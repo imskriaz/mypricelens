@@ -67,7 +67,7 @@ export default async function CommunityPage({ params, searchParams }: Params) {
       <CommunityTabs
         countrySlug={country.slug}
         active="people"
-        action={<SubmitProviderButton type="shop" label="Submit" />}
+        action={<SubmitProviderButton type="shop" label="Add provider" />}
       />
 
       <CommunityGrid members={members} countrySlug={country.slug} />

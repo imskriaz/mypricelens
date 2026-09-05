@@ -1,12 +1,20 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
-import { Activity, Boxes, MessageCircle, PackageSearch, RefreshCw, Users, Wheat, Wrench } from "lucide-react";
+import { Activity, Boxes, MessageCircle, PackageSearch, Radio, RefreshCw, Users, Wheat, Wrench } from "lucide-react";
 import { getCountry } from "@/lib/market";
 import { getPublicActivity, type PublicActivityItem } from "@/lib/activity";
 import { timeAgo } from "@/lib/format";
+import { getCurrentUser } from "@/lib/auth";
+import { ActivityComposer } from "@/components/site/activity-composer";
+import { ActivityToolbar } from "@/components/site/activity-toolbar";
+import { ActivitySocialActions } from "@/components/site/activity-social-actions";
+import { listActivityActors } from "@/lib/activity-social";
 
-type Params = { params: Promise<{ country: string }> };
+type Params = {
+  params: Promise<{ country: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+};
 
 const kindMeta: Record<PublicActivityItem["kind"], { label: string; icon: typeof Activity }> = {
   price: { label: "Provider price", icon: RefreshCw },
@@ -16,6 +24,7 @@ const kindMeta: Record<PublicActivityItem["kind"], { label: string; icon: typeof
   provider: { label: "Provider", icon: Boxes },
   service: { label: "Service", icon: Wrench },
   offer: { label: "Offer", icon: Wheat },
+  post: { label: "Status update", icon: Radio },
 };
 
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
@@ -24,15 +33,38 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   if (!country) return {};
   return {
     title: `Activity — ${country.name}`,
-    description: `A live chronological feed of price, product, provider, service, offer, and community activity in ${country.name}.`,
+    description: `A chronological pulse of price, product, provider, service, offer, and community activity in ${country.name}.`,
   };
 }
 
-export default async function ActivityPage({ params }: Params) {
+const read = (value: string | string[] | undefined) => Array.isArray(value) ? value[0] : value;
+
+export default async function ActivityPage({ params, searchParams }: Params) {
   const { country: slug } = await params;
+  const query = await searchParams;
   const country = await getCountry(slug);
   if (!country) notFound();
-  const items = await getPublicActivity(country.id, country.slug, country.currencySymbol);
+  const viewer = await getCurrentUser();
+  const requestedView = read(query.view);
+  const view = requestedView === "news" || requestedView === "reviews" ? requestedView : "pulse";
+  const requestedKind = read(query.kind) ?? "all";
+  const viewKinds: PublicActivityItem["kind"][] | undefined = view === "news"
+    ? ["price", "product", "provider", "service", "offer"]
+    : view === "reviews"
+      ? ["report", "comment"]
+      : undefined;
+  const allowedKinds = viewKinds ?? Object.keys(kindMeta) as PublicActivityItem["kind"][];
+  const kind = requestedKind === "all" || allowedKinds.includes(requestedKind as PublicActivityItem["kind"])
+    ? requestedKind
+    : "all";
+  const focusValue = read(query.item);
+  const focusMatch = focusValue?.match(/^(PRICE|REPORT|COMMENT|PRODUCT|PROVIDER|SERVICE|OFFER|POST):(.+)$/);
+  const focus = focusMatch ? { targetType: focusMatch[1] as PublicActivityItem["targetType"], targetId: focusMatch[2] } : undefined;
+  const queryKinds = kind === "all" ? viewKinds : [kind as PublicActivityItem["kind"]];
+  const [items, activityActors] = await Promise.all([
+    getPublicActivity(country.id, country.slug, country.currencySymbol, 100, viewer?.id, queryKinds, focus),
+    viewer ? listActivityActors(viewer.id, country.id, country.slug) : Promise.resolve([]),
+  ]);
 
   return (
     <div className="mx-auto max-w-3xl space-y-4">
@@ -45,14 +77,18 @@ export default async function ActivityPage({ params }: Params) {
         </p>
       </header>
 
+      <ActivityToolbar countrySlug={country.slug} view={view} kind={kind} />
+      <ActivityComposer countrySlug={country.slug} actors={activityActors} />
+
       {items.length ? (
         <ol className="overflow-hidden rounded-xl border bg-card">
           {items.map((item) => {
             const meta = kindMeta[item.kind];
             const Icon = meta.icon;
             return (
-              <li key={item.id} className="border-b last:border-0">
-                <article className="flex min-w-0 gap-3 px-3 py-3 hover:bg-accent/40 sm:px-4">
+              <li key={item.id} id={item.id} className="border-b last:border-0">
+                <article data-activity-kind={item.kind} className="px-3 py-3 hover:bg-accent/30 sm:px-4">
+                  <div className="flex min-w-0 gap-3">
                   <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-muted text-base" aria-hidden>
                     {item.emoji}
                   </span>
@@ -73,6 +109,15 @@ export default async function ActivityPage({ params }: Params) {
                       <span aria-hidden>·</span>
                       <time dateTime={item.occurredAt.toISOString()}>{timeAgo(item.occurredAt)}</time>
                     </div>
+                    <ActivitySocialActions
+                      countrySlug={country.slug}
+                      targetType={item.targetType}
+                      targetId={item.targetId}
+                      href={`/${country.slug}/activity?item=${item.targetType}:${encodeURIComponent(item.targetId)}#${item.id}`}
+                      initial={item.social}
+                      actors={activityActors}
+                    />
+                  </div>
                   </div>
                 </article>
               </li>
@@ -82,8 +127,8 @@ export default async function ActivityPage({ params }: Params) {
       ) : (
         <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed py-12 text-center">
           <Activity className="size-8 text-muted-foreground" />
-          <p className="text-sm font-medium">No activity yet</p>
-          <p className="max-w-sm text-xs text-muted-foreground">New price updates and community contributions will appear here.</p>
+          <p className="text-sm font-medium">Nothing matches this view</p>
+          <p className="max-w-sm text-xs text-muted-foreground">Try Pulse or choose a different activity filter.</p>
           <Link href={`/${country.slug}/marketplace/products`} className="rounded-full bg-primary px-3 py-1.5 text-[12px] font-semibold text-primary-foreground">
             Browse products
           </Link>

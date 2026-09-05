@@ -18,10 +18,13 @@ import { DeltaBadge, ShopDot, SourceBadge, SectionHeader } from "@/components/si
 import { ProductImage } from "@/components/site/product-image";
 import { ShareButton } from "@/components/site/share-button";
 import { TrustBadge } from "@/components/site/shared";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { UrlTabs } from "@/components/ui/url-tabs";
 import { ViewTracker, TrackedOutboundLink, WatchButton } from "@/components/site/product-actions";
 import { AddToCartButton } from "@/components/site/cart";
 import { AdSlot } from "@/components/site/ad-slot";
+import { SubmitProviderButton } from "@/components/site/submit-provider-button";
+import { listActivityActors, loadActivitySocial, publicActivityActor, visibleActivityActorWhere } from "@/lib/activity-social";
 
 type Params = { params: Promise<{ country: string; slug: string }> };
 
@@ -37,7 +40,7 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
     title: `${d.name} price — ${country.name}`,
     description:
       `${d.name}${d.unit ? ` (${d.unit})` : ""} price in ${country.name}: ${best != null ? `best ${fmtMoney(best, country)} at ${detail.bestShop?.name}` : "community-tracked"}. ` +
-      `${detail.providerCount} shop${detail.providerCount === 1 ? "" : "s"} auto-synced daily, ${detail.reportCount} community price reports, 30-day history and trend.`,
+      `${detail.providerCount} current provider snapshot${detail.providerCount === 1 ? "" : "s"}, ${detail.reportCount} community price reports, 30-day history and trend.`,
     alternates: { canonical: `/${country.slug}/marketplace/products/${d.slug}` },
     openGraph: {
       title: `${d.name} — price & history (${country.flag} ${country.name})`,
@@ -61,12 +64,17 @@ export default async function ProductPage({ params }: Params) {
   const best = detail.providers[0] ?? null;
 
   // community comments (visible only)
-  const comments = await db.comment.findMany({
-    where: { productId: p.id, status: "VISIBLE" },
+  const [comments, activityActors] = await Promise.all([db.comment.findMany({
+    where: { productId: p.id, status: "VISIBLE", ...visibleActivityActorWhere },
     orderBy: { createdAt: "desc" },
     take: 50,
-    include: { user: { select: { name: true } } },
-  });
+    include: {
+      user: { select: { id: true, name: true, handle: true, avatarEmoji: true } },
+      actorShop: { select: { id: true, name: true, slug: true, country: { select: { slug: true } } } },
+      actorProvider: { select: { id: true, name: true, slug: true, emoji: true, country: { select: { slug: true } } } },
+    },
+  }), user ? listActivityActors(user.id, country.id, country.slug) : Promise.resolve([])]);
+  const commentSocial = await loadActivitySocial(comments.map((comment) => ({ targetType: "COMMENT", targetId: comment.id })), user?.id);
 
   // JSON-LD for SEO
   const jsonLd = {
@@ -97,7 +105,7 @@ export default async function ProductPage({ params }: Params) {
 
   const shopOptions = detail.providers.map((pr) => ({ id: pr.shop.id, name: pr.shop.name }));
   const nextRunInfo = detail.providers.length
-    ? `Updated ${fmtDateFull(best?.day ?? "")} · sync runs daily`
+    ? `Updated ${fmtDateFull(best?.day ?? "")} · published snapshot`
     : "No provider listing yet";
 
   const commentsCount = comments.length;
@@ -191,7 +199,7 @@ export default async function ProductPage({ params }: Params) {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="flex items-center gap-2 text-sm font-bold uppercase tracking-wide">
                 <Zap className="size-4 text-primary" /> Best price now
-                <SourceBadge kind="AUTO" />
+                <SourceBadge kind="PROVIDER" />
               </h2>
               <span className="text-[11px] text-muted-foreground">{nextRunInfo}</span>
             </div>
@@ -266,9 +274,9 @@ export default async function ProductPage({ params }: Params) {
                 ) : null}
               </>
             ) : (
-              <div className="mt-3 rounded-xl border border-dashed p-4 text-sm text-muted-foreground">
-                No provider shop carries this product yet. Community reports below are the current price signal —
-                or <Link href="/submit-source" className="font-medium text-primary hover:underline">submit a shop</Link> we should track.
+              <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-dashed p-4 text-sm text-muted-foreground">
+                <span>No provider shop carries this product yet. Community reports below are the current price signal.</span>
+                <SubmitProviderButton type="shop" label="Submit a shop" />
               </div>
             )}
           </section>
@@ -277,7 +285,7 @@ export default async function ProductPage({ params }: Params) {
           <section className="rounded-2xl border p-4">
             <SectionHeader
               title="Price history"
-              subtitle="Provider snapshots (auto) + community mode (user) — overlaid, never blended"
+              subtitle="Published provider snapshots + community mode (user) — overlaid, never blended"
               icon={<History className="size-4.5 text-primary" />}
             />
             {chartProviders.length || detail.communitySeries.length ? (
@@ -333,7 +341,7 @@ export default async function ProductPage({ params }: Params) {
 
           {/* community + transparency tabs: prices · discussion · price trail */}
           <section className="rounded-2xl border p-4">
-            <Tabs defaultValue="prices">
+            <UrlTabs defaultValue="prices" values={["prices", "discussion", "trail"]} param="view">
               {/* ONE compact row: tabs left, context right */}
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <TabsList className="grid h-10 w-full max-w-md grid-cols-3 rounded-full p-1 sm:w-auto">
@@ -368,7 +376,7 @@ export default async function ProductPage({ params }: Params) {
                     <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
                       Most frequent value reported by users — {detail.consensus.count} of {detail.reportCount} reports
                       at this price, from {detail.consensus.reporters} different reporters. Last report {timeAgo(detail.consensus.lastAt)}.
-                      User prices are always shown separately from auto-fetched shop prices.
+                      User prices are always shown separately from published provider snapshots.
                     </p>
                   </div>
                 ) : (
@@ -428,11 +436,14 @@ export default async function ProductPage({ params }: Params) {
                     productId={p.id}
                     initialComments={comments.map((cm) => ({
                       id: cm.id,
-                      userName: cm.user.name,
+                      actor: publicActivityActor(cm, country.slug),
                       body: cm.body,
                       createdAt: cm.createdAt.toISOString(),
+                      summary: commentSocial.get(`COMMENT:${cm.id}`)!,
                     }))}
                     signedIn={!!user}
+                    countrySlug={country.slug}
+                    actors={activityActors}
                     embedded
                   />
                 ) : (
@@ -444,7 +455,7 @@ export default async function ProductPage({ params }: Params) {
               <TabsContent value="trail" className="mt-2">
                 <p className="mb-3 flex items-center gap-1.5 text-[11px] leading-relaxed text-muted-foreground">
                   <Route className="size-3 text-primary" />
-                  Every step that produced today&apos;s numbers — auto syncs and community reports, with links back to each source.
+                  Every published provider snapshot and community report, with links back to each source.
                 </p>
                 {detail.trace.length ? (
                   <ol className="relative max-h-96 space-y-0 overflow-y-auto pr-1">
@@ -488,7 +499,7 @@ export default async function ProductPage({ params }: Params) {
                           <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
                             {ev.kind === "SYNC" ? (
                               <>
-                                <span className="flex items-center gap-1"><SourceBadge kind="AUTO" /> auto-sync snapshot</span>
+                                <span className="flex items-center gap-1"><SourceBadge kind="PROVIDER" /> provider snapshot</span>
                                 {ev.url ? (
                                   <a href={ev.url} target="_blank" rel="noopener noreferrer nofollow" className="flex items-center gap-0.5 font-medium text-primary hover:underline">
                                     <ExternalLink className="size-2.5" /> source listing
@@ -521,7 +532,7 @@ export default async function ProductPage({ params }: Params) {
                   </p>
                 ) : null}
               </TabsContent>
-            </Tabs>
+            </UrlTabs>
           </section>
         </div>
 
@@ -575,7 +586,7 @@ export default async function ProductPage({ params }: Params) {
             </ul>
             <div className="mt-3 border-t pt-3 text-[11px] leading-relaxed text-muted-foreground">
               <BadgeCheck className="mr-1 inline size-3 text-primary" />
-              Prices are auto-synced snapshots; stock flags update on each run. Community consensus
+              Provider prices are published snapshots with freshness checks; stock flags update only after a successful live run. Community consensus
               {detail.consensus ? `: ${fmtMoney(detail.consensus.price, c)} (${detail.consensus.count} reports)` : ": no reports yet"}.
             </div>
           </div>

@@ -1,5 +1,9 @@
 # PriceLens Worklog
 
+Current release status and evidence are maintained in
+[INTERACTION_AUDIT.md](INTERACTION_AUDIT.md). The completion statements below
+record the earlier 2026-09-04 milestone and do not certify later changes.
+
 This file is the delivery record for functional work. Project rules remain in
 `AGENTS.md`; implementation status and deferred phases belong here.
 

@@ -24,7 +24,7 @@ export default async function AdminSourcesPage() {
       <div>
         <h1 className="text-lg font-bold tracking-tight">Provider intake &amp; directory</h1>
         <p className="text-xs text-muted-foreground">
-          Providers submitted via the public form. Shops get a sync adapter (deterministic catalog on first sync);
+          Providers submitted via the public form. Shops get a disabled live adapter that requires a reviewed page mapping;
           manufacturers / cold storage / distributors / transport / wholesale approve into the provider directory —
           where listings get verified and owner claims decided.
         </p>

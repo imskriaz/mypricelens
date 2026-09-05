@@ -14,6 +14,7 @@ import { AccountTabs, type AccountTab } from "@/components/site/account-tabs";
 import { DashboardContent } from "@/components/site/dashboard-content";
 import { ToolsContent } from "@/components/site/tools-content";
 import { MyServiceRequests } from "@/components/site/my-service-requests";
+import { SubmitProviderButton } from "@/components/site/submit-provider-button";
 
 export const metadata: Metadata = { title: "My activity" };
 
@@ -282,7 +283,7 @@ export default async function MePage({ params }: { params: Promise<{ section: st
 
       {/* my reports */}
       <section className="mb-8">
-        <SectionHeader title="My price reports" subtitle="User-submitted prices — stored separately from auto-synced prices" icon={<ClipboardList className="size-4.5 text-amber-600" />} />
+        <SectionHeader title="My price reports" subtitle="User-submitted prices — stored separately from provider snapshots" icon={<ClipboardList className="size-4.5 text-amber-600" />} />
         {reports.length ? (
           <div className="max-h-96 space-y-1.5 overflow-y-auto rounded-xl border p-2">
             {reports.map((r) => (
@@ -327,9 +328,9 @@ export default async function MePage({ params }: { params: Promise<{ section: st
             ))}
           </div>
         ) : (
-          <p className="rounded-xl border border-dashed p-4 text-sm text-muted-foreground">
-            None yet — <Link href="/submit-source" className="font-semibold text-primary hover:underline">submit a shop</Link> you&apos;d like tracked.
-          </p>
+          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-dashed p-4 text-sm text-muted-foreground">
+            <span>No suggestions yet.</span><SubmitProviderButton type="shop" label="Submit a shop to track" />
+          </div>
         )}
       </section>
       </> : null}

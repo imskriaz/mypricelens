@@ -36,10 +36,17 @@ export function RunSyncButton({
       if (!res.ok) throw new Error(json.error ?? "Sync failed");
       const r = json.results?.[0];
       toast({
-        title: all ? `Synced ${json.results.length} shop${json.results.length === 1 ? "" : "s"}` : `Synced ${shopName ?? "shop"}`,
+        title: r?.published
+          ? `Published ${shopName ?? "provider"} snapshot`
+          : r?.mode === "simulation"
+            ? `Completed private ${shopName ?? "provider"} simulation`
+          : all
+            ? `Completed ${json.results.length} shop run${json.results.length === 1 ? "" : "s"}`
+            : `Live sync did not publish ${shopName ?? "provider"}`,
         description: r
-          ? `${r.status} — ${r.itemsFound} items, ${r.itemsUpdated} updates${r.newProducts ? `, ${r.newProducts} new products` : ""}`
+          ? `${r.status} — ${r.message}`
           : "No shops to sync",
+        variant: r?.status === "FAILED" ? "destructive" : undefined,
       });
       router.refresh();
     } catch (e) {

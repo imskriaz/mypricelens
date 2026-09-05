@@ -19,7 +19,7 @@ import { cn } from "@/lib/utils";
 import { GuestFields, OtpInlineChallenge, type GuestState, emptyGuest } from "./guest-fields";
 
 // ---------------------------------------------------------------------------
-// Support & tickets — public side. Guests get an account created on submit
+// Support & tickets — public side. Guests confirm email ownership on submit
 // (same passwordless flow as everywhere); the thread then lives under /me-style
 // tracking at /support.
 // ---------------------------------------------------------------------------
@@ -64,7 +64,7 @@ export function NewTicketForm({
       const json = await res.json();
       if (json.otpRequired) {
         setOtp({ email: json.email, devCode: json.devCode ?? null, code: "" });
-        toast({ title: "Confirm your email", description: "Enter the one-time code to finish opening the ticket." });
+        toast({ title: "Confirm your email", description: json.devCode ? `Demo account development code: ${json.devCode}` : "Enter the emailed code to finish opening the ticket." });
         return;
       }
       if (!res.ok) throw new Error(json.error ?? "Failed");

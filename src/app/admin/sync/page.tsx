@@ -1,7 +1,8 @@
 import { db } from "@/lib/db";
 import { SyncConsole } from "@/components/admin/sync-console";
 import { ProviderAdapters } from "@/components/admin/provider-adapters";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { UrlTabs } from "@/components/ui/url-tabs";
 import { timeAgo } from "@/lib/format";
 import { RefreshCw, Workflow } from "lucide-react";
 
@@ -13,7 +14,7 @@ export default async function AdminSyncPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const sp = await searchParams;
-  const initialShopId = one(sp.shopId) ?? "";
+  const requestedShopId = one(sp.shopId) ?? "";
 
   const shops = await db.shop.findMany({
     where: { status: { in: ["ACTIVE", "PENDING"] } },
@@ -27,18 +28,28 @@ export default async function AdminSyncPage({
   const [totalRuns, failed7, updates7] = await Promise.all([
     db.syncRun.count(),
     db.syncRun.count({ where: { status: "FAILED", startedAt: { gte: new Date(Date.now() - 7 * 86400_000) } } }),
-    db.syncRun.aggregate({ where: { startedAt: { gte: new Date(Date.now() - 7 * 86400_000) } }, _sum: { itemsUpdated: true } }),
+    db.syncRun.aggregate({ where: { mode: "live", startedAt: { gte: new Date(Date.now() - 7 * 86400_000) } }, _sum: { itemsUpdated: true } }),
   ]);
   const lastScheduled = await db.syncRun.findFirst({ where: { trigger: "SCHEDULED" }, orderBy: { startedAt: "desc" } });
   const totalShops = await db.shop.count();
+  const initialShopId = shops.some((shop) => shop.id === requestedShopId) ? requestedShopId : "";
+  const internalScheduler = process.env.INTERNAL_SCHEDULER_ENABLED?.toLowerCase() === "true";
+  const internalSchedulerRuntime = process.env.INTERNAL_SCHEDULER_RUNTIME === "true";
+  const cronSecret = process.env.CRON_SECRET?.trim();
+  const externalEndpointReady = Boolean(cronSecret && cronSecret !== "replace-with-a-long-random-secret");
+  const schedulerStatus = internalSchedulerRuntime ? "Internal running" : internalScheduler ? "Configured for packaged start" : externalEndpointReady ? "Endpoint ready" : "Not configured";
 
   return (
     <div className="space-y-5">
       <div>
         <h1 className="text-lg font-bold tracking-tight">Sync engine</h1>
         <p className="text-xs text-muted-foreground">
-          Every provider snapshot run — history, stats, per-line logs. Simulation adapters keep the data flowing;
-          live adapters activate once a site parser is registered.
+          Every provider run with history, stats, and per-line logs. Only successful live mappings publish prices;
+          simulations remain private administrator tests.
+        </p>
+        <p className="mt-1 text-[11px] text-muted-foreground">
+          Scheduler: <span className="font-semibold text-foreground">{schedulerStatus}</span>
+          {internalSchedulerRuntime ? " · process-local authentication" : internalScheduler ? " · starts with npm run start" : externalEndpointReady ? " · waiting for the external platform schedule" : " · manual runs only"}
         </p>
       </div>
 
@@ -47,7 +58,7 @@ export default async function AdminSyncPage({
           { label: "Total runs", value: totalRuns },
           { label: "Shops", value: totalShops },
           { label: "Failed (7d)", value: failed7 },
-          { label: "Updates (7d)", value: updates7._sum.itemsUpdated?.toLocaleString() ?? 0 },
+          { label: "Published updates (7d)", value: updates7._sum.itemsUpdated?.toLocaleString() ?? 0 },
           { label: "Last scheduled", value: lastScheduled ? timeAgo(lastScheduled.startedAt) : "—" },
         ].map((s) => (
           <div key={s.label} className="rounded-xl border bg-card p-3">
@@ -57,7 +68,12 @@ export default async function AdminSyncPage({
         ))}
       </div>
 
-      <Tabs defaultValue={initialShopId ? "adapters" : "runs"} className="space-y-4">
+      <UrlTabs
+        defaultValue={initialShopId ? "adapters" : "runs"}
+        values={["runs", "adapters"]}
+        param="view"
+        className="space-y-4"
+      >
         <TabsList className="h-10 rounded-full p-1">
           <TabsTrigger value="runs" className="rounded-full px-4 text-[13px] font-medium">
             <RefreshCw className="mr-1.5 size-3.5" /> Runs &amp; logs
@@ -95,7 +111,7 @@ export default async function AdminSyncPage({
             }))}
           />
         </TabsContent>
-      </Tabs>
+      </UrlTabs>
     </div>
   );
 }

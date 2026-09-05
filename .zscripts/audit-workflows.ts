@@ -17,6 +17,8 @@ async function main() {
   } = await import("../src/lib/services");
   const { createOffer, placeBid, acceptBid, updateExchangeOrder } = await import("../src/lib/exchange");
   const { sendEmail } = await import("../src/lib/email");
+  const { setConfigValue } = await import("../src/lib/config");
+  const priorTransport = await db.siteConfig.findUnique({ where: { key: "email.transport" } });
 
   const tag = `audit-${Date.now().toString(36)}`;
   const emails = [`${tag}-owner@example.invalid`, `${tag}-buyer@example.invalid`, `${tag}-other@example.invalid`];
@@ -33,6 +35,9 @@ async function main() {
   process.env.EMAIL_FROM = "";
 
   try {
+    // Keep this audit's queue/API-delivery assertions independent of an
+    // administrator's SMTP setup, and restore the exact row on cleanup.
+    await setConfigValue("email.transport", "http");
     const country = await db.country.findFirst({ where: { active: true }, orderBy: { sortOrder: "asc" } });
     assert(country, "No active country available for workflow audit");
     const [owner, buyer, other] = await Promise.all([
@@ -143,6 +148,8 @@ async function main() {
 
     console.log("Workflow audit passed: provider/shop claims, two-way service messaging, exchange state machine, notifications, roles, and queued/sent/failed email delivery.");
   } finally {
+    if (priorTransport) await db.siteConfig.upsert({ where: { key: priorTransport.key }, update: priorTransport, create: priorTransport });
+    else await db.siteConfig.deleteMany({ where: { key: "email.transport" } });
     if (emailStub?.listening) await new Promise<void>((resolve) => emailStub!.close(() => resolve()));
     if (offerId) await db.producerOffer.deleteMany({ where: { id: offerId } });
     if (shopId) await db.shop.deleteMany({ where: { id: shopId } });
@@ -150,6 +157,12 @@ async function main() {
     if (ticketId) await db.supportTicket.deleteMany({ where: { id: ticketId } });
     await db.emailLog.deleteMany({ where: { OR: [{ toEmail: { in: emails } }, ...(providerId ? [{ relatedId: providerId }] : []), ...(shopId ? [{ relatedId: shopId }] : [])] } });
     if (userIds.length) await db.user.deleteMany({ where: { id: { in: userIds } } });
+    assert(await db.user.count({ where: { email: { in: emails } } }) === 0, "Workflow audit user cleanup failed");
+    assert(await db.emailLog.count({ where: { toEmail: { in: emails } } }) === 0, "Workflow audit email cleanup failed");
+    if (offerId) assert(await db.producerOffer.count({ where: { id: offerId } }) === 0, "Workflow audit offer cleanup failed");
+    if (providerId) assert(await db.provider.count({ where: { id: providerId } }) === 0, "Workflow audit provider cleanup failed");
+    if (shopId) assert(await db.shop.count({ where: { id: shopId } }) === 0, "Workflow audit shop cleanup failed");
+    if (ticketId) assert(await db.supportTicket.count({ where: { id: ticketId } }) === 0, "Workflow audit ticket cleanup failed");
     if (priorEmailKey === undefined) delete process.env.EMAIL_API_KEY; else process.env.EMAIL_API_KEY = priorEmailKey;
     if (priorEmailFrom === undefined) delete process.env.EMAIL_FROM; else process.env.EMAIL_FROM = priorEmailFrom;
     if (priorEmailUrl === undefined) delete process.env.EMAIL_API_URL; else process.env.EMAIL_API_URL = priorEmailUrl;

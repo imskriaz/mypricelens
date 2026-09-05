@@ -45,9 +45,17 @@ export function TicketReplyBox({
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error ?? "Failed");
+      const deliveryNote = json.emailStatus === "SENT"
+        ? "The requester email was delivered."
+        : json.emailStatus === "QUEUED"
+          ? "The requester email is queued for delivery."
+          : json.emailStatus === "FAILED"
+            ? "The reply is saved, but email delivery failed."
+            : `Ticket is now ${json.status.toLowerCase()}.`;
       toast({
-        title: isStaff ? "Reply sent" : "Reply sent — the team was notified",
-        description: isStaff ? `Ticket is now ${json.status.toLowerCase()}.` : undefined,
+        title: isStaff ? "Reply saved" : "Reply sent — the team was notified",
+        description: isStaff ? deliveryNote : undefined,
+        variant: json.emailStatus === "FAILED" ? "destructive" : undefined,
       });
       setReply("");
       router.refresh();

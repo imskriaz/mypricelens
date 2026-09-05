@@ -45,7 +45,7 @@ export function SubmitProductButton({
   const [firstPrice, setFirstPrice] = useState("");
   const [storeName, setStoreName] = useState("");
   const [location, setLocation] = useState("");
-  // OTP challenge (guest with existing email)
+  // OTP challenge for guest email ownership confirmation.
   const [otp, setOtp] = useState<{ email: string; devCode: string | null; code: string } | null>(null);
 
   const isNewCategory = category === "__new";
@@ -94,14 +94,14 @@ export function SubmitProductButton({
       const json = await res.json();
       if (json.otpRequired) {
         setOtp({ email: json.email, devCode: json.devCode ?? null, code: "" });
-        toast({ title: "Confirm your email", description: "We sent a one-time code — enter it to finish your listing." });
+        toast({ title: "Confirm your email", description: json.devCode ? `Demo account development code: ${json.devCode}` : "We sent a one-time code — enter it to finish your listing." });
         return;
       }
       if (!res.ok) throw new Error(json.error ?? "Failed");
       toast({
-        title: json.accountCreated ? "Product listed — account created!" : "Product listed!",
+        title: json.accountCreated ? "Product listed — account confirmed!" : "Product listed!",
         description:
-          (json.accountCreated ? `We signed you in as ${guest.email}. ` : "") +
+          (json.accountCreated ? `Your verified account is ${guest.email}. ` : "") +
           (json.status === "PENDING"
             ? "It's queued for admin review — visible to you under My activity."
             : "It's live in the catalog with a Community badge."),
@@ -158,13 +158,13 @@ export function SubmitProductButton({
           <PackagePlus className="mr-1 size-3.5" /> List a product
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-h-[92vh] max-w-lg overflow-y-auto">
+      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle className="text-base">List your own product</DialogTitle>
           <DialogDescription className="text-xs leading-relaxed">
             Add an item the shops don&apos;t sync yet — local market items, homemade goods, anything with a price.
             It gets a <span className="font-semibold text-amber-600">Community</span> origin badge, and users can report prices on it.
-            {!signedIn ? " No account yet? One is created when you submit." : ""}
+            {!signedIn ? " Confirm your email with a one-time code to submit." : ""}
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={onSubmit} className="space-y-3">

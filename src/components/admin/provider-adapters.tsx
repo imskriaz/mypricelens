@@ -10,6 +10,7 @@ import { timeAgo } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useUrlState } from "@/hooks/use-url-state";
 
 export type ProviderShop = {
   id: string;
@@ -37,7 +38,8 @@ export function ProviderAdapters({ shops }: { shops: ProviderShop[] }) {
   const { toast } = useToast();
   const router = useRouter();
   const [running, setRunning] = useState(false);
-  const [tab, setTab] = useState(shops[0]?.id ?? "");
+  const shopIds = shops.map((shop) => shop.id);
+  const [tab, setTab] = useUrlState("shopId", shops[0]?.id ?? "", shopIds);
 
   const runOne = async (shopId: string, shopName: string) => {
     setRunning(true);
@@ -50,7 +52,15 @@ export function ProviderAdapters({ shops }: { shops: ProviderShop[] }) {
       const json = await res.json();
       if (!res.ok) throw new Error(json.error);
       const r = json.results[0];
-      toast({ title: `Synced ${shopName}`, description: `${r.status} — ${r.message}` });
+      toast({
+        title: r.published
+          ? `Published ${shopName} snapshot`
+          : r.mode === "simulation"
+            ? `Completed private ${shopName} simulation`
+            : `${shopName} did not publish`,
+        description: `${r.status} — ${r.message}`,
+        variant: r.status === "FAILED" ? "destructive" : undefined,
+      });
       router.refresh();
     } catch (e) {
       toast({ title: "Sync failed", description: (e as Error).message, variant: "destructive" });
@@ -74,10 +84,10 @@ export function ProviderAdapters({ shops }: { shops: ProviderShop[] }) {
         </div>
         <div className="mt-2.5 grid gap-2 text-[11px] sm:grid-cols-4">
           {[
-            { icon: <Cable className="size-3.5" />, title: "1 · Fetch", text: "Each adapter fetches its own way — JSON API, HTML pages or the simulation engine." },
+            { icon: <Cable className="size-3.5" />, title: "1 · Fetch", text: "Live adapters fetch the provider page. Simulation is an explicit administrator-only test." },
             { icon: <Zap className="size-3.5" />, title: "2 · Parse", text: "Site-specific parsing lives inside the adapter; the interface stays identical." },
             { icon: <Workflow className="size-3.5" />, title: "3 · Match", text: "Items map to canonical products by deterministic matchKey — no duplicates, ever." },
-            { icon: <Play className="size-3.5" />, title: "4 · Snapshot", text: "One price record per listing per day, tagged with the sync run. Fully logged." },
+            { icon: <Play className="size-3.5" />, title: "4 · Snapshot", text: "Live records publish to the marketplace. Simulation records stay private and send no alerts." },
           ].map((step) => (
             <div key={step.title} className="rounded-lg bg-muted/40 p-2.5">
               <div className="flex items-center gap-1 font-semibold text-foreground">{step.icon} {step.title}</div>
@@ -125,10 +135,10 @@ export function ProviderAdapters({ shops }: { shops: ProviderShop[] }) {
                   </div>
                   <button
                     onClick={() => runOne(s.id, s.name)}
-                    disabled={running || !s.syncEnabled}
+                    disabled={running || (s.adapterMode === "live" && !s.syncEnabled)}
                     className="flex items-center gap-1.5 rounded-full bg-primary px-3.5 py-1.5 text-xs font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
                   >
-                    {running ? <Loader2 className="size-3.5 animate-spin" /> : <Play className="size-3.5" />} Run this shop
+                    {running ? <Loader2 className="size-3.5 animate-spin" /> : <Play className="size-3.5" />} {s.adapterMode === "simulation" ? "Run private test" : "Run this shop"}
                   </button>
                 </div>
 
@@ -174,8 +184,10 @@ export function ProviderAdapters({ shops }: { shops: ProviderShop[] }) {
                 </pre>
                 <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
                   {s.adapterMode === "simulation"
-                    ? "Simulation adapter: generates mean-reverting prices around the shop's own last-known values — same matching + snapshot pipeline as a live adapter."
-                    : "Live adapter: attempts a real HTTP fetch. Parsers register per-site; a missing parser ends PARTIAL/FAILED with an honest log line."}
+                    ? "Private test mode: generates test records only for existing listings. It never publishes prices, changes public stock, creates catalog rows, or sends alerts."
+                    : s.syncEnabled
+                      ? "Live and enabled: successful mapped fetches publish current provider snapshots."
+                      : "Live but locked: save a reviewed name and price mapping to enable scheduled publishing."}
                 </p>
                 <ScrapeConfigEditor shop={s} onSaved={() => router.refresh()} />
                 <div className="mt-2 flex items-center gap-2">
@@ -208,9 +220,9 @@ function ScrapeConfigEditor({ shop, onSaved }: { shop: ProviderShop; onSaved: ()
     if (!selectors.name || !selectors.price) { toast({ title: "Name and price selectors are required", variant: "destructive" }); return; }
     setBusy(true);
     try {
-      const res = await fetch(`/api/admin/shops/${shop.id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ adapterMode: "live", adapterConfig: { itemSelector: itemSelector.trim() || undefined, selectors } }) });
+      const res = await fetch(`/api/admin/shops/${shop.id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ adapterMode: "live", adapterConfig: { itemSelector: itemSelector.trim() || undefined, selectors }, syncEnabled: true }) });
       const json = await res.json(); if (!res.ok) throw new Error(json.error);
-      toast({ title: "Live scrape mapping saved" }); onSaved();
+      toast({ title: "Live mapping saved", description: "Scheduled publishing is now enabled for this provider." }); onSaved();
     } catch (e) { toast({ title: "Could not save mapping", description: (e as Error).message, variant: "destructive" }); }
     finally { setBusy(false); }
   };

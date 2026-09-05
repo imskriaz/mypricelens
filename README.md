@@ -54,6 +54,9 @@ connecting people with products, services, and providers across countries.
    npm run dev
    ```
 
+`AUTH_CODE_SECRET` is required to HMAC one-time sign-in codes at rest. Keep it
+stable across every web and worker process and never reuse the SMTP password.
+
 `npm run db:seed` loads deterministic demo data and is destructive. Use it
 only with a new or explicitly disposable database—never with production data.
 
@@ -77,16 +80,20 @@ npm start
 Startup requires a loopback `postgresql://` or `postgres://` `DATABASE_URL` and
 defaults to port `3012` when `PORT` is not supplied. The standalone build
 contains the application, never a database file or an `.env` file. `npm start`
-loads the ignored `.env.local`. Apply migrations before directing traffic.
+loads the ignored `.env.local` and applies committed PostgreSQL migrations before
+starting the server. Migration failure prevents traffic from being served. The
+package includes the schema and migration history; the startup wrapper uses the
+installed project Prisma CLI.
 
 ### Scheduled provider synchronization
 
-The standalone server can run the scheduler itself. Set a long random
-`CRON_SECRET`, `INTERNAL_SCHEDULER_ENABLED=true`, and optionally
-`INTERNAL_SCHEDULER_INTERVAL_MINUTES=5`. The scheduler checks the protected
-`/api/cron/sync` endpoint at that interval; each shop runs only when its own
-configured interval is due. Set the internal scheduler to `false` when an
-external hosting scheduler invokes the endpoint with `x-cron-secret` or a
+The standalone server can run the scheduler itself. Set
+`INTERNAL_SCHEDULER_ENABLED=true` and optionally
+`INTERNAL_SCHEDULER_INTERVAL_MINUTES=5`. It creates a process-local secret and
+checks the protected `/api/cron/sync` endpoint at that interval; only configured
+live shops run when their own interval is due. Set the internal scheduler to
+`false` and configure a long random `CRON_SECRET` when an external hosting
+scheduler invokes the endpoint with `x-cron-secret` or a
 Bearer token. Concurrent calls in one server process are rejected.
 
 ## Cloudflare Tunnel
@@ -128,6 +135,15 @@ The PostgreSQL runtime contract is enforced by the schema and loopback runtime
 guards. UI and API smoke checks should
 exercise a country home page, product search/detail, authentication write path,
 and the admin/community workflows against PostgreSQL.
+
+After building, run `audit:email-otp`, `audit:activity-social`,
+`audit:provenance`, and `audit:workflows` serially; their temporary fixtures share
+the local database. With `npm start` running, follow with `audit:mobile-api` and
+`audit:web`. The build also scans the standalone artifact for environment files,
+database files, configured secrets, and missing migrations.
+
+See [INTERACTION_AUDIT.md](INTERACTION_AUDIT.md) for the complete interaction
+inventory and current release evidence.
 
 ## Repository conventions
 

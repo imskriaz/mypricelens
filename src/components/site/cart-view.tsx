@@ -16,6 +16,7 @@ import { QuickViewButton } from "./quick-view";
 import { AddToCartButton } from "./cart";
 import { AdSlot } from "./ad-slot";
 import { cn } from "@/lib/utils";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 
 type Delivery = {
   mode: string;
@@ -95,6 +96,7 @@ export function CartClient({
   const { items, remove, clear } = useCart(countrySlug);
   const [summary, setSummary] = useState<Summary | null>(null);
   const [loading, setLoading] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
   const { toast } = useToast();
   const c = { slug: countrySlug, currencySymbol, flag };
   const t = makeT(lang);
@@ -165,11 +167,12 @@ export function CartClient({
             <Loader2 className={loading ? "mr-1 size-3.5 animate-spin" : "hidden"} />
             Refresh prices
           </Button>
-          <Button variant="ghost" size="sm" className="rounded-full text-muted-foreground" onClick={() => {
-            if (!window.confirm("Clear all items from your cart?")) return;
-            clear();
-            toast({ title: "Cart cleared" });
-          }}>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="rounded-full text-muted-foreground"
+            onClick={() => setConfirmClear(true)}
+          >
             <Trash2 className="mr-1 size-3.5" /> Clear
           </Button>
         </div>
@@ -420,6 +423,19 @@ export function CartClient({
           <Loader2 className="size-6 animate-spin text-muted-foreground" />
         </div>
       )}
+
+      <ConfirmDialog
+        open={confirmClear}
+        onOpenChange={setConfirmClear}
+        title="Clear your cart?"
+        description={`Remove all ${items.length} item${items.length === 1 ? "" : "s"} from this device.`}
+        confirmLabel="Clear cart"
+        onConfirm={() => {
+          clear();
+          setConfirmClear(false);
+          toast({ title: "Cart cleared" });
+        }}
+      />
     </div>
   );
 }

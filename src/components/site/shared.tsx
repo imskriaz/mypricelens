@@ -34,7 +34,7 @@ export function Sparkline({
   const max = Math.max(...vals);
   const range = max - min || 1;
   const stroke =
-    tone === "up" ? "#e11d48" : tone === "down" ? "#059669" : "currentColor";
+    tone === "up" ? "var(--chart-3)" : tone === "down" ? "var(--chart-1)" : "currentColor";
   const points = data
     .map((p, i) => {
       const x = (i / (data.length - 1)) * (width - 2) + 1;
@@ -106,20 +106,20 @@ export function ShopDot({ color, className }: { color: string; className?: strin
 }
 
 // ---------------------------------------------------------------------------
-// SourceBadge — AUTO (provider) vs COMMUNITY label — the two never mix
+// SourceBadge — PROVIDER vs COMMUNITY label — the two never mix
 // ---------------------------------------------------------------------------
-export function SourceBadge({ kind, className }: { kind: "AUTO" | "COMMUNITY"; className?: string }) {
+export function SourceBadge({ kind, className }: { kind: "PROVIDER" | "COMMUNITY"; className?: string }) {
   return (
     <span
       className={cn(
         "inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide",
-        kind === "AUTO"
+        kind === "PROVIDER"
           ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
           : "bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300",
         className
       )}
     >
-      {kind === "AUTO" ? "⚡ Auto" : "👥 Community"}
+      {kind === "PROVIDER" ? "🏪 Provider" : "👥 Community"}
     </span>
   );
 }

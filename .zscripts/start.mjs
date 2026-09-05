@@ -1,11 +1,13 @@
 import { existsSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { config } from "dotenv";
 import { requireLocalPostgresUrl } from "../src/lib/database-url.mjs";
 
 const workspace = process.cwd();
-config({ path: resolve(workspace, ".env.local") });
+config({ path: resolve(workspace, ".env.local"), override: true });
 process.env.DATABASE_URL = requireLocalPostgresUrl();
 
 process.env.PORT ||= "3012";
@@ -16,13 +18,33 @@ if (!existsSync(server)) {
   throw new Error("Production server is missing; run npm run build first.");
 }
 
+// Run the installed CLI directly so Windows does not need a shell. Keep its
+// output private: connection errors can include the configured database URL.
+const migration = spawnSync(process.execPath, [
+  resolve(workspace, "node_modules", "prisma", "build", "index.js"),
+  "migrate", "deploy", "--schema", resolve(workspace, "prisma", "schema.prisma"),
+], { cwd: workspace, env: process.env, encoding: "utf8" });
+if (migration.error || migration.status !== 0) {
+  throw new Error("PostgreSQL migrations failed; the production server was not started. Check the local cluster and migration history.");
+}
+console.log("PostgreSQL migrations applied before startup.");
+
+const internalSchedulerEnabled = process.env.INTERNAL_SCHEDULER_ENABLED?.toLowerCase() === "true";
+if (internalSchedulerEnabled) {
+  process.env.INTERNAL_SCHEDULER_RUNTIME = "true";
+  const configured = process.env.CRON_SECRET?.trim();
+  if (!configured || configured === "replace-with-a-long-random-secret") {
+    // The protected route and scheduler run in this same process, so an
+    // ephemeral secret provides authentication without persisting a credential.
+    process.env.CRON_SECRET = randomBytes(32).toString("base64url");
+  }
+}
+
 await import(pathToFileURL(server).href);
 
-if (process.env.INTERNAL_SCHEDULER_ENABLED?.toLowerCase() === "true") {
-  const secret = process.env.CRON_SECRET?.trim();
-  if (!secret || secret === "replace-with-a-long-random-secret") {
-    throw new Error("INTERNAL_SCHEDULER_ENABLED requires a non-placeholder CRON_SECRET");
-  }
+if (internalSchedulerEnabled) {
+  const secret = process.env.CRON_SECRET;
+  if (!secret) throw new Error("Internal scheduler credential initialization failed");
   const intervalMinutes = Math.max(1, Number(process.env.INTERNAL_SCHEDULER_INTERVAL_MINUTES ?? 5) || 5);
   const endpoint = `http://127.0.0.1:${process.env.PORT}/api/cron/sync`;
   let running = false;

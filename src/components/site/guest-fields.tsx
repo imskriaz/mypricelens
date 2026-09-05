@@ -6,8 +6,8 @@ import { Label } from "@/components/ui/label";
 
 // Reusable guest identity fields for public submission forms — rendered at
 // the SAME level as the rest of the form (no box, no extra padding, no
-// "you're not signed in" notice). On submit: a NEW email creates an account
-// and signs in automatically; an EXISTING email gets a one-time code prompt.
+// "you're not signed in" notice). Email ownership is confirmed with a
+// one-time code before the account and submission are created.
 export type GuestState = { name: string; email: string; phone: string };
 
 export const emptyGuest: GuestState = { name: "", email: "", phone: "" };
@@ -27,10 +27,10 @@ export function GuestFields({
   return (
     <div className="grid gap-3 sm:grid-cols-2">
       <div className="space-y-1 sm:col-span-2">
-        <Label htmlFor={`${idPrefix}-name`}>Your name *</Label>
+        <Label htmlFor={`${idPrefix}-name`}>Your name <span className="font-normal text-muted-foreground">(optional)</span></Label>
         <div className="relative">
           <UserRound className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-          <Input id={`${idPrefix}-name`} className="pl-8" placeholder="e.g. Sabrina Ahmed" value={guest.name} onChange={set("name")} autoComplete="name" required />
+          <Input id={`${idPrefix}-name`} className="pl-8" placeholder="e.g. Sabrina Ahmed" value={guest.name} onChange={set("name")} autoComplete="name" />
         </div>
       </div>
       <div className="space-y-1">
@@ -39,10 +39,10 @@ export function GuestFields({
           <Mail className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
           <Input id={`${idPrefix}-email`} type="email" className="pl-8" placeholder="you@example.com" value={guest.email} onChange={set("email")} autoComplete="email" required />
         </div>
-        <p className="text-[10px] text-muted-foreground">Account created &amp; signed in on submit.</p>
+        <p className="text-[10px] text-muted-foreground">We&apos;ll send a one-time code before submitting.</p>
       </div>
       <div className="space-y-1">
-        <Label htmlFor={`${idPrefix}-phone`}>Phone <span className="font-normal text-muted-foreground">(optional)</span></Label>
+        <Label htmlFor={`${idPrefix}-phone`}>Phone <span className="font-normal text-muted-foreground">(required for a new account)</span></Label>
         <div className="relative">
           <Phone className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
           <Input id={`${idPrefix}-phone`} type="tel" className="pl-8" placeholder="+880 1XXX-XXXXXX" value={guest.phone} onChange={set("phone")} autoComplete="tel" />
@@ -52,8 +52,7 @@ export function GuestFields({
   );
 }
 
-// Inline one-time-code prompt shown when a guest form hits an EXISTING email
-// (passwordless confirmation before the submission goes through).
+// Inline one-time-code prompt for passwordless email confirmation.
 export function OtpInlineChallenge({
   email,
   code,
@@ -76,9 +75,8 @@ export function OtpInlineChallenge({
   return (
     <div className="flex flex-wrap items-center gap-2.5 rounded-xl bg-muted/40 px-3 py-2.5">
       <span className="min-w-0 flex-1 text-xs leading-relaxed text-muted-foreground">
-        <span className="font-semibold text-foreground">{email}</span> already has an account —
-        enter the code we sent to confirm it&apos;s you.
-        {devCode ? <span className="block text-[10px]">demo: code <span className="font-mono font-bold text-foreground">{devCode}</span></span> : null}
+        Confirm <span className="font-semibold text-foreground">{email}</span> —
+        {devCode ? " enter the development code shown in the notification." : " enter the one-time code we sent."}
       </span>
       <input
         id={`${idPrefix}-code`}

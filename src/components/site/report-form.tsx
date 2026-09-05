@@ -19,8 +19,8 @@ type ShopOption = { id: string; name: string };
 // Community price report form — tabbed price posting.
 //   "In-store" tab → store name + location are FREE-TEXT, both OPTIONAL
 //   "Online" tab   → pick a tracked provider shop
-// One common submit handler; guests get an account created (passwordless)
-// and are signed in automatically — existing emails confirm with a code.
+// One common submit handler; guests confirm email ownership with a
+// passwordless code before the report and account are created.
 export function ReportPriceForm({
   productId,
   productSlug,
@@ -49,7 +49,7 @@ export function ReportPriceForm({
   const [location, setLocation] = useState("");
   // online
   const [shopId, setShopId] = useState<string>(shops[0]?.id ?? "none");
-  // OTP challenge state (guest with existing email)
+  // OTP challenge state for guest email confirmation.
   const [otp, setOtp] = useState<{ email: string; devCode: string | null; code: string } | null>(null);
 
   const payloadFor = () => {
@@ -92,19 +92,19 @@ export function ReportPriceForm({
       });
       const json = await res.json();
 
-      // existing email → passwordless code challenge, then retry
+      // passwordless email challenge, then retry as the verified user
       if (json.otpRequired) {
         setOtp({ email: json.email, devCode: json.devCode ?? null, code: "" });
-        toast({ title: "Confirm your email", description: "We sent a one-time code — enter it to finish your report." });
+        toast({ title: "Confirm your email", description: json.devCode ? `Demo account development code: ${json.devCode}` : "We sent a one-time code — enter it to finish your report." });
         return;
       }
       if (!res.ok) throw new Error(json.error ?? "Failed");
 
       toast({
-        title: json.accountCreated ? "Price reported — account created!" : "Price reported — thank you!",
+        title: json.accountCreated ? "Price reported — account confirmed!" : "Price reported — thank you!",
         description: json.accountCreated
-          ? `We signed you in as ${guest.email}. ${fmtMoney(value, { currencySymbol })} joined the community pool (kept separate from auto prices).`
-          : `${fmtMoney(value, { currencySymbol })} added to the community pool (kept separate from auto prices).`,
+          ? `We signed you in as ${guest.email}. ${fmtMoney(value, { currencySymbol })} joined the community pool (kept separate from provider snapshots).`
+          : `${fmtMoney(value, { currencySymbol })} added to the community pool (kept separate from provider snapshots).`,
       });
       setPrice("");
       setNote("");
@@ -214,7 +214,7 @@ export function ReportPriceForm({
               </SelectContent>
             </Select>
             <p className="text-[10px] text-muted-foreground">
-              Tracked providers are synced automatically — your report still lives in the separate community pool.
+              Verified provider mappings can publish snapshots — your report still lives in the separate community pool.
             </p>
           </div>
         </TabsContent>
@@ -271,7 +271,7 @@ export function ReportPriceForm({
       </Button>
       <p className="text-[11px] leading-relaxed text-muted-foreground">
         Your report joins the community pool only. The consensus (most frequent value) is computed from
-        user reports — it never blends with auto-fetched shop prices.
+        user reports — it never blends with provider snapshots.
       </p>
     </form>
   );

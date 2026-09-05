@@ -12,10 +12,9 @@ import { useToast } from "@/hooks/use-toast";
 import { timeAgo } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { TicketStatusBadge } from "@/components/site/support-view";
+import { useUrlState } from "@/hooks/use-url-state";
 
-// Admin support console — tickets + the email outbox (every notification
-// email "sent" by the system lands there; swap sendEmail() for a real mailer
-// in production and this tab becomes the audit trail).
+// Admin support console — tickets plus the durable email delivery audit trail.
 type AdminTicket = {
   id: string;
   name: string;
@@ -38,6 +37,9 @@ type EmailRow = {
   body: string;
   kind: string;
   status: string;
+  attempts?: number;
+  lastAttemptAt?: string | null;
+  error?: string | null;
   createdAt: string;
 };
 
@@ -46,18 +48,24 @@ const FILTERS = [
   { value: "STAFF_REPLY", label: "Waiting on user", statuses: ["STAFF_REPLY"] },
   { value: "RESOLVED", label: "Resolved / closed", statuses: ["RESOLVED", "CLOSED"] },
   { value: "ALL", label: "All", statuses: [] },
-];
+] as const;
 
 export function SupportConsole({ tickets, emails }: { tickets: AdminTicket[]; emails?: EmailRow[] }) {
   const { toast } = useToast();
-  const [view, setView] = useState<"tickets" | "emails">("tickets");
-  const [filter, setFilter] = useState("ACTIVE");
+  const [view, setView] = useUrlState("view", "tickets", ["tickets", "emails"] as const);
+  const [filter, setFilter] = useUrlState(
+    "queue",
+    "ACTIVE",
+    ["ACTIVE", "STAFF_REPLY", "RESOLVED", "ALL"] as const,
+  );
   const [expanded, setExpanded] = useState<string | null>(tickets.find((t) => t.status === "OPEN" || t.status === "USER_REPLY")?.id ?? null);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
 
   const active = FILTERS.find((f) => f.value === filter) ?? FILTERS[0];
-  const list = active.statuses.length ? tickets.filter((t) => active.statuses.includes(t.status)) : tickets;
+  const list = active.statuses.length
+    ? tickets.filter((ticket) => (active.statuses as readonly string[]).includes(ticket.status))
+    : tickets;
 
   const sendReply = async (t: AdminTicket, extra?: { status?: string; priority?: string }) => {
     const reply = (drafts[t.id] ?? "").trim();
@@ -71,7 +79,18 @@ export function SupportConsole({ tickets, emails }: { tickets: AdminTicket[]; em
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error ?? "Failed");
-      toast({ title: reply ? "Reply sent" : "Ticket updated", description: `Status: ${json.status.toLowerCase()}` });
+      const deliveryNote = json.emailStatus === "SENT"
+        ? "Email delivered."
+        : json.emailStatus === "QUEUED"
+          ? "Email queued until delivery is available."
+          : json.emailStatus === "FAILED"
+            ? "Email delivery failed; the outbox records the failure."
+            : "No email was requested.";
+      toast({
+        title: reply ? "Reply saved" : "Ticket updated",
+        description: reply ? deliveryNote : `Status: ${json.status.toLowerCase()}`,
+        variant: json.emailStatus === "FAILED" ? "destructive" : undefined,
+      });
       setDrafts((d) => ({ ...d, [t.id]: "" }));
       window.location.reload();
     } catch (err) {
@@ -95,7 +114,11 @@ export function SupportConsole({ tickets, emails }: { tickets: AdminTicket[]; em
         <div className="flex gap-1 overflow-hidden rounded-full border bg-card p-0.5" role="tablist" aria-label="Support views">
           <button
             role="tab"
+            id="support-tickets-tab"
             aria-selected={view === "tickets"}
+            aria-controls="support-tickets-panel"
+            tabIndex={view === "tickets" ? 0 : -1}
+            onKeyDown={(event) => { if (event.key === "ArrowRight") setView("emails"); if (event.key === "ArrowLeft") setView("emails"); }}
             onClick={() => setView("tickets")}
             className={cn(
               "flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[13px] font-medium",
@@ -109,7 +132,11 @@ export function SupportConsole({ tickets, emails }: { tickets: AdminTicket[]; em
           </button>
           <button
             role="tab"
+            id="support-emails-tab"
             aria-selected={view === "emails"}
+            aria-controls="support-emails-panel"
+            tabIndex={view === "emails" ? 0 : -1}
+            onKeyDown={(event) => { if (event.key === "ArrowLeft") setView("tickets"); if (event.key === "ArrowRight") setView("tickets"); }}
             onClick={() => setView("emails")}
             className={cn(
               "flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[13px] font-medium",
@@ -123,13 +150,14 @@ export function SupportConsole({ tickets, emails }: { tickets: AdminTicket[]; em
           </button>
         </div>
         <span className="text-[11px] text-muted-foreground">
-          {view === "tickets" ? "staff replies notify by bell + email" : "every notification email the system sent"}
+          {view === "tickets" ? "staff replies always notify in-app; email follows its delivery status" : "queued, sent and failed delivery attempts"}
         </span>
       </div>
 
       {view === "emails" ? (
-        <EmailOutbox emails={emails ?? []} />
+        <div id="support-emails-panel" role="tabpanel" aria-labelledby="support-emails-tab"><EmailOutbox emails={emails ?? []} /></div>
       ) : (
+        <div id="support-tickets-panel" role="tabpanel" aria-labelledby="support-tickets-tab">
         <>
       {/* filter chips */}
       <div className="flex flex-wrap gap-1.5">
@@ -137,6 +165,7 @@ export function SupportConsole({ tickets, emails }: { tickets: AdminTicket[]; em
           <button
             key={f.value}
             onClick={() => setFilter(f.value)}
+            aria-pressed={filter === f.value}
             className={cn(
               "flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold",
               filter === f.value ? "border-primary bg-primary text-primary-foreground" : "bg-card text-muted-foreground hover:bg-accent"
@@ -265,14 +294,14 @@ export function SupportConsole({ tickets, emails }: { tickets: AdminTicket[]; em
         </p>
       )}
         </>
+        </div>
       )}
     </div>
   );
 }
 
 // ---------------------------------------------------------------------------
-// Email outbox — simulated sends in this environment (real mailer = swap
-// sendEmail() in src/lib/email.ts); kept as an audit trail of notifications.
+// Email outbox — durable delivery audit trail for SMTP and email API attempts.
 // ---------------------------------------------------------------------------
 const KIND_META: Record<string, { label: string; cls: string }> = {
   TICKET: { label: "ticket", cls: "bg-sky-100 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300" },
@@ -287,7 +316,7 @@ function EmailOutbox({ emails }: { emails: EmailRow[] }) {
   if (!emails.length) {
     return (
       <p className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
-        No emails sent yet — ticket replies, digests and target alerts land here.
+        No email attempts yet — ticket replies, digests and target alerts will appear here.
       </p>
     );
   }
@@ -311,12 +340,13 @@ function EmailOutbox({ emails }: { emails: EmailRow[] }) {
                   <span className="rounded-full bg-muted px-1.5 py-0.5 text-[9px] font-bold uppercase text-muted-foreground">{e.status}</span>
                 </span>
                 <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">
-                  to {e.to} · {timeAgo(e.createdAt)}
+                  to {e.to} · {timeAgo(e.createdAt)}{e.attempts ? ` · ${e.attempts} attempt${e.attempts === 1 ? "" : "s"}` : ""}
                 </span>
               </span>
             </button>
             {isOpen ? (
               <div className="border-t px-3.5 py-3">
+                {e.error ? <p className="mb-2 rounded-md bg-destructive/10 px-2.5 py-2 text-xs text-destructive">Last error: {e.error}</p> : null}
                 <p className="whitespace-pre-wrap text-[13px] leading-relaxed text-foreground/90">{e.body}</p>
               </div>
             ) : null}

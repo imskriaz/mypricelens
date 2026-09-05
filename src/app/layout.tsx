@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import { DM_Mono, DM_Sans, Noto_Sans_Bengali } from "next/font/google";
 import "./globals.css";
 import { Toaster } from "@/components/ui/toaster";
 import { Providers } from "@/components/site/providers";
@@ -8,15 +8,22 @@ import { AiAssistant } from "@/components/site/ai-assistant";
 import { PwaRegistrar } from "@/components/site/pwa-registrar";
 import { getCountries } from "@/lib/market";
 import { getSiteConfig } from "@/lib/config";
+import { getLang } from "@/lib/i18n-server";
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
+const dmSans = DM_Sans({
+  variable: "--font-dm-sans",
   subsets: ["latin"],
 });
 
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
+const dmMono = DM_Mono({
+  variable: "--font-dm-mono",
+  weight: ["400", "500"],
   subsets: ["latin"],
+});
+
+const notoSansBengali = Noto_Sans_Bengali({
+  variable: "--font-noto-bengali",
+  subsets: ["bengali"],
 });
 
 export const metadata: Metadata = {
@@ -58,15 +65,16 @@ export default async function RootLayout({
   children: React.ReactNode;
 }>) {
   // country list + config for the global auth modal & AI assistant (cached 30s)
-  const [countries, config] = await Promise.all([
+  const [countries, config, lang] = await Promise.all([
     getCountries(true).catch(() => []),
     getSiteConfig().catch(() => ({}) as Record<string, string | number | boolean>),
+    getLang(),
   ]);
 
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang={lang === "bn" ? "bn" : "en"} suppressHydrationWarning>
       <body
-        className={`${geistSans.variable} ${geistMono.variable} antialiased bg-background text-foreground`}
+        className={`${dmSans.variable} ${dmMono.variable} ${notoSansBengali.variable} antialiased bg-background text-foreground`}
       >
         <a
           href="#main-content"

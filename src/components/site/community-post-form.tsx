@@ -1,0 +1,76 @@
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import { Loader2, Send, ShieldCheck } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
+import { useAuthModal } from "@/components/site/auth-store";
+import { useToast } from "@/hooks/use-toast";
+import type { ActivityActor } from "@/lib/activity-social";
+import { useSelectedActivityActor } from "@/components/site/social-identity-store";
+import { SocialIdentityPicker } from "@/components/site/social-identity-picker";
+
+export function CommunityPostForm({ country, signedIn, actors, onDone }: { country: string; signedIn: boolean; actors: ActivityActor[]; onDone: () => void }) {
+  const [body, setBody] = useState("");
+  const [busy, setBusy] = useState(false);
+  const { openAuth } = useAuthModal();
+  const { toast } = useToast();
+  const actor = useSelectedActivityActor(country, actors);
+  const foreignActor = actor?.countrySlug && actor.countrySlug !== country ? actor : null;
+
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!signedIn) {
+      onDone();
+      openAuth({ mode: "login", intent: "to share a market update" });
+      return;
+    }
+    if (foreignActor) return;
+    setBusy(true);
+    try {
+      const response = await fetch("/api/community/posts", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ country, body, actorType: actor?.type, actorId: actor?.id }),
+      });
+      const json = await response.json();
+      if (!response.ok) throw new Error(json.error ?? "Could not post update");
+      toast({ title: "Update posted", description: "It is now in the country Pulse." });
+      setBody("");
+      onDone();
+    } catch (error) {
+      toast({ title: "Could not post update", description: (error as Error).message, variant: "destructive" });
+    } finally { setBusy(false); }
+  };
+
+  return (
+    <form onSubmit={submit} className="space-y-3">
+      <SocialIdentityPicker countrySlug={country} actors={actors} label="Posting as" className="border bg-muted/35" />
+      {foreignActor ? (
+        <p role="status" className="rounded-xl bg-muted/55 p-3 text-xs text-muted-foreground">
+          {foreignActor.name} can post updates in its home country. Choose your personal profile or a local shop/provider to post here, or <Link href={`/${foreignActor.countrySlug}/activity`} className="font-semibold text-primary underline">open its home-country Pulse</Link>. You can still comment and react here as {foreignActor.name}.
+        </p>
+      ) : null}
+      <Textarea
+        value={body}
+        onChange={(event) => setBody(event.target.value)}
+        maxLength={800}
+        rows={7}
+        autoFocus
+        placeholder="What changed in your market today? Share a price observation, local find, or useful context…"
+        className="min-h-40 resize-y rounded-2xl border-0 bg-muted/55 p-4 text-sm shadow-inner focus-visible:ring-2"
+        aria-label="Market update"
+      />
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+          <ShieldCheck className="size-3.5 text-primary" /> Public in this country&apos;s Pulse · {body.length}/800
+        </p>
+        <Button type="submit" disabled={busy || Boolean(foreignActor) || (signedIn && body.trim().length < 2)} className="rounded-full px-5">
+          {busy ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
+          {signedIn ? "Post update" : "Sign in to post"}
+        </Button>
+      </div>
+    </form>
+  );
+}

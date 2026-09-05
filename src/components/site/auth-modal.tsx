@@ -37,7 +37,7 @@ export function AuthModal() {
           </DialogTitle>
           <DialogDescription className="text-xs leading-relaxed">
             {mode === "register"
-              ? "One email code activates your account — name, email and you're in. Phone is optional."
+              ? "One email code activates your account — phone is the only required profile field; name is optional."
               : "We email you a one-time code. No passwords anywhere on this site."}
           </DialogDescription>
         </DialogHeader>
@@ -46,7 +46,6 @@ export function AuthModal() {
           initialMode={mode}
           initialEmail={email ?? undefined}
           intent={intent}
-          showDemoHint
           onDone={done}
         />
       </DialogContent>

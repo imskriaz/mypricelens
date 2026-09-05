@@ -14,7 +14,6 @@ import { SubmitProviderButton } from "@/components/site/submit-provider-button";
 import { CommunityTabs } from "@/components/site/section-nav";
 import { ProviderProfile } from "@/components/site/provider-profile";
 import { getProviderPage } from "@/lib/services";
-import { cn } from "@/lib/utils";
 
 type Params = {
   params: Promise<{ country: string; section: string }>;
@@ -36,30 +35,6 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
     title: `Community providers — ${country.name}`,
     description: `Everyone in ${country.name}'s marketplace and supply network in one place: tracked shops, manufacturers, distributors, storage, wholesalers, transport providers and services.`,
   };
-}
-
-// compact one-row tab bar — tabs left, context right
-function ProviderTabs({ countrySlug, tab }: { countrySlug: string; tab: string }) {
-  return (
-    <div className="overflow-x-auto pb-1">
-      <nav className="flex w-max gap-0.5 rounded-full border bg-card p-0.5" aria-label="Provider types">
-        {PROVIDER_TABS.map((t) => (
-          <Link
-            key={t.value}
-            href={`/${countrySlug}/community/${t.value}`}
-            aria-current={tab === t.value ? "page" : undefined}
-            title={t.label}
-            className={cn(
-              "flex size-9 items-center justify-center rounded-full text-[12px] font-medium sm:size-auto sm:min-h-9 sm:gap-1.5 sm:px-3",
-              tab === t.value ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-accent"
-            )}
-          >
-            <span aria-hidden>{t.emoji}</span><span className="sr-only sm:not-sr-only">{t.label}</span>
-          </Link>
-        ))}
-      </nav>
-    </div>
-  );
 }
 
 export default async function CommunitySectionPage({ params }: Params) {
@@ -84,8 +59,7 @@ export default async function CommunitySectionPage({ params }: Params) {
           <h1 className="text-lg font-bold tracking-tight sm:text-xl">{country.flag} Community · Providers</h1>
           <p className="mt-0.5 text-xs text-muted-foreground sm:text-sm">Shops and supply partners behind local prices, services, and fulfillment.</p>
         </div>
-        <CommunityTabs countrySlug={country.slug} active="providers" action={<SubmitProviderButton type="shop" label="Submit" />} />
-        <ProviderTabs countrySlug={country.slug} tab={tab} />
+        <CommunityTabs countrySlug={country.slug} active="shops" action={<SubmitProviderButton type="shop" label="Add provider" />} />
 
         {shops.length ? (
           <div className="grid gap-3 sm:grid-cols-2">
@@ -177,8 +151,7 @@ export default async function CommunitySectionPage({ params }: Params) {
         <h1 className="text-lg font-bold tracking-tight sm:text-xl">{country.flag} Community · Providers</h1>
         <p className="mt-0.5 text-xs text-muted-foreground sm:text-sm">Verified organizations and operators across the local supply network.</p>
       </div>
-      <CommunityTabs countrySlug={country.slug} active="providers" action={<SubmitProviderButton type={tab} label="Submit" />} />
-      <ProviderTabs countrySlug={country.slug} tab={tab} />
+      <CommunityTabs countrySlug={country.slug} active={tab} action={<SubmitProviderButton type={tab} label="Add provider" />} />
 
       <p className="text-xs leading-relaxed text-muted-foreground sm:text-sm">
         {tab === "manufacturers" && "Brands and makers behind the products on our shelves — from where the value starts."}
@@ -240,13 +213,8 @@ export default async function CommunitySectionPage({ params }: Params) {
         <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed py-12 text-center">
           <span className="text-3xl" aria-hidden>{tabDef.emoji}</span>
           <p className="text-sm font-medium">No {typeLabel}s listed for {country.name} yet</p>
-          <p className="max-w-sm text-xs text-muted-foreground">
-            Know a {typeLabel} that should be here?{" "}
-            <Link href={`/submit-source?type=${tab}`} className="font-semibold text-primary hover:underline">
-              Submit one
-            </Link>{" "}
-            — it goes live after admin review.
-          </p>
+          <p className="max-w-sm text-xs text-muted-foreground">Know a {typeLabel} that should be here? It goes live after admin review.</p>
+          <SubmitProviderButton type={tab} label="Submit one" />
         </div>
       )}
 

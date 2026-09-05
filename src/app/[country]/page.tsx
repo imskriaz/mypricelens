@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import {
-  Search, Sparkles, TrendingDown, TrendingUp, Users, ArrowRight, PlusCircle, LineChart, RefreshCw, Store, Eye, Wheat,
+  Search, Sparkles, TrendingDown, TrendingUp, Users, ArrowRight, LineChart, RefreshCw, Store, Eye, Wheat,
 } from "lucide-react";
 import { getCountry, getHomeData, getCategoryTree } from "@/lib/market";
 import { getExchangeStats } from "@/lib/exchange";
@@ -14,6 +14,7 @@ import { ProductMiniCard } from "@/components/site/product-row";
 import { IndexChart } from "@/components/site/charts";
 import { SectionHeader, DeltaBadge, fmtPctSafe } from "@/components/site/shared";
 import { AdSlot } from "@/components/site/ad-slot";
+import { SubmitProviderButton } from "@/components/site/submit-provider-button";
 
 type Params = { params: Promise<{ country: string }> };
 
@@ -53,12 +54,7 @@ export default async function CountryHome({ params }: Params) {
               {t("home.heroBody")}
             </p>
           </div>
-          <Link
-            href="/submit-source"
-            className="flex items-center gap-1.5 rounded-full bg-white/15 px-3.5 py-2 text-[13px] font-semibold backdrop-blur hover:bg-white/25"
-          >
-            <PlusCircle className="size-4" /> {t("home.submitShop")}
-          </Link>
+          <SubmitProviderButton type="shop" label={t("home.submitShop")} className="border-white/20 bg-white/15 text-white backdrop-blur hover:bg-white/25" />
         </div>
         <form action={`/${c.slug}/marketplace/products`} className="mt-4 flex max-w-lg gap-2">
           <div className="relative flex-1">
@@ -249,7 +245,7 @@ export default async function CountryHome({ params }: Params) {
         <section>
           <SectionHeader
             title={t("home.communityPulse")}
-            subtitle="Latest user-reported prices — a separate signal from auto-synced shop prices"
+            subtitle="Latest user-reported prices — a separate signal from published provider prices"
             icon={<Users className="size-4.5 text-amber-600" />}
             action={
               <Link href={`/${c.slug}/community/people`} className="flex items-center gap-1 text-xs font-semibold text-primary hover:underline">

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { getCurrentUser, resolveGuestUser } from "@/lib/auth";
-import { getSiteConfig } from "@/lib/config";
+import { getSiteConfig, isOtpDevDisplayEnabled } from "@/lib/config";
 import { invalidateMarketCache } from "@/lib/market";
 
 // POST — submit a community price report (user-submitted; stored in UserReport,
@@ -55,7 +55,7 @@ export async function POST(req: NextRequest) {
       if (!config["intake.guestAccounts"]) {
         return NextResponse.json({ error: "Guest submissions are currently disabled" }, { status: 403 });
       }
-      const guest = await resolveGuestUser(body, config["auth.otpDevDisplay"] !== "false");
+      const guest = await resolveGuestUser(body, isOtpDevDisplayEnabled(config, process.env.NODE_ENV, body.email));
       if (!guest.ok) {
         if ("otpRequired" in guest) {
           return NextResponse.json(

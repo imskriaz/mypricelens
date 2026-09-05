@@ -1,14 +1,20 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { Flag, Loader2, MessageCircle, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
 import { timeAgo } from "@/lib/format";
 import { GuestFields, OtpInlineChallenge, emptyGuest, type GuestState } from "./guest-fields";
+import type { ActivityActor, ActivitySocialSummary } from "@/lib/activity-social";
+import { SocialIdentityPicker } from "./social-identity-picker";
+import { useSelectedActivityActor } from "./social-identity-store";
+import { ActivitySocialActions } from "./activity-social-actions";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 
-type CommentItem = { id: string; userName: string; body: string; createdAt: string };
+type CommentItem = { id: string; actor: ActivityActor; body: string; createdAt: string; summary: ActivitySocialSummary };
 
 // Community comment thread for a product page. Guests can comment — an account
 // is created (passwordless) and they are signed in on submit. Every comment
@@ -19,11 +25,15 @@ export function CommentSection({
   initialComments,
   signedIn,
   embedded = false,
+  countrySlug,
+  actors,
 }: {
   productId: string;
   initialComments: CommentItem[];
   signedIn: boolean;
   embedded?: boolean;
+  countrySlug: string;
+  actors: ActivityActor[];
 }) {
   const { toast } = useToast();
   const [comments, setComments] = useState<CommentItem[]>(initialComments);
@@ -31,6 +41,7 @@ export function CommentSection({
   const [busy, setBusy] = useState(false);
   const [guest, setGuest] = useState<GuestState>(emptyGuest);
   const [otp, setOtp] = useState<{ email: string; devCode: string | null; code: string } | null>(null);
+  const actor = useSelectedActivityActor(countrySlug, actors);
 
   const submit = async (e?: React.FormEvent) => {
     e?.preventDefault();
@@ -44,21 +55,21 @@ export function CommentSection({
       const res = await fetch("/api/comments", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ productId, body: text, ...(signedIn ? {} : guest) }),
+        body: JSON.stringify({ productId, body: text, actorType: actor?.type, actorId: actor?.id, ...(signedIn ? {} : guest) }),
       });
       const json = await res.json();
       if (json.otpRequired) {
         setOtp({ email: json.email, devCode: json.devCode ?? null, code: "" });
-        toast({ title: "Confirm your email", description: "We sent a one-time code — enter it to post your comment." });
+        toast({ title: "Confirm your email", description: json.devCode ? `Demo account development code: ${json.devCode}` : "We sent a one-time code — enter it to post your comment." });
         return;
       }
       if (!res.ok) throw new Error(json.error ?? "Failed");
-      setComments((prev) => [json.comment, ...prev]);
+      setComments((prev) => [{ ...json.comment, summary: { comments: 0, reactions: { LIKE: 0, HELPFUL: 0, INSIGHTFUL: 0 }, viewerReactions: [] } }, ...prev]);
       setBody("");
       setGuest(emptyGuest);
       setOtp(null);
       toast({
-        title: json.accountCreated ? "Comment posted — account created!" : "Comment posted",
+        title: json.accountCreated ? "Comment posted — account confirmed!" : "Comment posted",
         description: json.accountCreated ? `We signed you in as ${guest.email}.` : undefined,
       });
     } catch (err) {
@@ -113,6 +124,7 @@ export function CommentSection({
           aria-label="Write a comment"
         />
         {!signedIn && !otp ? <GuestFields guest={guest} setGuest={setGuest} idPrefix="cm" /> : null}
+        {signedIn ? <SocialIdentityPicker countrySlug={countrySlug} actors={actors} /> : null}
         {otp ? (
           <OtpInlineChallenge
             email={otp.email}
@@ -139,12 +151,13 @@ export function CommentSection({
             <li key={c.id} className="rounded-xl bg-muted/40 px-3 py-2.5 text-sm">
               <div className="flex items-center justify-between gap-2">
                 <span className="min-w-0">
-                  <span className="font-medium">{c.userName}</span>
+                  <span className="inline-flex items-center gap-1.5 font-medium"><span aria-hidden>{c.actor.emoji}</span>{c.actor.href ? <Link href={c.actor.href} className="hover:underline">{c.actor.name}</Link> : c.actor.name}</span>
                   <span className="text-muted-foreground"> · {timeAgo(c.createdAt)}</span>
                 </span>
                 <FlagButton targetType="COMMENT" targetId={c.id} />
               </div>
-              <p className="mt-1 leading-relaxed text-foreground/90">{c.body}</p>
+              <p className="mt-1 whitespace-pre-wrap break-words leading-relaxed text-foreground/90">{c.body}</p>
+              <ActivitySocialActions countrySlug={countrySlug} targetType="COMMENT" targetId={c.id} href={`/${countrySlug}/activity?item=COMMENT:${encodeURIComponent(c.id)}`} initial={c.summary} actors={actors} />
             </li>
           ))}
         </ul>
@@ -210,18 +223,18 @@ export function FlagButton({
   }
 
   return (
-    <div className="relative">
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
       <button
         type="button"
-        onClick={() => setOpen((v) => !v)}
         className="flex items-center gap-1 rounded-full px-2 py-1 text-[11px] font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
         aria-expanded={open}
         aria-label={label ?? "Report this content"}
       >
         <Flag className="size-3" /> {label ?? "Report"}
       </button>
-      {open ? (
-        <div className="absolute right-0 z-30 mt-1 w-60 rounded-xl border bg-popover p-3 shadow-lg">
+      </PopoverTrigger>
+        <PopoverContent align="end" className="w-60 max-w-[calc(100vw-2rem)] rounded-xl p-3">
           <form onSubmit={submit} className="space-y-2">
             <p className="text-xs font-bold">Why are you reporting this?</p>
             <select
@@ -237,6 +250,7 @@ export function FlagButton({
             <Textarea
               rows={2}
               placeholder="Optional detail…"
+              aria-label="Report details (optional)"
               value={note}
               onChange={(e) => setNote(e.target.value)}
               className="text-xs"
@@ -251,8 +265,7 @@ export function FlagButton({
               </Button>
             </div>
           </form>
-        </div>
-      ) : null}
-    </div>
+        </PopoverContent>
+    </Popover>
   );
 }

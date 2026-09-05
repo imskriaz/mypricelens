@@ -14,6 +14,7 @@ import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { OtpInlineChallenge } from "./guest-fields";
 import { providerTypeMeta, type ProviderType } from "@/lib/provider-meta";
+import { useUiModal } from "./modal-store";
 
 type CountryOption = { slug: string; name: string; flag: string };
 type CategoryOption = { slug: string; name: string; emoji: string };
@@ -37,6 +38,7 @@ export function SubmitSourceForm({
   providerType?: ProviderType;
 }) {
   const { toast } = useToast();
+  const { openUiModal } = useUiModal();
   const meta = providerTypeMeta(providerType);
   const isShop = providerType === "SHOP";
   const [form, setForm] = useState({
@@ -55,7 +57,7 @@ export function SubmitSourceForm({
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<string | null>(null);
   const [accountCreated, setAccountCreated] = useState(false);
-  // OTP challenge (guest with existing email — passwordless)
+  // OTP challenge for guest email ownership confirmation.
   const [otp, setOtp] = useState<{ email: string; devCode: string | null; code: string } | null>(null);
   // community-expandable category
   const [showNewCat, setShowNewCat] = useState(false);
@@ -128,14 +130,14 @@ export function SubmitSourceForm({
       const json = await res.json();
       if (json.otpRequired) {
         setOtp({ email: json.email, devCode: json.devCode ?? null, code: "" });
-        toast({ title: "Confirm your email", description: "We sent a one-time code — enter it to finish your submission." });
+        toast({ title: "Confirm your email", description: json.devCode ? `Demo account development code: ${json.devCode}` : "We sent a one-time code — enter it to finish your submission." });
         return;
       }
       if (!res.ok) throw new Error(json.error ?? "Failed");
       setDone(json.id);
       setAccountCreated(Boolean(json.accountCreated));
       toast({
-        title: json.accountCreated ? "Submission received — account created!" : "Submission received!",
+        title: json.accountCreated ? "Submission received — account confirmed!" : "Submission received!",
         description: json.accountCreated
           ? `We signed you in as ${form.submitterEmail}. An admin will review the source.`
           : "An admin will review it — status is visible in the admin console.",
@@ -183,7 +185,7 @@ export function SubmitSourceForm({
           ) : (
             <>
               Our admins verify the details, then the {meta.label} goes live on the{" "}
-              <Link href={`/submit-source`} className="font-medium text-primary hover:underline">Providers page</Link>{" "}
+              <Link href={`/${defaultCountry}/community`} className="font-medium text-primary hover:underline">Providers page</Link>{" "}
               under its tab — with a link back to their site.
             </>
           )}
@@ -199,8 +201,8 @@ export function SubmitSourceForm({
           <Button asChild variant="outline" className="rounded-full">
             <Link href="/">Back home</Link>
           </Button>
-          <Button asChild className="rounded-full">
-            <Link href={`/submit-source${isShop ? "" : `?type=${providerType.toLowerCase()}`}`}>Submit another</Link>
+          <Button type="button" className="rounded-full" onClick={() => setDone(null)}>
+            Submit another
           </Button>
         </div>
       </div>
@@ -215,8 +217,8 @@ export function SubmitSourceForm({
         {!signedIn ? (
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1 sm:col-span-2">
-              <Label htmlFor="ss-name">Name *</Label>
-              <Input id="ss-name" placeholder="e.g. Mahmud Hasan" value={form.submitterName} onChange={(e) => setForm({ ...form, submitterName: e.target.value })} required autoComplete="name" />
+              <Label htmlFor="ss-name">Name <span className="font-normal text-muted-foreground">(optional)</span></Label>
+              <Input id="ss-name" placeholder="e.g. Mahmud Hasan" value={form.submitterName} onChange={(e) => setForm({ ...form, submitterName: e.target.value })} autoComplete="name" />
             </div>
             <div className="space-y-1">
               <Label htmlFor="ss-email">Email *</Label>
@@ -224,7 +226,7 @@ export function SubmitSourceForm({
             </div>
             <div className="space-y-1">
               <Label htmlFor="ss-phone">
-                Phone <span className="font-normal text-muted-foreground">(optional)</span>
+                Phone <span className="font-normal text-muted-foreground">(required only when creating an account)</span>
               </Label>
               <Input id="ss-phone" type="tel" placeholder="+880 1XXX-XXXXXX" value={form.submitterPhone} onChange={(e) => setForm({ ...form, submitterPhone: e.target.value })} autoComplete="tel" />
             </div>
@@ -299,7 +301,7 @@ export function SubmitSourceForm({
         </div>
         {!isShop ? (
           <p className="rounded-lg bg-muted/50 px-2.5 py-2 text-[11px] leading-relaxed text-muted-foreground">
-            {meta.emoji} This lands in the <span className="font-semibold text-foreground">{providerType === "TRANSPORT" ? "Transport" : providerType === "MANUFACTURER" ? "Manufacturers" : "Wholesale & farms"}</span> tab of the Providers page after review. Shops with prices to track? <Link href="/submit-source?type=shop" className="font-semibold text-primary hover:underline">submit a shop instead</Link>.
+            {meta.emoji} This lands in the <span className="font-semibold text-foreground">{providerType === "TRANSPORT" ? "Transport" : providerType === "MANUFACTURER" ? "Manufacturers" : "Wholesale & farms"}</span> tab of the Providers page after review. Shops with prices to track? <button type="button" onClick={() => openUiModal("submit-source", { type: "shop", page: window.location.pathname })} className="font-semibold text-primary hover:underline">Submit a shop instead</button>.
           </p>
         ) : null}
       </fieldset>

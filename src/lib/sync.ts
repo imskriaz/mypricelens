@@ -1,14 +1,13 @@
 // Sync engine — provider price snapshot ingestion with DETERMINISTIC matching.
 // Adapter modes:
-//   simulation : generates today's prices from the shop's own last-known prices
-//                (mean-reverting jitter). New shops build their catalog from the
-//                country's canonical products — matched by matchKey, so no duplicates.
-//   live       : attempts a real HTTP fetch. Site-specific parsers are not yet
-//                registered, so live runs end PARTIAL/FAILED with an honest log
-//                (the sandbox cannot reach external shops anyway).
+//   simulation : admin-only test data. Records are tagged SIMULATION, excluded
+//                from public price reads, and never trigger customer alerts.
+//   live       : fetches the provider page using its configured mapping. Missing
+//                or invalid mappings fail honestly instead of falling back.
 import { db } from "./db";
 import { slugify } from "./matching";
 import { dayKey } from "./format";
+import { isPublishedPriceSource, PUBLISHED_PRICE_SOURCES } from "./price-provenance";
 import { getSiteConfig } from "./config";
 import { invalidateMarketCache } from "./market";
 import { notifyPriceChange, notifyTargetHit, notifyWeeklyDigest } from "./notify";
@@ -29,6 +28,8 @@ export type SyncOutcome = {
   errorsCount: number;
   durationMs: number;
   message: string;
+  mode: "live" | "simulation";
+  published: boolean;
 };
 
 type SimConfig = { catalogSize?: number; priceLevel?: number; volatilityPct?: number };
@@ -139,48 +140,9 @@ async function buildSimulationItems(shopId: string, cfg: SimConfig): Promise<Inc
     return items;
   }
 
-  // brand-new shop: build the catalog from the country's canonical products.
-  // Deterministic matching (matchKey) guarantees no duplicate products.
-  const others = await db.listing.findMany({
-    where: { shop: { countryId: shop.countryId }, status: "ACTIVE", shopId: { not: shopId } },
-    include: { product: { select: { id: true, name: true, matchKey: true } } },
-  });
-  const priceByProduct = new Map<string, number[]>();
-  const nameByProduct = new Map<string, string>();
-  for (const l of others) {
-    const arr = priceByProduct.get(l.productId) ?? [];
-    const rec = await db.priceRecord.findFirst({
-      where: { listingId: l.id },
-      orderBy: { recordedAt: "desc" },
-    });
-    if (rec) arr.push(rec.price);
-    nameByProduct.set(l.productId, l.product.name);
-    if (arr.length) priceByProduct.set(l.productId, arr);
-  }
-  const level = cfg.priceLevel ?? 1;
-  const items: IncomingItem[] = [];
-  const productMeta = await db.product.findMany({
-    where: { countryId: shop.countryId, status: "ACTIVE" },
-    select: { matchKey: true, imageUrl: true, unit: true, brand: true },
-  });
-  const metaByMatch = new Map(productMeta.map((p) => [p.matchKey, p]));
-  for (const [productId, prices] of priceByProduct) {
-    const avg = prices.reduce((a, b) => a + b, 0) / prices.length;
-    const src = others.find((l) => l.productId === productId)!;
-    const known = metaByMatch.get(src.product.matchKey);
-    items.push({
-      matchKey: src.product.matchKey,
-      shopProductName: nameByProduct.get(productId) ?? productId,
-      url: shop.website,
-      price: roundPrice(avg * level * (0.98 + rng() * 0.04)),
-      inStock: rng() > 0.05,
-      imageUrl: known?.imageUrl ?? undefined,
-      unit: known?.unit || undefined,
-      brand: known?.brand ?? undefined,
-    });
-    if (items.length >= (cfg.catalogSize ?? 20)) break;
-  }
-  return items;
+  // A simulation may exercise existing mappings, but it must never create a
+  // customer-visible catalog or infer a new provider catalog from other shops.
+  return [];
 }
 
 async function liveFetch(
@@ -214,8 +176,16 @@ export async function runShopSync(shopId: string, trigger: "MANUAL" | "SCHEDULED
   if (!shop) throw new Error("Shop not found");
 
   const config = await getSiteConfig();
-  const globalMode = String(config["sync.adapterMode"] ?? "simulation");
-  const mode = shop.adapterMode === "live" ? "live" : shop.adapterMode === "simulation" ? "simulation" : globalMode;
+  const globalMode = config["sync.adapterMode"] === "simulation" ? "simulation" : "live";
+  const mode: "live" | "simulation" = shop.adapterMode === "simulation"
+    ? "simulation"
+    : shop.adapterMode === "live"
+      ? "live"
+      : globalMode;
+  if (mode === "live" && shop.status !== "ACTIVE") {
+    throw new Error(`Shop is ${shop.status.toLowerCase()} and cannot publish a live sync`);
+  }
+  const snapshotSource = mode === "simulation" ? "SIMULATION" : "SYNC";
   const tolerance = Number(config["sync.priceTolerancePct"] ?? 25);
 
   const startedAt = new Date();
@@ -247,7 +217,7 @@ export async function runShopSync(shopId: string, trigger: "MANUAL" | "SCHEDULED
         status = "FAILED";
         message = `Live fetch failed — ${fetched.reason}`;
         await finishRun(run.id, shopId, startedAt, { status, message, errors });
-        return buildOutcome(run.id, shop, { status, message, errors, items: [], matched: 0, updated: 0, newL: 0, newP: 0 });
+        return buildOutcome(run.id, shop, mode, { status, message, errors, items: [], matched: 0, updated: 0, newL: 0, newP: 0, persisted: 0 }, startedAt);
       }
       items = fetched.items;
     } else {
@@ -264,7 +234,7 @@ export async function runShopSync(shopId: string, trigger: "MANUAL" | "SCHEDULED
     status = "FAILED";
     message = (e as Error).message;
     await finishRun(run.id, shopId, startedAt, { status, message, errors });
-    return buildOutcome(run.id, shop, { status, message, errors, items: [], matched: 0, updated: 0, newL: 0, newP: 0 });
+    return buildOutcome(run.id, shop, mode, { status, message, errors, items: [], matched: 0, updated: 0, newL: 0, newP: 0, persisted: 0 }, startedAt);
   }
 
   if (!items.length) {
@@ -272,7 +242,7 @@ export async function runShopSync(shopId: string, trigger: "MANUAL" | "SCHEDULED
     message = "No items produced — check adapter config";
     await log(run.id, "WARN", message);
     await finishRun(run.id, shopId, startedAt, { status, message, errors });
-    return buildOutcome(run.id, shop, { status, message, errors, items: [], matched: 0, updated: 0, newL: 0, newP: 0 });
+    return buildOutcome(run.id, shop, mode, { status, message, errors, items: [], matched: 0, updated: 0, newL: 0, newP: 0, persisted: 0 }, startedAt);
   }
 
   const today = new Date();
@@ -290,6 +260,7 @@ export async function runShopSync(shopId: string, trigger: "MANUAL" | "SCHEDULED
   let updated = 0;
   let newListingCount = 0;
   let newProductCount = 0;
+  let persisted = 0;
   const warnPrices: string[] = [];
   const priceAlerts: { productId: string; productSlug: string; productName: string; from: number; to: number }[] = [];
 
@@ -343,14 +314,31 @@ export async function runShopSync(shopId: string, trigger: "MANUAL" | "SCHEDULED
     if (existing) {
       matched += 1;
       const prev = await db.priceRecord.findFirst({
-        where: { listingId: existing.id },
+        where: {
+          listingId: existing.id,
+          ...(mode === "live" ? { source: { in: [...PUBLISHED_PRICE_SOURCES] } } : {}),
+        },
         orderBy: { recordedAt: "desc" },
       });
+
+      const todayRecord = await db.priceRecord.findUnique({
+        where: { listingId_recordedAt: { listingId: existing.id, recordedAt: today } },
+        select: { source: true },
+      });
+      if (mode === "simulation" && todayRecord && isPublishedPriceSource(todayRecord.source)) {
+        await log(run.id, "WARN", `Simulation skipped ${item.shopProductName} — today's published snapshot is preserved`);
+        continue;
+      }
+      if (mode === "live" && todayRecord && todayRecord.source !== "SYNC" && isPublishedPriceSource(todayRecord.source)) {
+        await log(run.id, "WARN", `Live sync preserved today's ${todayRecord.source} snapshot for ${item.shopProductName}`);
+        continue;
+      }
       const record = await db.priceRecord.upsert({
         where: { listingId_recordedAt: { listingId: existing.id, recordedAt: today } },
-        update: { price: item.price, inStock: item.inStock, source: "SYNC", syncRunId: run.id },
-        create: { listingId: existing.id, price: item.price, inStock: item.inStock, recordedAt: today, source: "SYNC", syncRunId: run.id },
+        update: { price: item.price, inStock: item.inStock, source: snapshotSource, syncRunId: run.id },
+        create: { listingId: existing.id, price: item.price, inStock: item.inStock, recordedAt: today, source: snapshotSource, syncRunId: run.id },
       });
+      persisted += 1;
       const changed = !prev || prev.price !== record.price || prev.inStock !== record.inStock;
       if (changed) updated += 1;
       if (prev) {
@@ -374,12 +362,18 @@ export async function runShopSync(shopId: string, trigger: "MANUAL" | "SCHEDULED
           await log(run.id, "INFO", `Stock change — ${item.shopProductName}: ${prev.inStock ? "in stock → OUT OF STOCK" : "out of stock → back in stock"}`);
         }
       }
-      await db.listing.update({
-        where: { id: existing.id },
-        data: { inStock: item.inStock, lastSeenAt: new Date(), url: item.url ?? undefined },
-      });
-      await validateAndAttachImage(item, { listingId: existing.id, productId: existing.productId });
+      if (mode === "live") {
+        await db.listing.update({
+          where: { id: existing.id },
+          data: { inStock: item.inStock, lastSeenAt: new Date(), url: item.url ?? undefined },
+        });
+        await validateAndAttachImage(item, { listingId: existing.id, productId: existing.productId });
+      }
     } else {
+      if (mode === "simulation") {
+        await log(run.id, "WARN", `Simulation skipped unknown listing "${item.shopProductName}" — simulations cannot publish catalog rows`);
+        continue;
+      }
       // deterministic match against the canonical catalog
       const product = await db.product.findFirst({
         where: { countryId: shop.countryId, matchKey: item.matchKey },
@@ -435,7 +429,7 @@ export async function runShopSync(shopId: string, trigger: "MANUAL" | "SCHEDULED
             matchKey: item.matchKey,
             origin: "PROVIDER",
             status: "ACTIVE",
-            description: `Discovered automatically during a sync of ${shop.name}.`,
+            description: `Discovered automatically during a live sync of ${shop.name}.`,
           },
         });
         await db.listing.create({
@@ -482,8 +476,9 @@ export async function runShopSync(shopId: string, trigger: "MANUAL" | "SCHEDULED
       const item = itemByMatchKey.get(l.matchKey);
       if (!item) continue;
       await db.priceRecord.create({
-        data: { listingId: l.id, price: item.price, inStock: item.inStock, recordedAt: today, source: "SYNC", syncRunId: run.id },
+        data: { listingId: l.id, price: item.price, inStock: item.inStock, recordedAt: today, source: snapshotSource, syncRunId: run.id },
       });
+      persisted += 1;
       updated += 1;
     }
   }
@@ -507,7 +502,7 @@ export async function runShopSync(shopId: string, trigger: "MANUAL" | "SCHEDULED
   await log(run.id, "INFO", `Summary — found ${items.length}, matched ${matched}, listings updated ${updated}, new listings ${newListingCount}, new products ${newProductCount}, warnings ${warnPrices.length}`);
 
   // price alerts for watchers (favorites) on this shop's changed listings
-  if (priceAlerts.length) {
+  if (mode === "live" && priceAlerts.length) {
     let notified = 0;
     for (const a of priceAlerts.slice(0, 40)) {
       notified += await notifyPriceChange({
@@ -537,7 +532,7 @@ export async function runShopSync(shopId: string, trigger: "MANUAL" | "SCHEDULED
   }
 
   // weekly watchlist digest — at most once per 6 days per country
-  if (status === "SUCCESS" || status === "PARTIAL") {
+  if (mode === "live" && (status === "SUCCESS" || status === "PARTIAL")) {
     const digestUsers = await notifyWeeklyDigest({
       countryId: shop.countryId,
       countrySlug: shop.country.slug,
@@ -549,11 +544,13 @@ export async function runShopSync(shopId: string, trigger: "MANUAL" | "SCHEDULED
   }
 
   if (status === "SUCCESS" && warnPrices.length) status = "SUCCESS";
-  message = `${items.length} items → ${updated} price updates${newListingCount ? `, ${newListingCount} new listings` : ""}${newProductCount ? `, ${newProductCount} new products` : ""}`;
+  message = mode === "simulation"
+    ? `Simulation only — ${items.length} items, ${updated} test updates; not published and no alerts sent`
+    : `${items.length} items → ${updated} published price updates${newListingCount ? `, ${newListingCount} new listings` : ""}${newProductCount ? `, ${newProductCount} new products` : ""}`;
 
   await finishRun(run.id, shopId, startedAt, { status, message, errors, items: items.length, matched, updated, newL: newListingCount, newP: newProductCount });
   invalidateMarketCache();
-  return buildOutcome(run.id, shop, { status, message, errors, items: items.length, matched, updated, newL: newListingCount, newP: newProductCount });
+  return buildOutcome(run.id, shop, mode, { status, message, errors, items: items.length, matched, updated, newL: newListingCount, newP: newProductCount, persisted }, startedAt);
 }
 
 async function finishRun(
@@ -589,7 +586,9 @@ async function finishRun(
 function buildOutcome(
   runId: string,
   shop: { id: string; name: string },
-  x: { status: string; message: string; errors: number; items: number[] | number; matched: number; updated: number; newL: number; newP: number }
+  mode: "live" | "simulation",
+  x: { status: string; message: string; errors: number; items: number[] | number; matched: number; updated: number; newL: number; newP: number; persisted: number },
+  startedAt: Date,
 ): SyncOutcome {
   const items = Array.isArray(x.items) ? x.items.length : x.items;
   return {
@@ -603,14 +602,21 @@ function buildOutcome(
     itemsNew: x.newL,
     newProducts: x.newP,
     errorsCount: x.errors,
-    durationMs: 0,
+    durationMs: Math.max(0, Date.now() - startedAt.getTime()),
     message: x.message,
+    mode,
+    published: mode === "live" && x.persisted > 0,
   };
 }
 
 export async function runAllSync(countryId?: string, trigger: "MANUAL" | "SCHEDULED" = "MANUAL"): Promise<SyncOutcome[]> {
   const shops = await db.shop.findMany({
-    where: { countryId, status: "ACTIVE", syncEnabled: true },
+    where: {
+      countryId,
+      status: "ACTIVE",
+      syncEnabled: true,
+      ...(trigger === "SCHEDULED" ? { adapterMode: "live" } : {}),
+    },
   });
   const results: SyncOutcome[] = [];
   for (const s of shops) {
@@ -621,6 +627,8 @@ export async function runAllSync(countryId?: string, trigger: "MANUAL" | "SCHEDU
         runId: "", shopId: s.id, shopName: s.name, status: "FAILED", itemsFound: 0,
         itemsMatched: 0, itemsUpdated: 0, itemsNew: 0, newProducts: 0, errorsCount: 1,
         durationMs: 0, message: (e as Error).message,
+        mode: s.adapterMode === "simulation" ? "simulation" : "live",
+        published: false,
       });
     }
   }

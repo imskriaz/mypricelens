@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import Link from "next/link";
 import type { Metadata } from "next";
+import { SiteFrame } from "@/components/site/site-frame";
 import { redirect } from "next/navigation";
 import { KeyRound, LifeBuoy } from "lucide-react";
 import { AuthPanel } from "@/components/site/auth-panel";
@@ -17,7 +18,7 @@ export default async function LoginPage() {
   if (user) redirect("/me/activity");
 
   return (
-    <main id="main-content" tabIndex={-1} className="mx-auto flex min-h-screen max-w-md flex-col justify-center px-4 py-10">
+    <SiteFrame><main id="main-content" tabIndex={-1} className="mx-auto flex min-h-[60vh] w-full max-w-md flex-col justify-center px-4 py-10">
       <Link href="/" className="mb-6 flex items-center justify-center gap-2 text-lg font-bold">
         <BrandMark className="size-9 shrink-0 drop-shadow-sm" />
         PriceLens
@@ -27,7 +28,7 @@ export default async function LoginPage() {
           <KeyRound className="size-4.5 text-primary" /> Sign in or create an account
         </h1>
         <p className="mt-0.5 mb-4 text-sm text-muted-foreground">
-          Pick a flow below — both use a one-time email code. There are no passwords on PriceLens.
+          Choose email or phone, then use a one-time code or password. Demo access is prefilled for local development.
         </p>
         <Suspense>
           <AuthPanel initialMode="login" />
@@ -40,6 +41,6 @@ export default async function LoginPage() {
         <span aria-hidden>·</span>
         <Link href="/admin" className="hover:text-foreground">Admin console</Link> uses the same sign-in.
       </p>
-    </main>
+    </main></SiteFrame>
   );
 }

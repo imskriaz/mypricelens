@@ -55,7 +55,7 @@ export async function estimateMonthlyBudget(
   country: CountryRow,
   plan: BudgetPlan
 ): Promise<BudgetEstimate> {
-  // live prices for every product in the plan
+  // current published provider prices for every product in the plan
   const { items: cards } = await getProductCards(country, { perPage: 500 });
   const bySlug = new Map(cards.map((c) => [c.slug, c]));
 

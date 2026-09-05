@@ -6,6 +6,7 @@ import { BadgeCheck, Loader2, MapPin, ShieldQuestion, X } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { providerTypeLabel } from "@/lib/provider-meta";
+import { useUrlState } from "@/hooks/use-url-state";
 
 // Admin provider directory — verify listings and decide owner claims.
 // Lives beside the submissions queue on /admin/sources.
@@ -28,7 +29,11 @@ export function ProviderDirectory({ providers }: { providers: DirectoryRow[] }) 
   const { toast } = useToast();
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
-  const [filter, setFilter] = useState<"PENDING_CLAIMS" | "UNVERIFIED" | "ALL">("PENDING_CLAIMS");
+  const [filter, setFilter] = useUrlState(
+    "queue",
+    "PENDING_CLAIMS",
+    ["PENDING_CLAIMS", "UNVERIFIED", "ALL"] as const,
+  );
 
   const list =
     filter === "PENDING_CLAIMS"
@@ -75,6 +80,7 @@ export function ProviderDirectory({ providers }: { providers: DirectoryRow[] }) 
           <button
             key={c.value}
             onClick={() => setFilter(c.value)}
+            aria-pressed={filter === c.value}
             className={cn(
               "flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold",
               filter === c.value ? "border-primary bg-primary text-primary-foreground" : "bg-card text-muted-foreground hover:bg-accent"
@@ -178,13 +184,21 @@ export function SourcesTabs({
   submissionsView: React.ReactNode;
   directoryView: React.ReactNode;
 }) {
-  const [tab, setTab] = useState<"submissions" | "directory">("submissions");
+  const [tab, setTab] = useUrlState(
+    "view",
+    "submissions",
+    ["submissions", "directory"] as const,
+  );
   return (
     <div className="space-y-3">
       <div className="flex gap-1 overflow-hidden rounded-full border bg-card p-0.5" role="tablist" aria-label="Intake views">
         <button
           role="tab"
+          id="intake-submissions-tab"
           aria-selected={tab === "submissions"}
+          aria-controls="intake-submissions-panel"
+          tabIndex={tab === "submissions" ? 0 : -1}
+          onKeyDown={(event) => { if (event.key === "ArrowRight") setTab("directory"); if (event.key === "ArrowLeft") setTab("directory"); }}
           onClick={() => setTab("submissions")}
           className={cn(
             "flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[13px] font-medium",
@@ -195,7 +209,11 @@ export function SourcesTabs({
         </button>
         <button
           role="tab"
+          id="intake-directory-tab"
           aria-selected={tab === "directory"}
+          aria-controls="intake-directory-panel"
+          tabIndex={tab === "directory" ? 0 : -1}
+          onKeyDown={(event) => { if (event.key === "ArrowLeft") setTab("submissions"); if (event.key === "ArrowRight") setTab("submissions"); }}
           onClick={() => setTab("directory")}
           className={cn(
             "flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[13px] font-medium",
@@ -206,9 +224,9 @@ export function SourcesTabs({
         </button>
       </div>
       {tab === "submissions" ? (
-        <div key="submissions-view">{submissionsView}</div>
+        <div id="intake-submissions-panel" role="tabpanel" aria-labelledby="intake-submissions-tab" key="submissions-view">{submissionsView}</div>
       ) : (
-        <div key="directory-view">{directoryView}</div>
+        <div id="intake-directory-panel" role="tabpanel" aria-labelledby="intake-directory-tab" key="directory-view">{directoryView}</div>
       )}
     </div>
   );

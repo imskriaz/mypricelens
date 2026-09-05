@@ -30,8 +30,8 @@ export function IndexChart({
         <AreaChart data={data} margin={{ top: 6, right: 6, bottom: 0, left: -18 }}>
           <defs>
             <linearGradient id="idxFill" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor={down ? "#059669" : "#e11d48"} stopOpacity={0.28} />
-              <stop offset="100%" stopColor={down ? "#059669" : "#e11d48"} stopOpacity={0.02} />
+              <stop offset="0%" stopColor={down ? "var(--chart-1)" : "var(--chart-3)"} stopOpacity={0.28} />
+              <stop offset="100%" stopColor={down ? "var(--chart-1)" : "var(--chart-3)"} stopOpacity={0.02} />
             </linearGradient>
           </defs>
           <CartesianGrid strokeDasharray="3 3" stroke="currentColor" opacity={0.12} vertical={false} />
@@ -56,7 +56,7 @@ export function IndexChart({
             labelStyle={{ fontWeight: 600 }}
             formatter={(value: number | string) => [`${Number(value).toFixed(1)}${valueSuffix}`, "Index"]}
           />
-          <Area type="monotone" dataKey="v" stroke={down ? "#059669" : "#e11d48"} strokeWidth={2} fill="url(#idxFill)" isAnimationActive={false} />
+          <Area type="monotone" dataKey="v" stroke={down ? "var(--chart-1)" : "var(--chart-3)"} strokeWidth={2} fill="url(#idxFill)" isAnimationActive={false} />
         </AreaChart>
       </ResponsiveContainer>
     </div>
@@ -255,10 +255,10 @@ export function HistoryChart({
               <Line
                 type="monotone"
                 dataKey="__community"
-                stroke="#d97706"
+                stroke="var(--chart-5)"
                 strokeWidth={2}
                 strokeDasharray="5 4"
-                dot={{ r: 2.5, fill: "#d97706" }}
+                dot={{ r: 2.5, fill: "var(--chart-5)" }}
                 connectNulls
                 isAnimationActive={false}
               />
@@ -280,7 +280,16 @@ export function CategoryTrendChart({
   categories: { slug: string; name: string; emoji: string; series: Point[] }[];
   height?: number;
 }) {
-  const palette = ["#059669", "#e11d48", "#d97706", "#0891b2", "#7c3aed", "#65a30d", "#db2777", "#475569"];
+  const palette = [
+    "var(--chart-1)",
+    "var(--chart-3)",
+    "var(--chart-2)",
+    "var(--chart-6)",
+    "var(--chart-4)",
+    "var(--chart-5)",
+    "var(--chart-7)",
+    "var(--chart-8)",
+  ];
   const rows = useMemo(() => {
     const daySet = new Set<string>();
     for (const c of categories) for (const pt of c.series) daySet.add(pt.d);

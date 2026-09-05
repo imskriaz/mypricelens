@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Bot, LifeBuoy, Bell, Headset } from "lucide-react";
 import { db } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
+import { SiteFrame } from "@/components/site/site-frame";
 import { getSiteConfig } from "@/lib/config";
 import { NewTicketForm, MyTickets } from "@/components/site/support-view";
 import { FeedbackContent } from "@/components/site/feedback-content";
@@ -107,7 +108,7 @@ export default async function SupportPage() {
   const [user, hdrs] = await Promise.all([getCurrentUser(), headers()]);
   if (!user) {
     const page = (hdrs.get("referer") ?? "support page").slice(0, 120);
-    return <main id="main-content" tabIndex={-1}><SupportContent user={null} page={page} /></main>;
+    return <SiteFrame><SupportContent user={null} page={page} /></SiteFrame>;
   }
-  return <main id="main-content" tabIndex={-1}><SupportContent user={user} /></main>;
+  return <SiteFrame><SupportContent user={user} /></SiteFrame>;
 }

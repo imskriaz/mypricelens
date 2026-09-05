@@ -12,6 +12,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { fmtMoney } from "@/lib/format";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 
 type ServiceRow = {
   id: string;
@@ -60,16 +61,23 @@ export function ServicesManager({
     owner: "", title: "", emoji: "🔧", unit: "per order", rate: "", rateNote: "", area: "", minOrder: "", description: "",
   });
   const [replies, setReplies] = useState<Record<string, string>>({});
+  const [pendingRemoval, setPendingRemoval] = useState<ServiceRow | null>(null);
+  const [removing, setRemoving] = useState(false);
+  const [requestBusy, setRequestBusy] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
+    setLoadError(false);
     try {
       const [svc, req] = await Promise.all([
-        fetch("/api/services", { method: "PUT" }).then((r) => r.json()),
-        fetch("/api/services").then((r) => r.json()),
+        fetch("/api/services", { method: "PUT" }).then(async (r) => { const json = await r.json(); if (!r.ok) throw new Error(json.error ?? "Could not load services"); return json; }),
+        fetch("/api/services").then(async (r) => { const json = await r.json(); if (!r.ok) throw new Error(json.error ?? "Could not load requests"); return json; }),
       ]);
       setServices(svc.services ?? []);
       setRequests(req.requests ?? []);
+    } catch {
+      setLoadError(true);
     } finally {
       setLoading(false);
     }
@@ -113,44 +121,77 @@ export function ServicesManager({
       } else {
         toast({ title: "Couldn't list", description: json.error, variant: "destructive" });
       }
+    } catch (error) {
+      toast({ title: "Could not list service", description: (error as Error).message, variant: "destructive" });
     } finally {
       setBusy(false);
     }
   };
 
-  const remove = async (serviceId: string) => {
-    if (!window.confirm("Remove this service listing? Existing requests will remain visible.")) return;
-    const res = await fetch("/api/services", {
-      method: "PATCH",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ action: "remove-service", serviceId }),
-    });
-    if (res.ok) {
+  const remove = async () => {
+    if (!pendingRemoval) return;
+    setRemoving(true);
+    try {
+      const res = await fetch("/api/services", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "remove-service", serviceId: pendingRemoval.id }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error ?? "Could not remove the service.");
       toast({ title: "Service removed" });
+      setPendingRemoval(null);
       await load();
+    } catch (error) {
+      toast({
+        title: "Could not remove service",
+        description: error instanceof Error ? error.message : "Try again.",
+        variant: "destructive",
+      });
+    } finally {
+      setRemoving(false);
     }
   };
 
   const setReq = async (requestId: string, status: string) => {
-    const res = await fetch("/api/services", {
-      method: "PATCH",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ action: "request-status", requestId, status }),
-    });
-    if (res.ok) await load();
+    if (requestBusy) return;
+    setRequestBusy(requestId);
+    try {
+      const res = await fetch("/api/services", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "request-status", requestId, status }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error ?? "Could not update the request");
+      toast({ title: "Request updated" });
+      await load();
+    } catch (error) {
+      toast({ title: "Could not update request", description: (error as Error).message, variant: "destructive" });
+    } finally { setRequestBusy(null); }
   };
 
   const reply = async (requestId: string) => {
     const body = (replies[requestId] ?? "").trim();
-    if (body.length < 2) return;
-    const res = await fetch("/api/services", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "request-reply", requestId, body }) });
-    if (res.ok) { setReplies((x) => ({ ...x, [requestId]: "" })); await load(); }
+    if (requestBusy || body.length < 2) return;
+    setRequestBusy(requestId);
+    try {
+      const res = await fetch("/api/services", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "request-reply", requestId, body }) });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error ?? "Could not send the reply");
+      setReplies((x) => ({ ...x, [requestId]: "" }));
+      toast({ title: "Reply sent" });
+      await load();
+    } catch (error) {
+      toast({ title: "Could not send reply", description: (error as Error).message, variant: "destructive" });
+    } finally { setRequestBusy(null); }
   };
 
   const newCount = requests.filter((r) => r.status === "NEW").length;
 
   return (
     <section className="rounded-2xl border p-4">
+      {loadError ? <p role="alert" className="mb-3 text-xs text-destructive">Services and requests could not load. <button type="button" onClick={() => void load()} className="font-semibold underline">Retry</button></p> : null}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="flex items-center gap-2 text-sm font-bold uppercase tracking-wide">
           <Wrench className="size-4 text-primary" /> Services
@@ -240,7 +281,7 @@ export function ServicesManager({
         <div className="flex h-16 items-center justify-center">
           <Loader2 className="size-4 animate-spin text-muted-foreground" />
         </div>
-      ) : (
+      ) : loadError && !services.length && !requests.length ? null : (
         <div className="mt-3 space-y-3">
           {/* my services */}
           {services.length ? (
@@ -262,7 +303,7 @@ export function ServicesManager({
                       {s.rate != null && s.rate > 0 ? fmtMoney(s.rate, { currencySymbol }) : s.rateNote ?? "on request"}
                     </span>
                     <button
-                      onClick={() => remove(s.id)}
+                      onClick={() => setPendingRemoval(s)}
                       className="flex size-7 items-center justify-center rounded-lg text-muted-foreground hover:bg-rose-100 hover:text-rose-600 dark:hover:bg-rose-950/60"
                       aria-label={`Remove ${s.title}`}
                     >
@@ -300,7 +341,7 @@ export function ServicesManager({
                     </div>
                     <p className="mt-1.5 text-[12px] leading-relaxed text-foreground/90">{r.message}</p>
                     {r.messages.length ? <div className="mt-2 space-y-1 border-l-2 border-primary/30 pl-2 text-[11px] text-muted-foreground">{r.messages.map((m) => <p key={m.id}><span className="font-semibold text-foreground">Reply:</span> {m.body}</p>)}</div> : null}
-                    {r.status !== "CLOSED" ? <div className="mt-2 flex gap-1.5"><Input value={replies[r.id] ?? ""} onChange={(e) => setReplies((x) => ({ ...x, [r.id]: e.target.value }))} placeholder="Write a reply to the requester…" className="h-8 text-[11px]" /><Button type="button" size="sm" className="h-8 rounded-full text-[10px]" onClick={() => reply(r.id)}>Reply</Button></div> : null}
+                    {r.status !== "CLOSED" ? <div className="mt-2 flex gap-1.5"><Input value={replies[r.id] ?? ""} onChange={(e) => setReplies((x) => ({ ...x, [r.id]: e.target.value }))} placeholder="Write a reply to the requester…" aria-label={`Reply to ${r.name}`} className="h-8 text-[11px]" /><Button type="button" size="sm" disabled={requestBusy !== null || (replies[r.id] ?? "").trim().length < 2} className="h-8 rounded-full text-[10px]" onClick={() => reply(r.id)}>{requestBusy === r.id ? <Loader2 className="size-3 animate-spin" /> : null}Reply</Button></div> : null}
                     <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
                       <p className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
                         <Mail className="size-3" /> {r.name} · {r.email} · {new Date(r.createdAt).toLocaleDateString()}
@@ -308,15 +349,15 @@ export function ServicesManager({
                       <span className="flex gap-1.5">
                         {r.status === "NEW" ? (
                           <>
-                            <button onClick={() => setReq(r.id, "REPLIED")} className="rounded-full border bg-card px-2.5 py-1 text-[10px] font-semibold hover:bg-accent">
+                            <button disabled={requestBusy !== null} onClick={() => setReq(r.id, "REPLIED")} className="rounded-full border bg-card px-2.5 py-1 text-[10px] font-semibold hover:bg-accent disabled:opacity-50">
                               Mark replied
                             </button>
-                            <button onClick={() => setReq(r.id, "ACCEPTED")} className="rounded-full bg-emerald-600 px-2.5 py-1 text-[10px] font-semibold text-white hover:opacity-90">
+                            <button disabled={requestBusy !== null} onClick={() => setReq(r.id, "ACCEPTED")} className="rounded-full bg-emerald-600 px-2.5 py-1 text-[10px] font-semibold text-white hover:opacity-90 disabled:opacity-50">
                               Accept
                             </button>
                           </>
                         ) : r.status !== "CLOSED" ? (
-                          <button onClick={() => setReq(r.id, "CLOSED")} className="rounded-full border bg-card px-2.5 py-1 text-[10px] font-semibold hover:bg-accent">
+                          <button disabled={requestBusy !== null} onClick={() => setReq(r.id, "CLOSED")} className="rounded-full border bg-card px-2.5 py-1 text-[10px] font-semibold hover:bg-accent disabled:opacity-50">
                             Close
                           </button>
                         ) : null}
@@ -333,6 +374,16 @@ export function ServicesManager({
           )}
         </div>
       )}
+
+      <ConfirmDialog
+        open={pendingRemoval !== null}
+        onOpenChange={(open) => !open && setPendingRemoval(null)}
+        title="Remove service listing?"
+        description={`${pendingRemoval?.title ?? "This service"} will leave the marketplace. Existing requests remain visible.`}
+        confirmLabel="Remove service"
+        onConfirm={remove}
+        busy={removing}
+      />
     </section>
   );
 }

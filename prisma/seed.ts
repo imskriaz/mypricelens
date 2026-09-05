@@ -6,11 +6,12 @@
  *
  * Run: npm run db:seed
  */
-import { PrismaClient } from "@prisma/client";
-import { scryptSync, randomBytes } from "crypto";
+import { Prisma, PrismaClient } from "@prisma/client";
+import { DEMO_ACCOUNT_EMAIL } from "../src/lib/demo-account";
 import { readFileSync } from "fs";
 
-const db = new PrismaClient();
+const rootDb = new PrismaClient();
+let db = rootDb as unknown as Prisma.TransactionClient;
 
 // validated remote image URLs — REAL images sourced from the shops themselves
 // (Othoba & Daraz product pages, validated during data preparation). URL only,
@@ -41,12 +42,6 @@ const rng = mulberry32(20260901);
 const rand = (min: number, max: number) => min + rng() * (max - min);
 const gauss = (mean = 0, std = 1) =>
   mean + std * ((rng() + rng() + rng() + rng() - 2) / 1.2);
-
-function hashPassword(password: string): string {
-  const salt = randomBytes(16).toString("hex");
-  const hash = scryptSync(password, salt, 64).toString("hex");
-  return `${salt}:${hash}`;
-}
 
 function dayKey(d: Date): string {
   return d.toISOString().slice(0, 10);
@@ -350,20 +345,20 @@ const PK_PRODUCTS: Record<string, P[]> = {
 const USERS = [
   // multi-role demo: the SAME user can be a customer, admin AND shop owner.
   // `role` = active role (switch in /me); `roles` = every granted role.
-  { email: "admin@pricelens.app", name: "Site Admin", phone: "+8801700000000", role: "ADMIN", roles: ["USER", "ADMIN", "SHOP_OWNER", "PRODUCER"], handle: "admin", avatarEmoji: "🛡️", password: "admin1234", bio: "Runs PriceLens — also shops for the family and tests every role tool." },
-  { email: "rahim@example.com", name: "Rahim Ahmed", phone: "+8801712345678", role: "USER", roles: ["USER"], handle: "rahim", avatarEmoji: "🧺", password: "demo1234", bio: "Weekly Karwan Bazar shopper. I report prices I actually pay." },
-  { email: "nusrat@example.com", name: "Nusrat Jahan", phone: "+8801812345678", role: "USER", roles: ["USER"], handle: "nusrat", avatarEmoji: "🥬", password: "demo1234", bio: "Comparing vegetable prices across Dhaka wet markets." },
-  { email: "tanvir@example.com", name: "Tanvir Hasan", phone: "+8801912345678", role: "USER", roles: ["USER"], handle: "tanvir", avatarEmoji: "🛒", password: "demo1234" },
-  { email: "farhana@example.com", name: "Farhana Akter", phone: "+8801612345678", role: "USER", roles: ["USER"], handle: "farhana", avatarEmoji: "🍳", password: "demo1234", bio: "Cooking for six — budget planner power user." },
-  { email: "kamal@example.com", name: "Kamal Uddin", phone: "+8801512345678", role: "USER", roles: ["USER"], handle: "kamal", avatarEmoji: "🏪", password: "demo1234" },
-  { email: "sabbir@example.com", name: "Sabbir Rahman", phone: "+8801312345678", role: "USER", roles: ["USER"], handle: "sabbir", avatarEmoji: "📦", password: "demo1234" },
-  { email: "mim@example.com", name: "Mim Akter", phone: "+8801412345678", role: "USER", roles: ["USER"], handle: "mim", avatarEmoji: "💐", password: "demo1234" },
-  { email: "arif@example.com", name: "Arif Chowdhury", phone: "+8801798765432", role: "USER", roles: ["USER"], handle: "arif", avatarEmoji: "🚲", password: "demo1234", bio: "Mess-manager for a 12-person hostel — bulk prices matter." },
-  { email: "priya@example.com", name: "Priya Sharma", phone: "+919812345678", role: "USER", roles: ["USER"], handle: "priya", avatarEmoji: "🌿", password: "demo1234" },
-  { email: "ali@example.com", name: "Ali Raza", phone: "+923001234567", role: "USER", roles: ["USER"], handle: "ali", avatarEmoji: "🌶️", password: "demo1234" },
-  { email: "meena@example.com", name: "Meena Haque", phone: "+8801711223344", role: "SHOP_OWNER", roles: ["USER", "SHOP_OWNER"], handle: "meena", avatarEmoji: "🏪", password: "demo1234", bio: "Meena Bazar owner — keeps my shelf prices honest via /dash." },
-  { email: "karim@example.com", name: "Karim Mia (farmer)", phone: "+8801715566778", role: "PRODUCER", roles: ["USER", "PRODUCER"], handle: "karim", avatarEmoji: "🌾", password: "demo1234", bio: "Pabna farmer. Onion & potato harvests, listed in the Market." },
-  { email: "roshni@example.com", name: "Roshni Devi (grower)", phone: "+919855667788", role: "PRODUCER", roles: ["USER", "PRODUCER"], handle: "roshni", avatarEmoji: "🍅", password: "demo1234" },
+  { email: DEMO_ACCOUNT_EMAIL, name: "Site Admin", phone: "+8801700000000", role: "ADMIN", roles: ["USER", "ADMIN", "SHOP_OWNER", "PRODUCER"], handle: "admin", avatarEmoji: "🛡️", bio: "Runs PriceLens — also shops for the family and tests every role tool." },
+  { email: "rahim@example.com", name: "Rahim Ahmed", phone: "+8801712345678", role: "USER", roles: ["USER"], handle: "rahim", avatarEmoji: "🧺", bio: "Weekly Karwan Bazar shopper. I report prices I actually pay." },
+  { email: "nusrat@example.com", name: "Nusrat Jahan", phone: "+8801812345678", role: "USER", roles: ["USER"], handle: "nusrat", avatarEmoji: "🥬", bio: "Comparing vegetable prices across Dhaka wet markets." },
+  { email: "tanvir@example.com", name: "Tanvir Hasan", phone: "+8801912345678", role: "USER", roles: ["USER"], handle: "tanvir", avatarEmoji: "🛒" },
+  { email: "farhana@example.com", name: "Farhana Akter", phone: "+8801612345678", role: "USER", roles: ["USER"], handle: "farhana", avatarEmoji: "🍳", bio: "Cooking for six — budget planner power user." },
+  { email: "kamal@example.com", name: "Kamal Uddin", phone: "+8801512345678", role: "USER", roles: ["USER"], handle: "kamal", avatarEmoji: "🏪" },
+  { email: "sabbir@example.com", name: "Sabbir Rahman", phone: "+8801312345678", role: "USER", roles: ["USER"], handle: "sabbir", avatarEmoji: "📦" },
+  { email: "mim@example.com", name: "Mim Akter", phone: "+8801412345678", role: "USER", roles: ["USER"], handle: "mim", avatarEmoji: "💐" },
+  { email: "arif@example.com", name: "Arif Chowdhury", phone: "+8801798765432", role: "USER", roles: ["USER"], handle: "arif", avatarEmoji: "🚲", bio: "Mess-manager for a 12-person hostel — bulk prices matter." },
+  { email: "priya@example.com", name: "Priya Sharma", phone: "+919812345678", role: "USER", roles: ["USER"], handle: "priya", avatarEmoji: "🌿" },
+  { email: "ali@example.com", name: "Ali Raza", phone: "+923001234567", role: "USER", roles: ["USER"], handle: "ali", avatarEmoji: "🌶️" },
+  { email: "meena@example.com", name: "Meena Haque", phone: "+8801711223344", role: "SHOP_OWNER", roles: ["USER", "SHOP_OWNER"], handle: "meena", avatarEmoji: "🏪", bio: "Meena Bazar owner — keeps my shelf prices honest in the dashboard." },
+  { email: "karim@example.com", name: "Karim Mia (farmer)", phone: "+8801715566778", role: "PRODUCER", roles: ["USER", "PRODUCER"], handle: "karim", avatarEmoji: "🌾", bio: "Pabna farmer. Onion & potato harvests, listed in the Market." },
+  { email: "roshni@example.com", name: "Roshni Devi (grower)", phone: "+919855667788", role: "PRODUCER", roles: ["USER", "PRODUCER"], handle: "roshni", avatarEmoji: "🍅" },
 ];
 
 // ---------------------------------------------------------------------------
@@ -406,10 +401,13 @@ function makeSeries(seed: P, shop: ShopSeed, days: Date[], shockIdx: number) {
 // ---------------------------------------------------------------------------
 // Main
 // ---------------------------------------------------------------------------
-async function main() {
+async function seedAll() {
   console.log("🌱 Seeding PriceLens international ...");
 
   // wipe (FK order)
+  await db.activityReaction.deleteMany();
+  await db.activityComment.deleteMany();
+  await db.communityPost.deleteMany();
   await db.syncLog.deleteMany();
   await db.syncRun.deleteMany();
   await db.priceRecord.deleteMany();
@@ -463,7 +461,7 @@ async function main() {
         bio: u.bio ?? null,
         avatarEmoji: u.avatarEmoji ?? "🙂",
         profilePublic: true,
-        passwordHash: hashPassword(u.password),
+        passwordHash: "scrypt$pricelens-demo$78f50ed87059a526073e9ab9015862aa0b664e5cf650f2420597ee53ea23c98f5d49067eb08f5f466aaef0e1e4ad3c350500bf6fe98771a3b27c2e38a9ad2a5a",
       },
     });
     users[u.email] = row.id;
@@ -488,7 +486,7 @@ async function main() {
 
   const descriptionFor = (p: P, countryName: string, n: number) =>
     `Track the price of ${p.name}${p.brand ? ` (${p.brand})` : ""} ${p.unit ? "— " + p.unit : ""} across ${n} shops in ${countryName}. ` +
-    `PriceLens keeps daily auto-updated provider snapshots and community-reported prices side by side (never mixed), ` +
+    `PriceLens keeps reviewed provider snapshots and community-reported prices side by side (never mixed), ` +
     `plus 30-day price history, best-price highlights and market trend signals so you can decide fast.`;
 
   // ---------------------------------------------------------------------------
@@ -535,6 +533,11 @@ async function main() {
       const row = await db.shop.create({
         data: {
           countryId: country.id,
+          // The single all-role demo account owns one stable Bangladesh shop so
+          // every social actor-switch path can be exercised without changing
+          // accounts. Other seeded owner stories (for example Meena Bazar)
+          // remain intact.
+          ownerId: countrySlug === "bd" && s.key === "bd-chaldal" ? users[DEMO_ACCOUNT_EMAIL] : null,
           key: s.key,
           slug: s.slug,
           name: s.name,
@@ -546,7 +549,7 @@ async function main() {
           adapterKey: s.adapterKey,
           adapterMode: "simulation",
           adapterConfig: JSON.stringify(s.adapterConfig),
-          syncEnabled: true,
+          syncEnabled: false,
           syncIntervalHours: s.intervalHours,
           deliveryMode: s.delivery.mode,
           deliveryAmount: s.delivery.amount,
@@ -919,7 +922,7 @@ async function main() {
         adapterKey: BD_MEENA.adapterKey,
         adapterMode: "simulation",
         adapterConfig: JSON.stringify(BD_MEENA.adapterConfig),
-        syncEnabled: true,
+        syncEnabled: false,
         syncIntervalHours: 24,
         deliveryMode: BD_MEENA.delivery.mode,
         deliveryAmount: BD_MEENA.delivery.amount,
@@ -980,7 +983,7 @@ async function main() {
   ) => {
     syncSeeds.push({
       shopKey,
-      run: { trigger, status, adapter: "sim", mode: "simulation", startedAt: at, finishedAt: new Date(at.getTime() + durationMs), itemsFound, itemsMatched: matched, itemsUpdated: updated, itemsNew: newL, newProducts: newP, errorsCount: errors, durationMs, message },
+      run: { trigger: "SEED", status, adapter: "sim", mode: "simulation", startedAt: at, finishedAt: new Date(at.getTime() + durationMs), itemsFound, itemsMatched: matched, itemsUpdated: updated, itemsNew: newL, newProducts: newP, errorsCount: errors, durationMs, message: `Demo fixture — ${message}` },
       logs,
     });
   };
@@ -1215,6 +1218,7 @@ async function main() {
     const bdProducts = await db.product.findMany({
       where: { countryId: countries.bd.id, status: "ACTIVE" },
       select: { id: true, slug: true, origin: true },
+      orderBy: { slug: "asc" },
     });
     const hot = new Set(["onion", "miniket-rice", "farm-eggs", "soybean-oil", "potato", "beef", "milk-vita", "sugar"]);
     for (const p of bdProducts) {
@@ -1227,13 +1231,13 @@ async function main() {
         data: { productId: p.id, views, linkOpens },
       });
     }
-    const inPk = await db.product.findMany({ where: { countryId: countries.in.id, status: "ACTIVE" }, select: { id: true } });
+    const inPk = await db.product.findMany({ where: { countryId: countries.in.id, status: "ACTIVE" }, select: { id: true }, orderBy: { slug: "asc" } });
     for (const p of inPk) {
       await db.productMetric.create({
         data: { productId: p.id, views: 80 + Math.floor(rng() * 900), linkOpens: Math.floor(rng() * 60) },
       });
     }
-    const pk = await db.product.findMany({ where: { countryId: countries.pk.id, status: "ACTIVE" }, select: { id: true } });
+    const pk = await db.product.findMany({ where: { countryId: countries.pk.id, status: "ACTIVE" }, select: { id: true }, orderBy: { slug: "asc" } });
     for (const p of pk) {
       await db.productMetric.create({
         data: { productId: p.id, views: 60 + Math.floor(rng() * 700), linkOpens: Math.floor(rng() * 45) },
@@ -1260,11 +1264,16 @@ async function main() {
       { email: "farhana@example.com", slug: "sugar" },
       { email: "meena@example.com", slug: "onion" },
     ];
-    for (const w of watchSpecs) {
+    for (const [watchIndex, w] of watchSpecs.entries()) {
       const p = await bySlug(w.slug);
       if (!p) continue;
       await db.favorite.create({
-        data: { userId: users[w.email], productId: p.id, targetPrice: w.targetPrice ?? null, createdAt: daysAgoDate(6 + Math.floor(Math.random() * 12)) },
+        data: {
+          userId: users[w.email],
+          productId: p.id,
+          targetPrice: w.targetPrice ?? null,
+          createdAt: daysAgoDate(6 + ((watchIndex * 7) % 12)),
+        },
       }).catch(() => {}); // ignore dup
     }
     console.log(`⭐ Favorites: ${watchSpecs.length} watches (${watchSpecs.filter((w) => w.targetPrice).length} with target-price alerts)`);
@@ -1280,22 +1289,22 @@ async function main() {
         data: [
           {
             userId: users["rahim@example.com"], type: "PRICE_MOVE",
-            title: "Onion dropped 8.4% at Chaldal",
-            body: "Onion is now ৳128/kg at Chaldal — down from ৳140 yesterday. You watch this price.",
+            title: "Demo history: onion moved at Chaldal",
+            body: "Demo fixture only — historical simulation data is not a current provider price.",
             link: "/bd/marketplace/products/onion", productId: onion.id,
             createdAt: daysAgoDate(0, 9),
           },
           {
             userId: users["nusrat@example.com"], type: "PRICE_MOVE",
-            title: "Onion alert — price moving up",
-            body: "Best onion price rose 5.9% across shops today. Current best: ৳132/kg.",
+            title: "Demo history: onion price moved",
+            body: "Demo fixture only — historical simulation data is not a current provider price.",
             link: "/bd/marketplace/products/onion", productId: onion.id,
             createdAt: daysAgoDate(1, 14),
           },
           {
             userId: users["rahim@example.com"], type: "PRICE_MOVE",
-            title: "Onion spike: +12% in 2 days",
-            body: "Multiple shops raised onion prices. Best price went from ৳118 to ৳132/kg.",
+            title: "Demo history: onion spike",
+            body: "Demo fixture only — historical simulation data is not a current provider price.",
             link: "/bd/marketplace/products/onion", productId: onion.id,
             createdAt: daysAgoDate(3, 10), readAt: daysAgoDate(2, 8),
           },
@@ -1423,16 +1432,20 @@ async function main() {
         },
       });
     }
-    // claim & verification demo — PRAN claimed (approved) + verified,
+    // claim & verification demo — PRAN is attached to the single all-role
+    // demo account so user, shop, and provider actor identities are all
+    // testable from one login. Square stays verified (unclaimed), while BD
+    // Foods retains its pending-claim story.
     // Square verified (unclaimed), BD Foods has a PENDING claim
-    const providerRows = await db.provider.findMany({ where: { countryId: bd!.id } });
+    const providerRows = await db.provider.findMany();
     const pran = providerRows.find((p) => p.name.startsWith("PRAN"));
     const square = providerRows.find((p) => p.name.startsWith("Square"));
     const bdFoods = providerRows.find((p) => p.name.startsWith("BD Foods"));
+    const tata = providerRows.find((p) => p.name.startsWith("Tata Consumer"));
     if (pran) {
       await db.provider.update({
         where: { id: pran.id },
-        data: { claimedById: users["karim@example.com"], claimStatus: "APPROVED", claimedAt: daysAgoDate(9), verifiedAt: daysAgoDate(9) },
+        data: { claimedById: users[DEMO_ACCOUNT_EMAIL], claimStatus: "APPROVED", claimedAt: daysAgoDate(9), verifiedAt: daysAgoDate(9) },
       });
     }
     if (square) {
@@ -1444,11 +1457,16 @@ async function main() {
         data: { claimedById: users["nusrat@example.com"], claimStatus: "PENDING", claimedAt: daysAgoDate(1) },
       });
     }
-    console.log(`🏭 Provider directory: ${providerSpecs.length} entries (manufacturers / transport / wholesale / farms / cold storage / distributors) — 1 verified+claimed, 1 verified, 1 pending claim`);
+    if (tata) {
+      await db.provider.update({
+        where: { id: tata.id },
+        data: { claimedById: users[DEMO_ACCOUNT_EMAIL], claimStatus: "APPROVED", claimedAt: daysAgoDate(7), verifiedAt: daysAgoDate(7) },
+      });
+    }
+    console.log(`🏭 Provider directory: ${providerSpecs.length} entries — one demo user controls separate approved BD and IN entities`);
 
     // a few PENDING typed submissions so the admin review queue shows all kinds
-    await db.sourceSubmission.updateMany({ where: { providerType: "SHOP" }, data: {} }); // no-op, keeps types explicit
-    const pendingSubs = await db.sourceSubmission.findMany({ where: { status: "PENDING" } });
+    const pendingSubs = await db.sourceSubmission.findMany({ where: { status: "PENDING" }, orderBy: [{ siteUrl: "asc" }, { siteName: "asc" }] });
     let idx = 0;
     for (const type of ["MANUFACTURER", "TRANSPORT", "WHOLESALE"]) {
       const target = pendingSubs[idx];
@@ -1467,7 +1485,7 @@ async function main() {
   if (ticketCount === 0) {
     const rahim = users["rahim@example.com"];
     const meena = users["meena@example.com"];
-    const t1 = await db.supportTicket.create({
+    await db.supportTicket.create({
       data: {
         userId: rahim, email: "rahim@example.com", name: "Rahim Ahmed",
         subject: "Onion price at Chaldal looks stale", category: "PRICING", priority: "HIGH",
@@ -1482,7 +1500,7 @@ async function main() {
     });
     // notify rahim of the staff reply (bell demo)
     await db.notification.create({
-      data: { userId: rahim, type: "SYSTEM", title: "Support replied — \"Onion price at Chaldal looks stale\"", body: "We re-ran the Chaldal adapter — the listing now reflects ৳132…", link: `/support/${t1.id}` },
+      data: { userId: rahim, type: "SYSTEM", title: "Demo support reply", body: "Demo fixture only — open the support center to inspect the example conversation.", link: "/support" },
     });
     await db.supportTicket.create({
       data: {
@@ -1504,7 +1522,7 @@ async function main() {
         messages: {
           create: [
             { sender: "USER", senderName: "Rahim Ahmed", body: "The bubble didn't know mustard oil prices — is it broken?", createdAt: daysAgoDate(5, 12) },
-            { sender: "STAFF", senderName: "PriceLens Support", body: "Not broken — mustard oil just had no provider snapshot that day. The assistant only quotes live matched prices, so it says so instead of guessing. Try again today!", createdAt: daysAgoDate(5, 15) },
+            { sender: "STAFF", senderName: "PriceLens Support", body: "Not broken — mustard oil just had no published provider snapshot that day. The assistant only quotes verified catalog records, so it says so instead of guessing. Try again after a provider publishes a new snapshot.", createdAt: daysAgoDate(5, 15) },
             { sender: "USER", senderName: "Rahim Ahmed", body: "Got it, thanks — it answers fine now.", createdAt: daysAgoDate(5, 18) },
           ],
         },
@@ -1523,26 +1541,26 @@ async function main() {
         {
           toEmail: "rahim@example.com", subject: "We received your ticket — \"Onion price at Chaldal looks stale\"",
           body: "Hi Rahim,\n\nWe got your ticket and the support team is on it. You'll get an email here every time we reply; the live thread is at /support.\n\n— PriceLens Support",
-          kind: "TICKET", status: "SENT", createdAt: daysAgoDate(2, 10),
+          kind: "TICKET", status: "DEMO", createdAt: daysAgoDate(2, 10),
         },
         {
           toEmail: "rahim@example.com", subject: "Support replied — \"Onion price at Chaldal looks stale\"",
           body: "We re-ran the Chaldal adapter — the listing now reflects ৳132. The price trail on the product page shows both steps so you can verify.\n\n— PriceLens Support",
-          kind: "TICKET", status: "SENT", createdAt: daysAgoDate(2, 16),
+          kind: "TICKET", status: "DEMO", createdAt: daysAgoDate(2, 16),
         },
         {
           toEmail: "mim@example.com", subject: "Weekly watchlist digest — 3 prices moved",
           body: "Your watched prices this week:\n• Onion (Local): ৳118 → ৳131\n• Beef (Local): ৳815 → ৳805\n• Farm Eggs: ৳146 → ৳143\n\nSee full history on your watchlist pages.\n\n— PriceLens",
-          kind: "DIGEST", status: "SENT", createdAt: daysAgoDate(1, 8),
+          kind: "DIGEST", status: "DEMO", createdAt: daysAgoDate(1, 8),
         },
         {
           toEmail: "tanvir@example.com", subject: "🎯 Potato (Local) hit your target ৳38",
           body: "Best price is now ৳37 at Daraz Mart — at or below the ৳38 you asked for. Link: /bd/marketplace/products/potato\n\n— PriceLens",
-          kind: "TARGET", status: "SENT", createdAt: daysAgoDate(0, 11),
+          kind: "TARGET", status: "DEMO", createdAt: daysAgoDate(0, 11),
         },
       ],
     });
-    console.log("📧 Email outbox: 4 demo emails (ticket replies, weekly digest, target alert)");
+    console.log("📧 Email outbox: 4 non-deliverable demo fixtures (never sent by the scheduler)");
   }
 
   // -----------------------------------------------------------------------
@@ -1636,7 +1654,7 @@ async function main() {
       data: [
         {
           placement: "cart-aside", title: "Meena Bazar — weekly bazar bundle",
-          body: "Get the 10-item weekly bazar bundle at Meena Bazar and skip the queue. PriceLens tracks their shelf prices daily.",
+          body: "Demo fixture placement — provider snapshots are published only after a live mapping is reviewed.",
           ctaLabel: "See the bundle", link: "https://www.meenabazar.com.bd/",
           contactName: "Meena Haque", contactEmail: "meena@example.com", contactPhone: "+8801711223344",
           note: "Happy to run a cart-page placement for the trial week.",
@@ -1739,15 +1757,41 @@ async function main() {
   }
 
   // site config
-  const { seedConfigIfEmpty } = await import("../src/lib/config");
-  await seedConfigIfEmpty();
+  const { CONFIG_DEFS } = await import("../src/lib/config");
+  if ((await db.siteConfig.count()) === 0) {
+    await db.siteConfig.createMany({
+      data: CONFIG_DEFS.map((def) => ({
+        key: def.key,
+        value: String(def.default),
+        type: def.type,
+        category: def.category,
+        label: def.label,
+        hint: def.hint,
+      })),
+    });
+  }
   console.log("⚙️ Site config seeded");
 
   console.log("\n✅ Done. Sign-in is passwordless — request a code for any of these emails:");
-  console.log("   admin@pricelens.app (ALL roles — customer + admin + shop owner + producer)");
-  console.log("   rahim@example.com (community reporter) · meena@example.com (SHOP_OWNER)");
-  console.log("   karim@example.com (PRODUCER — has open offers in the Market)");
-  console.log("   New emails create an account on first code verify. (Codes display on screen in this demo.)");
+  console.log(`   ${DEMO_ACCOUNT_EMAIL} (ALL roles — customer + admin + shop owner + producer)`);
+  console.log("   New emails create an account after a delivered one-time code (local development may display it only when explicitly enabled).");
+}
+
+async function main() {
+  const rawUrl = process.env.DATABASE_URL;
+  if (!rawUrl) throw new Error("DATABASE_URL is required for the demo seed");
+  const url = new URL(rawUrl);
+  const databaseName = decodeURIComponent(url.pathname.replace(/^\//, ""));
+  if (url.hostname !== "127.0.0.1" && url.hostname !== "localhost" && url.hostname !== "::1") {
+    throw new Error("Refusing destructive seed: DATABASE_URL must target loopback PostgreSQL");
+  }
+  if (databaseName !== "mypricelens_local" && process.env.PRICE_LENS_ALLOW_DESTRUCTIVE_SEED !== "true") {
+    throw new Error("Refusing destructive seed outside mypricelens_local; set PRICE_LENS_ALLOW_DESTRUCTIVE_SEED=true only for an explicitly disposable database");
+  }
+  await rootDb.$transaction(async (transaction) => {
+    db = transaction;
+    await seedAll();
+  }, { maxWait: 15_000, timeout: 10 * 60_000 });
 }
 
 main()
@@ -1755,4 +1799,4 @@ main()
     console.error(e);
     process.exit(1);
   })
-  .finally(() => db.$disconnect());
+  .finally(() => rootDb.$disconnect());

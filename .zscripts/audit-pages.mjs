@@ -1,19 +1,35 @@
 import { chromium } from "playwright-core";
+import { PrismaClient } from "@prisma/client";
+import { config as loadEnv } from "dotenv";
+import { createHash, createHmac } from "node:crypto";
+import { createServer } from "node:net";
+import { requireLocalPostgresUrl } from "../src/lib/database-url.mjs";
+
+loadEnv({ path: ".env.local", quiet: true });
+process.env.DATABASE_URL = requireLocalPostgresUrl();
+
+const db = new PrismaClient();
+function hashLoginCode(code) {
+  const secret = process.env.AUTH_CODE_SECRET?.trim();
+  if (!secret || secret.length < 32) throw new Error("AUTH_CODE_SECRET must be configured for the web audit");
+  return createHmac("sha256", secret).update(code).digest("hex");
+}
 
 const baseUrl = process.env.AUDIT_BASE_URL ?? "http://127.0.0.1:3012";
 const executablePath = process.env.AUDIT_BROWSER_PATH ?? chromium.executablePath();
-const auditEmail = process.env.AUDIT_EMAIL ?? "admin@pricelens.app";
+const auditEmail = process.env.AUDIT_EMAIL ?? "admin@mypricelens.com";
 const routeOverride = process.env.AUDIT_ROUTES?.split(",").map((route) => route.trim()).filter(Boolean);
 const viewportOverride = process.env.AUDIT_VIEWPORT;
 const interactionsOnly = process.env.AUDIT_INTERACTIONS_ONLY === "true";
+const scenario = process.env.AUDIT_SCENARIO;
 
 const publicRoutes = [
   "/bd", "/in", "/pk", "/bd/marketplace/products", "/bd/marketplace/products/onion",
   "/bd/marketplace/services", "/bd/marketplace/offers",
   "/bd/trends/overview", "/bd/trends/changes",
-  "/bd/community/shops", "/bd/community/manufacturers", "/bd/community/people", "/bd/community/chaldal",
+  "/bd/community", "/bd/community/shops", "/bd/community/manufacturers", "/bd/community/people", "/bd/community/chaldal",
   "/bd/activity", "/bd/cart",
-  "/submit-source", "/support", "/login", "/offline",
+  "/submit/shop", "/support", "/login", "/offline",
   "/u/rahim",
 ];
 
@@ -25,6 +41,8 @@ const protectedRoutes = [
 
 const findings = [];
 const routeEvidence = [];
+const auditLoginCodeIds = [];
+const auditSessionHashes = [];
 const isProtectedRoute = (route) => route.startsWith("/me") || route.startsWith("/admin");
 const publicTargets = routeOverride ? routeOverride.filter((route) => !isProtectedRoute(route)) : [...publicRoutes];
 const protectedTargets = routeOverride ? routeOverride.filter(isProtectedRoute) : protectedRoutes;
@@ -34,18 +52,28 @@ function finding(route, issue) {
 }
 
 async function signIn(context) {
-  const requested = await context.request.post(`${baseUrl}/api/auth/otp/request`, {
-    data: { email: auditEmail },
+  const code = "619274";
+  const loginCode = await db.loginCode.create({
+    data: {
+      email: auditEmail.toLowerCase(),
+      code: hashLoginCode(code),
+      purpose: "AUDIT",
+      expiresAt: new Date(Date.now() + 10 * 60_000),
+    },
   });
-  if (!requested.ok()) throw new Error(`OTP request returned ${requested.status()}`);
-  const requestBody = await requested.json();
-  if (!requestBody.devCode) {
-    throw new Error("Local OTP display is disabled; protected-page audit cannot authenticate");
-  }
+  auditLoginCodeIds.push(loginCode.id);
   const verified = await context.request.post(`${baseUrl}/api/auth/otp/verify`, {
-    data: { email: auditEmail, code: String(requestBody.devCode) },
+    data: { email: auditEmail, code },
   });
+  for (const header of verified.headersArray()) {
+    if (header.name.toLowerCase() !== "set-cookie") continue;
+    const token = /^pl_session=([a-f0-9]{64})(?:;|$)/i.exec(header.value)?.[1];
+    if (token) auditSessionHashes.push(createHash("sha256").update(token).digest("hex"));
+  }
   if (!verified.ok()) throw new Error(`OTP verification returned ${verified.status()}`);
+  if (!verified.headersArray().some((header) => header.name.toLowerCase() === "set-cookie" && /^pl_session=[a-f0-9]{64}(?:;|$)/i.test(header.value))) {
+    throw new Error("OTP verification did not return the expected session cookie");
+  }
 }
 
 async function inspectRoute(page, route, viewport) {
@@ -62,8 +90,10 @@ async function inspectRoute(page, route, viewport) {
     if (request.url().includes("_rsc=") || failure.includes("ERR_ABORTED")) return;
     failedRequests.push(`${request.method()} ${request.url()} (${failure})`);
   };
+  const onPageError = (error) => consoleErrors.push(`Uncaught page error: ${error.message}`);
   page.on("console", onConsole);
   page.on("requestfailed", onRequestFailed);
+  page.on("pageerror", onPageError);
 
   try {
     let response;
@@ -150,12 +180,14 @@ async function inspectRoute(page, route, viewport) {
   } finally {
     page.off("console", onConsole);
     page.off("requestfailed", onRequestFailed);
+    page.off("pageerror", onPageError);
   }
 }
 
 async function inspectClientInteractions(browser) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
   const page = await context.newPage();
+  page.on("pageerror", (error) => finding("client interactions", `uncaught page error: ${error.message.slice(0, 180)}`));
   try {
     const response = await page.goto(`${baseUrl}/bd`, { waitUntil: "domcontentloaded", timeout: 30_000 });
     if (!response?.ok()) {
@@ -164,12 +196,41 @@ async function inspectClientInteractions(browser) {
     }
     await page.waitForTimeout(750);
 
-    const themeButton = page.getByRole("button", { name: "Toggle theme" });
-    const themeBefore = await page.locator("html").getAttribute("class");
+    const themeButton = page.getByRole("button", { name: "Choose theme" });
     await themeButton.click();
-    await page.waitForTimeout(100);
-    const themeAfter = await page.locator("html").getAttribute("class");
-    if (themeBefore === themeAfter) finding("/bd", "theme control did not update client state");
+    await page.getByRole("menuitem", { name: "Dark" }).click();
+    if (!(await page.locator("html").evaluate((node) => node.classList.contains("dark")))) {
+      finding("/bd", "dark theme choice did not update the root class");
+    }
+    await page.reload({ waitUntil: "domcontentloaded" });
+    if (!(await page.locator("html").evaluate((node) => node.classList.contains("dark")))) {
+      finding("/bd", "dark theme did not persist across reload");
+    }
+    await themeButton.click();
+    await page.getByRole("menuitem", { name: "Light" }).click();
+    if (await page.locator("html").evaluate((node) => node.classList.contains("dark"))) {
+      finding("/bd", "light theme choice left the dark root class active");
+    }
+    await themeButton.click();
+    await page.getByRole("menuitem", { name: "System" }).click();
+    if ((await page.evaluate(() => localStorage.getItem("theme"))) !== "system") {
+      finding("/bd", "system theme choice was not retained");
+    }
+
+    const languageButton = page.getByRole("button", { name: "Language" });
+    await languageButton.click();
+    await page.getByRole("menuitem", { name: /বাংলা/ }).click();
+    await page.waitForTimeout(150);
+    if ((await page.locator("html").getAttribute("lang")) !== "bn") {
+      finding("/bd", "language choice did not update html lang");
+    }
+    await page.reload({ waitUntil: "domcontentloaded" });
+    if ((await page.locator("html").getAttribute("lang")) !== "bn") {
+      finding("/bd", "language choice did not persist across reload");
+    }
+    await page.getByRole("button", { name: "ভাষা" }).click();
+    await page.getByRole("menuitem", { name: /English/ }).click();
+    await page.waitForTimeout(150);
 
     await page.getByRole("link", { name: "Feedback & ideas", exact: true }).click();
     const feedbackDialog = page.getByRole("dialog").filter({ has: page.getByRole("heading", { name: "Feedback & ideas" }) });
@@ -177,18 +238,54 @@ async function inspectClientInteractions(browser) {
       finding("/bd", "feedback link did not open an in-site modal");
     }
     await page.keyboard.press("Escape");
+    await feedbackDialog.waitFor({ state: "hidden" });
 
+    await page.goto(`${baseUrl}/bd/marketplace/products/onion?keep=1`, { waitUntil: "domcontentloaded" });
+    await page.getByRole("tab", { name: /Discussion/ }).click();
+    await page.waitForURL((url) => url.searchParams.get("view") === "discussion");
+    if (!page.url().includes("view=discussion") || !page.url().includes("keep=1")) {
+      finding("/bd/marketplace/products/onion", "URL tab did not preserve unrelated query state");
+    }
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await page.getByRole("tab", { name: /Discussion/ }).waitFor();
+    if ((await page.getByRole("tab", { name: /Discussion/ }).getAttribute("aria-selected")) !== "true") {
+      finding("/bd/marketplace/products/onion", "URL tab selection did not survive reload");
+    }
+    await page.getByRole("tab", { name: /Price trail/ }).click();
+    await page.waitForURL((url) => url.searchParams.get("view") === "trail");
+    await page.goBack({ waitUntil: "domcontentloaded" });
+    await page.waitForURL((url) => url.searchParams.get("view") === "discussion");
+    if ((await page.getByRole("tab", { name: /Discussion/ }).getAttribute("aria-selected")) !== "true") {
+      finding("/bd/marketplace/products/onion", "browser Back did not restore URL tab state");
+    }
+
+    await page.goto(`${baseUrl}/bd`, { waitUntil: "domcontentloaded" });
     await page.getByRole("link", { name: "Contact support", exact: true }).click();
     const supportDialog = page.getByRole("dialog").filter({ has: page.getByRole("heading", { name: "Contact support" }) });
     if (!(await supportDialog.isVisible()) || page.url() !== `${baseUrl}/bd`) {
       finding("/bd", "support link did not open an in-site modal");
     }
     await page.keyboard.press("Escape");
+    await supportDialog.waitFor({ state: "hidden" });
+
+    await page.goto(`${baseUrl}/submit/shop`, { waitUntil: "domcontentloaded" });
+    const submission = page.getByRole("dialog");
+    await submission.waitFor({ state: "visible" });
+    if (!new URL(page.url()).pathname.endsWith("/community")) finding("/submit/shop", "submission entry did not open in the community shell");
+    await page.keyboard.press("Escape");
+    await submission.waitFor({ state: "hidden" });
 
     const healthResponse = await context.request.get(`${baseUrl}/api/health`);
     const health = healthResponse.ok() ? await healthResponse.json() : null;
     if (!healthResponse.ok() || health?.ok !== true || health?.database !== "ok") {
       finding("/api/health", `invalid health contract (${healthResponse.status()})`);
+    }
+    const chatResponse = await context.request.post(`${baseUrl}/api/chat`, {
+      data: { country: "bd", messages: [{ role: "user", content: "How do community reports work?" }] },
+    });
+    const chat = chatResponse.ok() ? await chatResponse.json() : null;
+    if (!chatResponse.ok() || typeof chat?.reply !== "string" || !["catalog", "external-ai", "catalog-fallback"].includes(chat?.mode)) {
+      finding("/api/chat", `assistant readiness failed (${chatResponse.status()})`);
     }
     const authState = await context.request.get(`${baseUrl}/api/auth/me`);
     if (!authState.ok()) finding("/api/auth/me", `anonymous auth state returned ${authState.status()}`);
@@ -228,8 +325,8 @@ async function inspectClientInteractions(browser) {
     }
 
     for (const retired of [
-      "/dash", "/tools", "/feedback", "/me", "/bd/exchange", "/bd/price-changes", "/bd/shops",
-      "/bd/products", "/bd/providers", "/bd/market", "/bd/trends", "/bd/community",
+      "/dash", "/tools", "/feedback", "/me", "/submit-source", "/bd/exchange", "/bd/price-changes", "/bd/shops",
+      "/bd/products", "/bd/providers", "/bd/market", "/bd/trends",
     ]) {
       const retiredResponse = await context.request.get(`${baseUrl}${retired}`, { maxRedirects: 0 });
       if (retiredResponse.status() !== 404) finding(retired, `retired route returned ${retiredResponse.status()} instead of 404`);
@@ -237,6 +334,286 @@ async function inspectClientInteractions(browser) {
   } catch (error) {
     finding("/bd", `interaction audit failed: ${error instanceof Error ? error.message.split("\n")[0] : String(error)}`);
   } finally {
+    await context.close();
+  }
+}
+
+async function waitForDb(read, timeout = 10_000) {
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) {
+    const value = await read();
+    if (value) return value;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  return null;
+}
+
+async function inspectBrowserOtp(browser) {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const page = await context.newPage();
+  const email = `web-otp-${Date.now().toString(36)}@example.invalid`;
+  const messages = [];
+  const sockets = new Set();
+  const server = createServer((socket) => {
+    sockets.add(socket);
+    socket.on("close", () => sockets.delete(socket));
+    socket.setEncoding("utf8");
+    socket.write("220 localhost PriceLens audit SMTP\r\n");
+    let buffer = "";
+    let data = null;
+    socket.on("data", (chunk) => {
+      buffer += chunk;
+      while (buffer.includes("\n")) {
+        const end = buffer.indexOf("\n");
+        const line = buffer.slice(0, end).replace(/\r$/, "");
+        buffer = buffer.slice(end + 1);
+        if (data !== null) {
+          if (line === ".") { messages.push(data.join("\n")); data = null; socket.write("250 accepted\r\n"); }
+          else data.push(line);
+        } else if (/^(EHLO|HELO)/i.test(line)) socket.write("250 localhost\r\n");
+        else if (line === "DATA") { data = []; socket.write("354 send message\r\n"); }
+        else if (line === "QUIT") socket.end("221 bye\r\n");
+        else socket.write("250 ok\r\n");
+      }
+    });
+  });
+  const keys = ["email.transport", "email.from", "email.smtpHost", "email.smtpPort", "email.smtpSecure", "email.smtpUser", "email.smtpPassword"];
+  const original = await db.siteConfig.findMany({ where: { key: { in: keys } } });
+  page.on("pageerror", () => finding("/login", "uncaught page error during browser OTP workflow"));
+  try {
+    await new Promise((resolve, reject) => { server.once("error", reject); server.listen(0, "127.0.0.1", resolve); });
+    const values = ["smtp", "audit@example.invalid", "127.0.0.1", String(server.address().port), "false", "", ""];
+    for (let index = 0; index < keys.length; index++) {
+      const key = keys[index];
+      await db.siteConfig.upsert({ where: { key }, update: { value: values[index] }, create: { key, value: values[index], label: key, category: "email", type: key === "email.smtpSecure" ? "boolean" : key === "email.smtpPort" ? "number" : "string" } });
+    }
+    await page.goto(`${baseUrl}/login`, { waitUntil: "domcontentloaded" });
+    await page.getByRole("tab", { name: "Create account", exact: true }).click();
+    if (await page.locator("#ap-name").getAttribute("required") !== null) finding("/login", "registration still requires a name");
+    if (await page.locator("#ap-phone").getAttribute("required") === null) finding("/login", "registration phone is not required");
+    await page.locator("#ap-email").fill(email);
+    await page.locator("#ap-phone").fill("+8801700000000");
+    const requestPromise = page.waitForResponse((response) => response.url().endsWith("/api/auth/otp/request") && response.request().method() === "POST");
+    await page.getByRole("button", { name: "Email me an activation code", exact: true }).click();
+    const response = await requestPromise;
+    const result = await response.json();
+    if (!response.ok() || !result.sent || result.devCode) throw new Error("Production browser OTP request did not deliver privately");
+    const received = await waitForDb(async () => messages.find((message) => message.includes(email)));
+    const code = received?.match(/sign-in code is\s+(\d{6})/)?.[1];
+    if (!code) throw new Error("Local SMTP fixture did not receive a sign-in code");
+    if (await page.locator("#ap-otp").inputValue()) finding("/login", "OTP entry was prefilled");
+    if ((await page.locator("body").innerText()).includes(code)) finding("/login", "production page exposed its OTP");
+    const verifiedPromise = page.waitForResponse((candidate) => candidate.url().endsWith("/api/auth/otp/verify") && candidate.request().method() === "POST");
+    await page.locator("#ap-otp").fill(code);
+    const verifyButton = page.getByRole("button", { name: "Verify & create account", exact: true });
+    if (await verifyButton.isVisible() && await verifyButton.isEnabled()) await verifyButton.click();
+    if (!(await verifiedPromise).ok()) throw new Error("Browser OTP entry did not create the account");
+    await page.waitForURL(`${baseUrl}/me/activity`);
+    const user = await db.user.findUnique({ where: { email } });
+    if (!user?.phone || !user.name) finding("/login", "phone-only registration was not persisted with a fallback display name");
+    const me = await page.evaluate(async () => {
+      const response = await fetch("/api/auth/me", { credentials: "same-origin" });
+      return { ok: response.ok, data: await response.json() };
+    });
+    if (!me.ok || me.data.user?.email !== email) finding("/login", "browser OTP did not create an authenticated session");
+    await page.getByRole("button", { name: "Menu", exact: true }).click();
+    await page.getByRole("navigation", { name: "Mobile account", exact: true }).locator('a[href="/me/activity"]').waitFor({ state: "visible" });
+  } catch {
+    // Do not echo browser exceptions: action logs may contain the entered code.
+    finding("/login", "browser SMTP OTP request, private entry, or registration workflow failed");
+  } finally {
+    await context.close();
+    for (const socket of sockets) socket.destroy();
+    if (server.listening) await new Promise((resolve) => server.close(resolve));
+    await db.siteConfig.deleteMany({ where: { key: { in: keys } } });
+    if (original.length) await db.siteConfig.createMany({ data: original });
+    await db.loginCode.deleteMany({ where: { email } });
+    await db.emailLog.deleteMany({ where: { toEmail: email } });
+    await db.user.deleteMany({ where: { email } });
+    if (await db.user.count({ where: { email } }) || await db.loginCode.count({ where: { email } }) || await db.emailLog.count({ where: { toEmail: email } })) finding("/login", "browser OTP fixture cleanup failed");
+  }
+}
+
+async function inspectHeaderAndActivity(browser) {
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 1000 },
+    permissions: ["clipboard-read", "clipboard-write"],
+  });
+  const page = await context.newPage();
+  page.on("pageerror", (error) => finding("header/activity", `uncaught page error: ${error.message.slice(0, 180)}`));
+  let postId = null;
+  let providerId = null;
+  let stage = "anonymous authorization";
+  const uniquePost = `Activity audit ${Date.now().toString(36)}`;
+  try {
+    const anonymousPost = await context.request.post(`${baseUrl}/api/community/posts`, { data: { country: "bd", body: "anonymous audit" } });
+    if (anonymousPost.status() !== 401) finding("/api/community/posts", `anonymous post returned ${anonymousPost.status()} instead of 401`);
+    const anonymousReaction = await context.request.post(`${baseUrl}/api/activity/social`, { data: { action: "reaction", country: "bd", targetType: "POST", targetId: "missing", kind: "LIKE" } });
+    if (anonymousReaction.status() !== 401) finding("/api/activity/social", `anonymous reaction returned ${anonymousReaction.status()} instead of 401`);
+
+    stage = "fixture and sign-in";
+    const user = await db.user.findUniqueOrThrow({ where: { email: auditEmail.toLowerCase() } });
+    const foreignCountry = await db.country.findUniqueOrThrow({ where: { slug: "in" } });
+    const provider = await db.provider.create({ data: {
+      countryId: foreignCountry.id, type: "TRANSPORT", slug: `web-audit-${Date.now().toString(36)}`,
+      name: "Web audit India provider", website: "https://example.invalid", status: "ACTIVE",
+      claimedById: user.id, claimStatus: "APPROVED", verifiedAt: new Date(),
+    } });
+    providerId = provider.id;
+    await signIn(context);
+    await page.goto(`${baseUrl}/bd`, { waitUntil: "domcontentloaded" });
+    const mainNav = page.getByRole("navigation", { name: "Main" });
+    const expected = {
+      Trends: "/bd/trends/overview",
+      Marketplace: "/bd/marketplace/products",
+      Community: "/bd/community",
+      Activity: "/bd/activity",
+    };
+    for (const [label, href] of Object.entries(expected)) {
+      const actual = await mainNav.getByRole("link", { name: label, exact: true }).getAttribute("href");
+      if (actual !== href) finding("/bd", `${label} header link points to ${actual ?? "nothing"}, expected ${href}`);
+    }
+    for (const [label, maximumWidth] of [["Trends", 720], ["Marketplace", 920], ["Community", 680]]) {
+      stage = `${label} header hover`;
+      await mainNav.getByRole("link", { name: label, exact: true }).hover();
+      const panel = page.getByRole("region", { name: `${label} preview` });
+      await panel.waitFor({ state: "visible" });
+      const box = await panel.boundingBox();
+      if (!box || box.x < -1 || box.x + box.width > 1441 || box.width > maximumWidth + 1 || box.width >= 1440) {
+        finding("/bd", `${label} preview is not viewport-contained and menu-sized (${JSON.stringify(box)})`);
+      }
+      if (box && box.y < 55) finding("/bd", `${label} preview overlaps the header (${box.y}px)`);
+    }
+    await mainNav.getByRole("link", { name: "Marketplace", exact: true }).hover();
+    const marketPanel = page.getByRole("region", { name: "Marketplace preview" });
+    for (const label of ["All products", "Services", "All offers"]) {
+      if (!(await marketPanel.getByRole("link", { name: label, exact: true }).isVisible())) finding("/bd", `Marketplace preview is missing ${label}`);
+    }
+    await page.keyboard.press("Escape");
+    if (await marketPanel.isVisible()) finding("/bd", "Escape did not dismiss the Marketplace preview");
+    await mainNav.getByRole("link", { name: "Community", exact: true }).click();
+    await page.waitForURL(`${baseUrl}/bd/community`);
+
+    await page.goto(`${baseUrl}/bd/activity`, { waitUntil: "domcontentloaded" });
+    stage = "activity views and filters";
+    const filterBeforeComposer = await page.getByRole("combobox", { name: "Filter activity type" }).evaluate((filter) => {
+      const composer = document.querySelector('section[aria-label="Create a market update"]');
+      return Boolean(composer && (filter.compareDocumentPosition(composer) & Node.DOCUMENT_POSITION_FOLLOWING));
+    });
+    if (!filterBeforeComposer) finding("/bd/activity", "activity filter does not precede composer in DOM reading order");
+    const views = page.getByRole("navigation", { name: "Activity views" });
+    const pulse = views.getByRole("link", { name: "Pulse" });
+    const news = views.getByRole("link", { name: "News" });
+    if ((await pulse.getAttribute("aria-current")) !== "page") finding("/bd/activity", "Pulse is not the initial active view");
+    await news.hover();
+    if ((await news.locator("span").first().getAttribute("aria-hidden")) !== "false") finding("/bd/activity", "hovered News item did not expand");
+    if ((await pulse.locator("span").first().getAttribute("aria-hidden")) !== "true") finding("/bd/activity", "Pulse label did not collapse while News was hovered");
+    await news.click();
+    await page.waitForURL((url) => url.searchParams.get("view") === "news");
+    const newsKinds = await page.locator("[data-activity-kind]").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-activity-kind")));
+    if (newsKinds.some((kind) => !["price", "product", "provider", "service", "offer"].includes(kind))) finding("/bd/activity", `News rendered incompatible kinds: ${newsKinds.join(",")}`);
+    await views.getByRole("link", { name: "Reviews" }).click();
+    await page.waitForURL((url) => url.searchParams.get("view") === "reviews");
+    const filter = page.getByRole("combobox", { name: "Filter activity type" });
+    await filter.selectOption("report");
+    await page.waitForURL((url) => url.searchParams.get("view") === "reviews" && url.searchParams.get("kind") === "report");
+    await page.reload({ waitUntil: "domcontentloaded" });
+    if ((await filter.inputValue()) !== "report" || (await views.getByRole("link", { name: "Reviews" }).getAttribute("aria-current")) !== "page") {
+      finding("/bd/activity", "Reviews/filter URL state did not survive reload");
+    }
+    await views.getByRole("link", { name: "News" }).click();
+    await page.waitForURL((url) => url.searchParams.get("view") === "news" && !url.searchParams.has("kind"));
+
+    await page.goto(`${baseUrl}/bd/activity`, { waitUntil: "domcontentloaded" });
+    await page.getByRole("button", { name: /Post as .*…/ }).click();
+    const filterBeforeComposer = await page.evaluate(() => {
+      const filter = document.querySelector('[aria-label="Filter activity type"]');
+      const composer = document.querySelector('[aria-label="Create a market update"]');
+      return Boolean(filter && composer && (filter.compareDocumentPosition(composer) & Node.DOCUMENT_POSITION_FOLLOWING));
+    });
+    if (!filterBeforeComposer) finding("/bd/activity", "activity filter does not precede the composer");
+    stage = "composer tabs and Escape";
+    const composer = page.getByRole("dialog").filter({ has: page.getByRole("heading", { name: "Create a post" }) });
+    for (const tab of ["Update", "Shop / provider"]) {
+      if (!(await composer.getByRole("tab", { name: tab }).isVisible())) finding("/bd/activity", `composer is missing ${tab} tab`);
+    }
+    await page.keyboard.press("Escape");
+    await composer.waitFor({ state: "hidden" });
+    await page.getByRole("button", { name: /Post as .*…/ }).click();
+    await composer.waitFor({ state: "visible" });
+    stage = "composer outside dismissal";
+    await page.mouse.click(4, 500);
+    await composer.waitFor({ state: "hidden" });
+    await page.getByRole("button", { name: /Post as .*…/ }).click();
+    stage = "composer post persistence and rendering";
+    await composer.getByRole("textbox", { name: "Market update" }).fill(uniquePost);
+    await composer.getByRole("button", { name: "Post update" }).click();
+    const post = await waitForDb(() => db.communityPost.findFirst({ where: { body: uniquePost }, select: { id: true, actorProviderId: true } }));
+    if (!post) {
+      finding("/bd/activity", "composer success was not persisted as CommunityPost");
+      return;
+    }
+    postId = post.id;
+    if (post.actorProviderId !== null) finding("/bd/activity", "personal composer unexpectedly posted under a provider identity");
+    const item = page.locator(`#post-${postId}`);
+    await item.waitFor({ state: "visible" });
+    stage = "header identity switch";
+    await page.getByRole("button", { name: "Account menu", exact: true }).click();
+    await page.getByRole("menuitem", { name: /Web audit India provider/ }).click();
+    await item.getByRole("button", { name: `Reacting as: ${provider.name}. Switch profile`, exact: true }).waitFor({ state: "visible" });
+    await page.reload({ waitUntil: "domcontentloaded" });
+    stage = "identity persistence across reload";
+    await item.getByRole("button", { name: `Reacting as: ${provider.name}. Switch profile`, exact: true }).waitFor({ state: "visible" });
+    const like = item.getByRole("button", { name: /^Like/ });
+    stage = "independent reactions";
+    await like.click();
+    if (!await waitForDb(() => db.activityReaction.findFirst({ where: { targetType: "POST", targetId: postId, kind: "LIKE" } }))) finding("/bd/activity", "Like was not persisted");
+    if (!await db.activityReaction.count({ where: { targetType: "POST", targetId: postId, kind: "LIKE", actorProviderId: providerId } })) finding("/bd/activity", "Like did not use the switched provider identity");
+    const helpful = item.getByRole("button", { name: /^Helpful/ });
+    await helpful.click();
+    if (!await waitForDb(() => db.activityReaction.findFirst({ where: { targetType: "POST", targetId: postId, kind: "HELPFUL" } }))) finding("/bd/activity", "reaction change was not persisted");
+    await helpful.click();
+    await page.waitForTimeout(150);
+    if (await db.activityReaction.count({ where: { targetType: "POST", targetId: postId, kind: "HELPFUL" } })) finding("/bd/activity", "second Helpful click did not remove Helpful");
+    if (await db.activityReaction.count({ where: { targetType: "POST", targetId: postId, kind: "LIKE" } }) !== 1) finding("/bd/activity", "Helpful toggle removed the independent Like");
+    await item.getByRole("button", { name: /^Comment/ }).click();
+    stage = "comment persistence";
+    const uniqueComment = `Comment audit ${Date.now().toString(36)}`;
+    await item.getByRole("textbox", { name: "Write a comment" }).fill(uniqueComment);
+    await item.getByRole("button", { name: "Post comment" }).click();
+    const comment = await waitForDb(() => db.activityComment.findFirst({ where: { targetType: "POST", targetId: postId, body: uniqueComment, actorProviderId: providerId } }));
+    if (!comment) throw new Error("comment was not persisted under the switched provider identity");
+    if (!(await item.getByText(uniqueComment).isVisible())) finding("/bd/activity", "persisted comment was not rendered");
+    const commentItem = item.locator(`[data-activity-comment="${comment.id}"]`);
+    stage = "nested reply persistence";
+    await commentItem.getByRole("button", { name: "Reply", exact: true }).click();
+    const uniqueReply = `Reply audit ${Date.now().toString(36)}`;
+    await commentItem.getByRole("textbox", { name: "Write a reply", exact: true }).fill(uniqueReply);
+    await commentItem.getByRole("button", { name: "Post reply", exact: true }).click();
+    if (!await waitForDb(() => db.activityComment.findFirst({ where: { targetType: "ACTIVITY_COMMENT", targetId: comment.id, body: uniqueReply, actorProviderId: providerId } }))) finding("/bd/activity", "reply was not persisted under its parent and switched identity");
+    await commentItem.getByText(uniqueReply, { exact: true }).waitFor({ state: "visible" });
+    const actorLink = commentItem.getByRole("link", { name: provider.name, exact: true }).first();
+    if (await actorLink.getAttribute("href") !== `/in/community/${provider.slug}`) finding("/bd/activity", "foreign provider comment lost its home-country link");
+    await item.getByRole("button", { name: "Share", exact: true }).first().click();
+    stage = "share clipboard";
+    await page.getByText("Link copied", { exact: true }).waitFor({ state: "visible", timeout: 5000 }).catch(async () => {
+      const state = await page.evaluate(() => ({ nativeShare: typeof navigator.share, clipboard: typeof navigator.clipboard?.writeText, focused: document.hasFocus(), errors: [...document.querySelectorAll('[role="status"], [role="alert"]')].map((node) => node.textContent) }));
+      throw new Error(`Share did not confirm clipboard copy: ${JSON.stringify(state)}`);
+    });
+    const clipboard = await page.evaluate(() => navigator.clipboard.readText());
+    const expectedShare = `${baseUrl}/bd/activity?item=POST:${encodeURIComponent(postId)}#post-${postId}`;
+    if (clipboard !== expectedShare) finding("/bd/activity", `Share copied ${clipboard}, expected canonical activity URL`);
+  } catch (error) {
+    finding("/bd/activity", `header/activity audit failed at ${stage}: ${error instanceof Error ? error.message.split("\n")[0] : String(error)}`);
+  } finally {
+    postId ??= (await db.communityPost.findFirst({ where: { body: uniquePost }, select: { id: true } }))?.id ?? null;
+    if (postId) {
+      await db.activityReaction.deleteMany({ where: { OR: [{ targetType: "POST", targetId: postId }, ...(providerId ? [{ actorProviderId: providerId }] : [])] } });
+      await db.activityComment.deleteMany({ where: { OR: [{ targetType: "POST", targetId: postId }, ...(providerId ? [{ actorProviderId: providerId }] : [])] } });
+      await db.communityPost.delete({ where: { id: postId } });
+      if (await db.communityPost.count({ where: { id: postId } })) finding("/bd/activity", "temporary post cleanup failed");
+    }
+    if (providerId) await db.provider.delete({ where: { id: providerId } });
     await context.close();
   }
 }
@@ -253,7 +630,7 @@ try {
       finding("/api/exchange", `offer discovery returned ${response.status}`);
     }
   }
-  const viewports = interactionsOnly ? [] : [
+  const viewports = interactionsOnly || scenario ? [] : [
     { name: "desktop", width: 1440, height: 1000 },
     { name: "mobile", width: 390, height: 844 },
   ].filter((viewport) => !viewportOverride || viewport.name === viewportOverride);
@@ -282,9 +659,17 @@ try {
     for (const route of protectedForViewport) await inspectRoute(page, route, viewport.name);
     await context.close();
   }
-  if (!routeOverride) await inspectClientInteractions(browser);
+  if (!routeOverride) {
+    if (!scenario || scenario === "otp") await inspectBrowserOtp(browser);
+    if (!scenario || scenario === "client") await inspectClientInteractions(browser);
+    if (!scenario || scenario === "header") await inspectHeaderAndActivity(browser);
+  }
 } finally {
   await browser.close();
+  await db.session.deleteMany({ where: { token: { in: auditSessionHashes } } });
+  if (await db.session.count({ where: { token: { in: auditSessionHashes } } })) finding("authentication", "fixture session cleanup failed");
+  await db.loginCode.deleteMany({ where: { id: { in: auditLoginCodeIds } } });
+  await db.$disconnect();
 }
 
 console.log(`Audited ${routeEvidence.length} rendered route/viewport combinations.`);

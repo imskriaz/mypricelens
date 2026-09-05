@@ -14,37 +14,19 @@ import { SectionHeader, DeltaBadge, EmojiTile, Sparkline, StatTile, ShopDot } fr
 import { ChangesFilters } from "@/components/site/changes-filters";
 import { cn } from "@/lib/utils";
 import { AdSlot } from "@/components/site/ad-slot";
+import { IconRail } from "@/components/site/icon-rail";
 
 // Tab switcher — Overview | Price changes (URL-driven so it's shareable + SEO-safe)
 function TrendTabs({ countrySlug, tab, extraQuery }: { countrySlug: string; tab: "overview" | "changes"; extraQuery?: string }) {
   return (
-    <div className="flex overflow-hidden rounded-full border bg-card p-0.5" role="tablist" aria-label="Trend views">
-      <Link
-        href={`/${countrySlug}/trends/overview`}
-        role="tab"
-        aria-selected={tab === "overview"}
-        className={cn(
-          "flex flex-1 items-center justify-center gap-1.5 rounded-full px-4 py-1.5 text-[13px] font-medium sm:flex-none sm:px-5",
-          tab === "overview" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-accent"
-        )}
-      >
-        <Activity className="size-3.5" /> Overview
-      </Link>
-      <Link
-        href={`/${countrySlug}/trends/changes${extraQuery ? "?" + extraQuery : ""}`}
-        role="tab"
-        aria-selected={tab === "changes"}
-      >
-        <span
-          className={cn(
-            "flex flex-1 items-center justify-center gap-1.5 rounded-full px-4 py-1.5 text-[13px] font-medium sm:flex-none sm:px-5",
-            tab === "changes" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-accent"
-          )}
-        >
-          <LineChart className="size-3.5" /> Price changes
-        </span>
-      </Link>
-    </div>
+    <IconRail
+      label="Trend views"
+      active={tab}
+      items={[
+        { value: "overview", label: "Overview", href: `/${countrySlug}/trends/overview`, icon: <Activity className="size-4 shrink-0" aria-hidden /> },
+        { value: "changes", label: "Price changes", href: `/${countrySlug}/trends/changes${extraQuery ? "?" + extraQuery : ""}`, icon: <LineChart className="size-4 shrink-0" aria-hidden /> },
+      ]}
+    />
   );
 }
 

@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 
 type KeyRow = {
   id: string;
@@ -55,6 +56,8 @@ export function ApiKeyManager({ shopKeys }: { shopKeys: string[] }) {
   const [label, setLabel] = useState("");
   const [freshKey, setFreshKey] = useState<{ key: string; label: string } | null>(null);
   const [copied, setCopied] = useState(false);
+  const [pendingRevoke, setPendingRevoke] = useState<KeyRow | null>(null);
+  const [revoking, setRevoking] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -93,12 +96,24 @@ export function ApiKeyManager({ shopKeys }: { shopKeys: string[] }) {
     }
   };
 
-  const revoke = async (id: string) => {
-    if (!window.confirm("Revoke this API key? Any integrations using it will stop immediately.")) return;
-    const res = await fetch(`/api/partner/keys?id=${id}`, { method: "DELETE" });
-    if (res.ok) {
+  const revoke = async () => {
+    if (!pendingRevoke) return;
+    setRevoking(true);
+    try {
+      const res = await fetch(`/api/partner/keys?id=${pendingRevoke.id}`, { method: "DELETE" });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error ?? "Could not revoke the API key.");
       toast({ title: "Key revoked", description: "Machine access using it stops immediately." });
+      setPendingRevoke(null);
       await load();
+    } catch (error) {
+      toast({
+        title: "Could not revoke key",
+        description: error instanceof Error ? error.message : "Try again.",
+        variant: "destructive",
+      });
+    } finally {
+      setRevoking(false);
     }
   };
 
@@ -181,7 +196,7 @@ export function ApiKeyManager({ shopKeys }: { shopKeys: string[] }) {
                   {k.lastUsedAt ? `used ${new Date(k.lastUsedAt).toLocaleDateString()}` : "never used"}
                 </span>
                 <button
-                  onClick={() => revoke(k.id)}
+                  onClick={() => setPendingRevoke(k)}
                   className="flex size-7 items-center justify-center rounded-lg text-muted-foreground hover:bg-rose-100 hover:text-rose-600 dark:hover:bg-rose-950/60"
                   aria-label={`Revoke ${k.label}`}
                 >
@@ -222,6 +237,16 @@ export function ApiKeyManager({ shopKeys }: { shopKeys: string[] }) {
           </div>
         </details>
       ) : null}
+
+      <ConfirmDialog
+        open={pendingRevoke !== null}
+        onOpenChange={(open) => !open && setPendingRevoke(null)}
+        title="Revoke API key?"
+        description={`Any integration using ${pendingRevoke?.label ?? "this key"} will stop immediately.`}
+        confirmLabel="Revoke key"
+        onConfirm={revoke}
+        busy={revoking}
+      />
     </section>
   );
 }

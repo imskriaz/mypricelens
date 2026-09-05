@@ -1,5 +1,6 @@
 // Website-level configuration with typed defaults + DB overrides (see /admin/config)
 import { db } from "./db";
+import { isDemoAccountEmail } from "./demo-account";
 
 export type ConfigValue = string | number | boolean;
 
@@ -8,9 +9,13 @@ export type ConfigDef = {
   label: string;
   hint?: string;
   type: "string" | "number" | "boolean";
-  category: "general" | "sync" | "community" | "intake" | "display";
+  category: "general" | "email" | "sync" | "community" | "intake" | "display";
   default: ConfigValue;
+  /** Secret values are accepted server-side but never serialized to a client. */
+  secret?: boolean;
 };
+
+export const REDACTED_CONFIG_VALUE = "__PRICE_LENS_SECRET_CONFIGURED__";
 
 export const CONFIG_DEFS: ConfigDef[] = [
   // general
@@ -19,17 +24,26 @@ export const CONFIG_DEFS: ConfigDef[] = [
   { key: "site.defaultCountry", label: "Default country slug", type: "string", category: "general", default: "bd" },
   { key: "site.maintenance", label: "Maintenance mode", hint: "Shows a banner on public pages", type: "boolean", category: "general", default: false },
   // auth (passwordless)
-  { key: "auth.otpDevDisplay", label: "Show OTP code on screen (demo)", hint: "No SMTP in this environment — sign-in codes display in the UI. Turn off in production with a mail provider.", type: "boolean", category: "general", default: true },
+  { key: "auth.otpDevDisplay", label: "Show OTP code on screen (development only)", hint: "Local development can show sign-in codes when delivery is unavailable. Production never exposes codes.", type: "boolean", category: "general", default: true },
+  // outbound email
+  { key: "email.transport", label: "Email transport", hint: "auto uses configured SMTP first, then the EMAIL_API_* environment provider. Choose smtp or http to require one transport.", type: "string", category: "email", default: "auto" },
+  { key: "email.from", label: "From address", hint: "Required for SMTP, for example PriceLens <no-reply@example.com>.", type: "string", category: "email", default: "" },
+  { key: "email.smtpHost", label: "SMTP host", hint: "Mail server hostname. Leave blank until SMTP is ready.", type: "string", category: "email", default: "" },
+  { key: "email.smtpPort", label: "SMTP port", hint: "Usually 587 for STARTTLS or 465 for implicit TLS.", type: "number", category: "email", default: 587 },
+  { key: "email.smtpSecure", label: "Use implicit TLS", hint: "Enable for port 465. Port 587 upgrades with STARTTLS when the server offers it.", type: "boolean", category: "email", default: false },
+  { key: "email.smtpUser", label: "SMTP username", hint: "Optional for trusted local relays; username and password must otherwise both be set.", type: "string", category: "email", default: "" },
+  { key: "email.smtpPassword", label: "SMTP password", hint: "Stored server-side. Leave the field unchanged or blank to keep the current password.", type: "string", category: "email", default: "", secret: true },
+  { key: "email.smtpReplyTo", label: "Reply-to address", hint: "Optional address for replies to outbound messages.", type: "string", category: "email", default: "" },
   // sync
   { key: "sync.defaultIntervalHours", label: "Default sync interval (hours)", type: "number", category: "sync", default: 24 },
   { key: "sync.maxRunsPerShopPerDay", label: "Max manual syncs per shop / day", type: "number", category: "sync", default: 4 },
-  { key: "sync.adapterMode", label: "Global adapter mode", hint: "Fallback when a shop has no override: simulation | live", type: "string", category: "sync", default: "simulation" },
+  { key: "sync.adapterMode", label: "Global adapter mode", hint: "Fallback when a shop has no override: live. Simulation is only for explicit demo runs.", type: "string", category: "sync", default: "live" },
   { key: "sync.liveFetchTimeoutMs", label: "Live fetch timeout (ms)", type: "number", category: "sync", default: 8000 },
   { key: "sync.priceTolerancePct", label: "Price jump alert threshold (%)", hint: "Jumps beyond this are flagged as warnings in sync logs", type: "number", category: "sync", default: 25 },
   { key: "sync.imageValidationEnabled", label: "Validate fetched image URLs", hint: "Load-check provider image URLs at sync time (URL-only storage, never mirrored)", type: "boolean", category: "sync", default: true },
   { key: "sync.imageCheckPerRun", label: "Image URL checks per sync run", hint: "Network checks are capped so syncs stay fast; verdicts are cached 24h per URL", type: "number", category: "sync", default: 8 },
   // community
-  { key: "chat.enabled", label: "AI assistant (chat bubble)", hint: "Floating AI helper with live price context on every page", type: "boolean", category: "community", default: true },
+  { key: "chat.enabled", label: "Market assistant (chat bubble)", hint: "Grounded helper that uses published catalog data and an optional configured AI model", type: "boolean", category: "community", default: true },
   { key: "support.ticketsEnabled", label: "Support tickets", hint: "Guest-capable support form and human ticket queue in the admin console", type: "boolean", category: "community", default: true },
   { key: "support.ticketEmailNotifications", label: "Ticket email notifications", hint: "Email the requester when a ticket is opened and when staff replies (see the Emails outbox)", type: "boolean", category: "community", default: true },
   { key: "community.reportsEnabled", label: "Community price reports", hint: "Let users report prices on product pages", type: "boolean", category: "community", default: true },
@@ -44,7 +58,7 @@ export const CONFIG_DEFS: ConfigDef[] = [
   { key: "contentReports.enabled", label: "Content flagging", hint: "'Report' buttons on products, prices, comments and shops", type: "boolean", category: "community", default: true },
   // intake
   { key: "intake.publicSourceForm", label: "Public source submissions", hint: "'Submit a website' form for the public", type: "boolean", category: "intake", default: true },
-  { key: "intake.autoApproveShops", label: "Auto-activate approved shops", hint: "Approved submissions start syncing immediately", type: "boolean", category: "intake", default: false },
+  { key: "intake.autoApproveShops", label: "Auto-activate approved shops", hint: "Activation does not enable sync; a reviewed live mapping is still required", type: "boolean", category: "intake", default: false },
   { key: "intake.guestAccounts", label: "Auto-create accounts on guest submit", hint: "Guest submissions create an account and sign the user in", type: "boolean", category: "intake", default: true },
   // display
   { key: "display.historyDays", label: "History chart default (days)", type: "number", category: "display", default: 30 },
@@ -53,6 +67,25 @@ export const CONFIG_DEFS: ConfigDef[] = [
 ];
 
 export type SiteConfigMap = Record<string, ConfigValue>;
+
+export function isOtpDevDisplayEnabled(
+  config: SiteConfigMap,
+  environment = process.env.NODE_ENV,
+  email?: unknown,
+): boolean {
+  return environment !== "production"
+    && config["auth.otpDevDisplay"] === true
+    && isDemoAccountEmail(email);
+}
+
+export function redactSecretConfig(config: SiteConfigMap): SiteConfigMap {
+  const safe = { ...config };
+  for (const def of CONFIG_DEFS) {
+    if (!def.secret) continue;
+    safe[def.key] = String(config[def.key] ?? "").length > 0 ? REDACTED_CONFIG_VALUE : "";
+  }
+  return safe;
+}
 
 export async function getSiteConfig(): Promise<SiteConfigMap> {
   const map: SiteConfigMap = {};
@@ -87,6 +120,62 @@ export async function setConfigValue(key: string, value: ConfigValue): Promise<v
       hint: def.hint,
     },
   });
+}
+
+/**
+ * Apply values received from the admin UI without allowing a redacted or blank
+ * secret field to erase the stored credential.
+ */
+export async function applyAdminConfigUpdates(
+  updates: Record<string, unknown>,
+  clearSecrets: string[] = [],
+): Promise<string[]> {
+  const operations = new Map<string, ConfigValue>();
+  const applied: string[] = [];
+  for (const key of clearSecrets) {
+    const def = CONFIG_DEFS.find((candidate) => candidate.key === key);
+    if (def?.secret) operations.set(key, "");
+  }
+  for (const [key, value] of Object.entries(updates)) {
+    const def = CONFIG_DEFS.find((candidate) => candidate.key === key);
+    if (!def) continue;
+    if (clearSecrets.includes(key)) continue;
+
+    if (def.secret) {
+      const secret = typeof value === "string" ? value : "";
+      if (!secret.trim() || secret === REDACTED_CONFIG_VALUE) continue;
+      if (secret.length > 1024) throw new Error(`${def.label} is too long`);
+      operations.set(key, secret);
+    } else if (def.type === "number") {
+      const numberValue = Number(value);
+      if (!Number.isFinite(numberValue)) throw new Error(`${def.label} must be a number`);
+      if (key === "email.smtpPort" && (!Number.isInteger(numberValue) || numberValue < 1 || numberValue > 65535)) {
+        throw new Error("SMTP port must be between 1 and 65535");
+      }
+      operations.set(key, numberValue);
+    } else if (def.type === "boolean") {
+      const booleanValue = value === true || value === "true";
+      operations.set(key, booleanValue);
+    } else {
+      const stringValue = String(value ?? "").slice(0, 200);
+      if (key === "email.transport" && !["auto", "smtp", "http"].includes(stringValue)) {
+        throw new Error("Email transport must be auto, smtp, or http");
+      }
+      operations.set(key, stringValue);
+    }
+  }
+  await db.$transaction(async (tx) => {
+    for (const [key, value] of operations) {
+      const def = CONFIG_DEFS.find((candidate) => candidate.key === key)!;
+      await tx.siteConfig.upsert({
+        where: { key },
+        update: { value: String(value), updatedAt: new Date() },
+        create: { key, value: String(value), type: def.type, category: def.category, label: def.label, hint: def.hint },
+      });
+      applied.push(key);
+    }
+  });
+  return applied;
 }
 
 export async function seedConfigIfEmpty(): Promise<void> {

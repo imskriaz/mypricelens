@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import {
-  Search, Globe, ChevronDown, Menu, X, Sun, Moon, LogIn, LogOut,
+  Search, Globe, ChevronDown, Menu, X, Sun, Moon, Monitor, LogIn, LogOut,
   User, TrendingUp, ShoppingCart, LayoutDashboard, Boxes, Wheat, Bell, Check, LifeBuoy, UserRoundPlus,
   LayoutGrid, Flame, ChevronRight, Calculator, Users, Megaphone, Sparkles, Plus, Activity,
 } from "lucide-react";
@@ -25,6 +25,8 @@ import { useUiModal } from "./modal-store";
 import { ProductImage } from "./product-image";
 import { DeltaBadge } from "./shared";
 import { BrandMark } from "./brand-mark";
+import type { ActivityActor } from "@/lib/activity-social";
+import { activityActorKey, useSelectedActivityActor, useSocialIdentity } from "./social-identity-store";
 
 type CountryLite = { slug: string; name: string; code?: string; flag: string; currencySymbol?: string };
 type UserLite = { name: string; role: string; roles: string[] } | null;
@@ -193,90 +195,8 @@ function NotificationsBell() {
 }
 
 // ---------------------------------------------------------------------------
-// Mega menu panels — every nav item gets one: Products (category directory +
-// trending rail), Trends (movers + heat), Market (live offers + services),
-// Providers (typed tiles + submit CTAs). Compact, informative, one row nav.
+// Compact, anchored mega-menu panels for the four-item country navigation.
 // ---------------------------------------------------------------------------
-function ProductsPanel({ country, currencySymbol, mega }: { country: string; currencySymbol: string; mega: NonNullable<MegaMenu> }) {
-  const c = country;
-  return (
-    <div className="grid max-h-[min(72vh,540px)] grid-cols-1 overflow-y-auto lg:grid-cols-[1.75fr_1fr]">
-      {/* category directory */}
-      <div className="grid gap-x-6 gap-y-3.5 p-4 sm:grid-cols-2 xl:grid-cols-3">
-        {mega.tree.map((cat) => (
-          <div key={cat.slug} className="min-w-0">
-            <Link
-              href={`/${c}/marketplace/products?category=${cat.slug}`}
-              className="group/cat flex items-center gap-1.5 text-[13px] font-bold tracking-tight hover:text-primary"
-            >
-              <span aria-hidden>{cat.emoji}</span>
-              <span className="truncate">{cat.name}</span>
-              <span className="ml-auto shrink-0 rounded-full bg-muted px-1.5 py-px text-[10px] font-semibold tabular-nums text-muted-foreground">
-                {cat.count}
-              </span>
-            </Link>
-            {cat.subs.length ? (
-              <div className="mt-1.5 flex flex-wrap gap-x-2 gap-y-1">
-                {cat.subs.map((s) => (
-                  <Link
-                    key={s.slug}
-                    href={`/${c}/marketplace/products?category=${cat.slug}&sub=${s.slug}`}
-                    className="text-[12px] text-muted-foreground transition-colors hover:text-foreground hover:underline"
-                    title={`${s.count} products${s.units.length ? ` · sold in ${s.units.slice(0, 3).join(", ")}` : ""}`}
-                  >
-                    {s.name}
-                    <span className="ml-0.5 text-[10px] tabular-nums text-muted-foreground/60">{s.count}</span>
-                  </Link>
-                ))}
-              </div>
-            ) : (
-              <p className="mt-1 text-[11px] leading-snug text-muted-foreground/80">
-                {cat.units.length ? `${cat.units.slice(0, 3).join(" · ")} — ` : ""}see all {cat.count} tracked
-              </p>
-            )}
-          </div>
-        ))}
-      </div>
-
-      {/* trending rail */}
-      <div className="border-t bg-muted/30 p-4 lg:border-l lg:border-t-0">
-        <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
-          <Flame className="size-3.5 text-orange-500" /> Trending now
-        </p>
-        <ul className="mt-2 space-y-1">
-          {mega.trending.map((t) => (
-            <li key={t.slug}>
-              <Link
-                href={`/${c}/marketplace/products/${t.slug}`}
-                className="flex items-center gap-2.5 rounded-lg px-1.5 py-1.5 hover:bg-accent"
-              >
-                <ProductImage src={t.imageUrl} alt={t.name} emoji={t.emoji} size="xs" className="rounded-md" />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[12px] font-semibold leading-tight">{t.name}</span>
-                  <span className="block text-[10px] text-muted-foreground">{t.unit}</span>
-                </span>
-                <span className="shrink-0 text-right">
-                  <span className="block text-[12px] font-bold tabular-nums">
-                    {t.bestPrice != null ? fmtMoney(t.bestPrice, { currencySymbol }) : "—"}
-                  </span>
-                  <span className="mt-0.5 block"><DeltaBadge pct={t.dayPct} currency={{ currencySymbol }} /></span>
-                </span>
-              </Link>
-            </li>
-          ))}
-        </ul>
-        <Link
-          href={`/${c}/marketplace/products`}
-          className="mt-3 flex items-center justify-center gap-1 rounded-full border bg-card px-3 py-1.5 text-[11px] font-semibold hover:bg-accent"
-        >
-          <LayoutGrid className="size-3" /> Full product directory
-          <ChevronRight className="size-3" />
-        </Link>
-      </div>
-    </div>
-  );
-}
-
 function TrendsPanel({ country, mega, t }: { country: string; mega: NonNullable<MegaMenu>; t: ReturnType<typeof makeT> }) {
   const c = country;
   return (
@@ -341,76 +261,6 @@ function TrendsPanel({ country, mega, t }: { country: string; mega: NonNullable<
   );
 }
 
-function MarketPanel({ country, mega, t }: { country: string; mega: NonNullable<MegaMenu>; t: ReturnType<typeof makeT> }) {
-  const c = country;
-  const { openUiModal } = useUiModal();
-  return (
-    <div className="grid max-h-[min(64vh,460px)] grid-cols-1 overflow-y-auto sm:grid-cols-[1.5fr_1fr]">
-      <div className="p-4">
-        <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
-          <Wheat className="size-3.5 text-primary" /> {t("mega.marketTitle")}
-        </p>
-        <ul className="mt-2 space-y-1">
-          {mega.market.latestOffers.map((o) => (
-            <li key={o.id}>
-              <Link href={`/${c}/marketplace/offers/${o.id}`} className="flex items-center gap-2.5 rounded-lg px-1.5 py-1.5 hover:bg-accent">
-                <span className="text-base" aria-hidden>🌾</span>
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[12px] font-semibold leading-tight">{o.title}</span>
-                  <span className="block text-[10px] text-muted-foreground">
-                    {Math.round(o.quantity).toLocaleString()} {o.unit} · {o.bids} bid{o.bids === 1 ? "" : "s"} · {o.producer}
-                  </span>
-                </span>
-                <span className="shrink-0 text-[12px] font-bold tabular-nums">
-                  {fmtMoney(o.askingPrice, { currencySymbol: "৳" })}/{o.unit}
-                </span>
-              </Link>
-            </li>
-          ))}
-          {!mega.market.latestOffers.length ? (
-            <li className="px-1.5 py-2 text-[11px] text-muted-foreground">No open supply offers right now.</li>
-          ) : null}
-        </ul>
-        <div className="mt-3 flex flex-wrap gap-1.5">
-          <Link href={`/${c}/marketplace/offers`} className="flex items-center gap-1 rounded-full border bg-card px-3 py-1.5 text-[11px] font-semibold hover:bg-accent">
-            <Wheat className="size-3" /> {mega.market.openOffers} {t("mega.offers")}
-          </Link>
-          <Link href={`/${c}/marketplace/services`} className="flex items-center gap-1 rounded-full border bg-card px-3 py-1.5 text-[11px] font-semibold hover:bg-accent">
-            <Boxes className="size-3" /> {mega.market.services} {t("mega.services")}
-          </Link>
-        </div>
-      </div>
-      <div className="flex flex-col justify-between gap-3 border-t bg-muted/30 p-4 sm:border-t-0 sm:border-l">
-        <div className="grid grid-cols-3 gap-2 text-center">
-          <div className="rounded-lg border bg-card px-2 py-2.5">
-            <p className="text-lg font-bold tabular-nums leading-none">{mega.market.openOffers}</p>
-            <p className="mt-1 text-[10px] font-medium text-muted-foreground">open offers</p>
-          </div>
-          <div className="rounded-lg border bg-card px-2 py-2.5">
-            <p className="text-lg font-bold tabular-nums leading-none">{mega.market.bids}</p>
-            <p className="mt-1 text-[10px] font-medium text-muted-foreground">live bids</p>
-          </div>
-          <div className="rounded-lg border bg-card px-2 py-2.5">
-            <p className="text-lg font-bold tabular-nums leading-none">{mega.market.producers}</p>
-            <p className="mt-1 text-[10px] font-medium text-muted-foreground">producers</p>
-          </div>
-        </div>
-        <div className="flex flex-col gap-1.5">
-          <button
-            onClick={() => openUiModal("service-submit", {})}
-            className="flex items-center justify-center gap-1 rounded-full border bg-card px-3 py-1.5 text-[11px] font-semibold hover:bg-accent"
-          >
-            <Plus className="size-3" /> List a service
-          </button>
-          <p className="text-center text-[10px] leading-snug text-muted-foreground">
-            Producers list supply; transport &amp; cold storage list services — all discoverable in the Market.
-          </p>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 function ProvidersPanel({ country, mega, t }: { country: string; mega: NonNullable<MegaMenu>; t: ReturnType<typeof makeT> }) {
   const c = country;
   const { openUiModal } = useUiModal();
@@ -452,7 +302,7 @@ function ProvidersPanel({ country, mega, t }: { country: string; mega: NonNullab
           >
             <Plus className="size-3" /> Submit a provider
           </button>
-          <Link href={`/${c}/community/shops`} className="flex items-center justify-center gap-1 rounded-full border bg-card px-3 py-1.5 text-[11px] font-semibold hover:bg-accent">
+          <Link href={`/${c}/community`} className="flex items-center justify-center gap-1 rounded-full border bg-card px-3 py-1.5 text-[11px] font-semibold hover:bg-accent">
             <Users className="size-3" /> Community
           </Link>
         </div>
@@ -461,10 +311,68 @@ function ProvidersPanel({ country, mega, t }: { country: string; mega: NonNullab
   );
 }
 
+function MarketplaceMegaPanel({ country, currencySymbol, mega }: { country: string; currencySymbol: string; mega: NonNullable<MegaMenu> }) {
+  return (
+    <div className="grid max-h-[min(76vh,540px)] overflow-y-auto lg:grid-cols-[1.25fr_1fr_1.1fr]">
+      <section className="p-4">
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-muted-foreground"><LayoutGrid className="size-3.5 text-primary" /> Browse categories</p>
+          <Link href={`/${country}/marketplace/products`} className="text-[10px] font-semibold text-primary hover:underline">All products</Link>
+        </div>
+        <div className="grid grid-cols-2 gap-1.5">
+          {mega.tree.slice(0, 8).map((category) => (
+            <Link key={category.slug} href={`/${country}/marketplace/products?category=${category.slug}`} className="group flex min-w-0 items-center gap-2 rounded-xl border bg-background px-2.5 py-2 hover:border-primary/25 hover:bg-accent/60">
+              <span className="text-base" aria-hidden>{category.emoji}</span>
+              <span className="min-w-0 flex-1"><span className="block truncate text-[11px] font-bold">{category.name}</span><span className="block text-[9px] tabular-nums text-muted-foreground">{category.count} products</span></span>
+              <ChevronRight className="size-3 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
+            </Link>
+          ))}
+        </div>
+      </section>
+      <section className="border-t bg-muted/20 p-4 lg:border-l lg:border-t-0">
+        <p className="mb-2 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-muted-foreground"><Flame className="size-3.5 text-orange-500" /> Products moving now</p>
+        <ul className="space-y-1">
+          {mega.trending.slice(0, 5).map((product) => (
+            <li key={product.slug}>
+              <Link href={`/${country}/marketplace/products/${product.slug}`} className="flex items-center gap-2 rounded-xl p-1.5 hover:bg-accent">
+                <ProductImage src={product.imageUrl} alt={product.name} emoji={product.emoji} size="xs" className="rounded-lg" />
+                <span className="min-w-0 flex-1"><span className="block truncate text-[11px] font-bold">{product.name}</span><span className="block text-[9px] text-muted-foreground">{product.unit}</span></span>
+                <span className="text-right"><span className="block text-[11px] font-bold tabular-nums">{product.bestPrice != null ? fmtMoney(product.bestPrice, { currencySymbol }) : "—"}</span><DeltaBadge pct={product.dayPct} currency={{ currencySymbol: "" }} /></span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </section>
+      <section className="flex flex-col border-t p-4 lg:border-l lg:border-t-0">
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-muted-foreground"><Wheat className="size-3.5 text-amber-600" /> Open offers</p>
+          <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[9px] font-bold text-amber-800 dark:bg-amber-950/60 dark:text-amber-200">{mega.market.openOffers} live</span>
+        </div>
+        <ul className="space-y-1">
+          {mega.market.latestOffers.slice(0, 4).map((offer) => (
+            <li key={offer.id}>
+              <Link href={`/${country}/marketplace/offers/${offer.id}`} className="block rounded-xl border bg-background px-2.5 py-2 hover:border-primary/25 hover:bg-accent/60">
+                <span className="block truncate text-[11px] font-bold">{offer.title}</span>
+                <span className="mt-0.5 flex items-center justify-between gap-2 text-[9px] text-muted-foreground"><span>{Math.round(offer.quantity).toLocaleString()} {offer.unit} · {offer.bids} bids</span><strong className="text-foreground">{fmtMoney(offer.askingPrice, { currencySymbol })}/{offer.unit}</strong></span>
+              </Link>
+            </li>
+          ))}
+          {!mega.market.latestOffers.length ? <li className="rounded-xl border border-dashed p-3 text-center text-[10px] text-muted-foreground">No open offers right now.</li> : null}
+        </ul>
+        <div className="mt-auto grid grid-cols-2 gap-1.5 pt-3">
+          <Link href={`/${country}/marketplace/services`} className="flex items-center justify-center gap-1 rounded-full border bg-card px-2 py-1.5 text-[10px] font-semibold hover:bg-accent"><Boxes className="size-3" /> Services</Link>
+          <Link href={`/${country}/marketplace/offers`} className="flex items-center justify-center gap-1 rounded-full bg-primary px-2 py-1.5 text-[10px] font-semibold text-primary-foreground hover:opacity-90"><Wheat className="size-3" /> All offers</Link>
+        </div>
+      </section>
+    </div>
+  );
+}
+
 export function Header({
   countries,
   activeCountry,
   user,
+  activityActors,
   siteName,
   maintenance,
   mega,
@@ -473,6 +381,7 @@ export function Header({
   countries: CountryLite[];
   activeCountry: CountryLite;
   user: UserLite;
+  activityActors: ActivityActor[];
   siteName: string;
   maintenance: boolean;
   mega?: MegaMenu;
@@ -483,24 +392,40 @@ export function Header({
   const t = makeT(lang);
   const [q, setQ] = useState("");
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
+  const [activeSuggestion, setActiveSuggestion] = useState(-1);
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const boxRef = useRef<HTMLDivElement>(null);
-  const { theme, setTheme } = useTheme();
+  const { setTheme, theme } = useTheme();
   const { items: cartItems } = useCart(activeCountry.slug);
 
   const c = activeCountry.slug;
   const { openAuth } = useAuthModal();
   const { openUiModal } = useUiModal();
+  const activeActor = useSelectedActivityActor(c, activityActors);
+  const selectSocialIdentity = useSocialIdentity((state) => state.select);
+  const clearSocialIdentity = useSocialIdentity((state) => state.clear);
 
   // mega menu state (desktop): hover + click, closes on navigation.
   // WHICH panel is open — every nav item is a mega trigger now.
   type Panel = "trends" | "marketplace" | "community";
   const [megaPanel, setMegaPanel] = useState<Panel | null>(null);
+  const [navReveal, setNavReveal] = useState<string | null>(null);
   const megaTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
+    const dismiss = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      if (megaTimer.current) clearTimeout(megaTimer.current);
+      setMegaPanel(null);
+      setNavReveal(null);
+    };
+    document.addEventListener("keydown", dismiss);
+    return () => document.removeEventListener("keydown", dismiss);
+  }, []);
+  useEffect(() => {
     setMegaPanel(null);
+    setNavReveal(null);
   }, [pathname]);
   useEffect(() => () => {
     if (megaTimer.current) clearTimeout(megaTimer.current);
@@ -511,7 +436,7 @@ export function Header({
   };
   const closeMegaSoon = () => {
     if (megaTimer.current) clearTimeout(megaTimer.current);
-    megaTimer.current = setTimeout(() => setMegaPanel(null), 160);
+    megaTimer.current = setTimeout(() => { setMegaPanel(null); setNavReveal(null); }, 180);
   };
 
   // close the mega panel when clicking anywhere outside the header
@@ -519,7 +444,7 @@ export function Header({
   useEffect(() => {
     if (!megaPanel) return;
     const onDown = (e: MouseEvent) => {
-      if (headerRef.current && !headerRef.current.contains(e.target as Node)) setMegaPanel(null);
+      if (headerRef.current && !headerRef.current.contains(e.target as Node)) { setMegaPanel(null); setNavReveal(null); }
     };
     document.addEventListener("mousedown", onDown);
     return () => document.removeEventListener("mousedown", onDown);
@@ -529,6 +454,7 @@ export function Header({
     const t = setTimeout(async () => {
       if (!q.trim()) {
         setSuggestions([]);
+        setActiveSuggestion(-1);
         setOpen(false);
         return;
       }
@@ -537,9 +463,11 @@ export function Header({
         const res = await fetch(`/api/search?country=${c}&q=${encodeURIComponent(q)}`);
         const json = await res.json();
         setSuggestions(json.items ?? []);
+        setActiveSuggestion(-1);
         setOpen(true);
       } catch {
         setSuggestions([]);
+        setActiveSuggestion(-1);
       } finally {
         setLoading(false);
       }
@@ -567,13 +495,23 @@ export function Header({
   };
 
   const switchLang = (code: string) => {
-    document.cookie = `pl_lang=${code}; path=/; max-age=${365 * 24 * 3600}`;
+    document.cookie = `pl_lang=${code}; path=/; max-age=${365 * 24 * 3600}; samesite=lax`;
+    // Root layouts persist across client refreshes. Keep the document language
+    // truthful immediately while the cookie supplies the server value on reload.
+    document.documentElement.lang = code === "bn" ? "bn" : "en";
     setMenuOpen(false);
     router.refresh();
   };
 
+  const chooseSuggestion = (suggestion: Suggestion) => {
+    setOpen(false);
+    setActiveSuggestion(-1);
+    router.push(`/${c}/marketplace/products/${suggestion.slug}`);
+  };
+
   const logout = async () => {
     await fetch("/api/auth/logout", { method: "POST" });
+    clearSocialIdentity();
     router.refresh();
   };
 
@@ -584,7 +522,7 @@ export function Header({
   const nav: { panel: Panel | null; href: string; activePath: string; label: string; icon: typeof ShoppingCart }[] = [
     { panel: "trends", href: `/${c}/trends/overview`, activePath: `/${c}/trends`, label: t("nav.trends"), icon: TrendingUp },
     { panel: "marketplace", href: `/${c}/marketplace/products`, activePath: `/${c}/marketplace`, label: t("nav.market"), icon: ShoppingCart },
-    { panel: "community", href: `/${c}/community/shops`, activePath: `/${c}/community`, label: t("nav.community"), icon: Users },
+    { panel: "community", href: `/${c}/community`, activePath: `/${c}/community`, label: t("nav.community"), icon: Users },
     { panel: null, href: `/${c}/activity`, activePath: `/${c}/activity`, label: t("nav.activity"), icon: Activity },
   ];
 
@@ -593,10 +531,7 @@ export function Header({
     switch (panel) {
       case "trends": return <TrendsPanel country={c} mega={mega} t={t} />;
       case "marketplace": return (
-        <div className="max-h-[min(76vh,620px)] overflow-y-auto">
-          <ProductsPanel country={c} currencySymbol={activeCountry.currencySymbol ?? "৳"} mega={mega} />
-          <div className="border-t"><MarketPanel country={c} mega={mega} t={t} /></div>
-        </div>
+        <MarketplaceMegaPanel country={c} currencySymbol={activeCountry.currencySymbol ?? ""} mega={mega} />
       );
       case "community": return <ProvidersPanel country={c} mega={mega} t={t} />;
     }
@@ -609,7 +544,7 @@ export function Header({
           Maintenance mode — data may be stale. See /admin/config.
         </div>
       ) : null}
-      <div className="mx-auto flex h-14 max-w-6xl items-center gap-1 px-3 sm:px-4">
+      <div className="mx-auto flex h-14 w-full max-w-7xl items-center gap-1 px-3 sm:px-4">
         {/* logo */}
         <Link href={`/${c}`} className="flex items-center gap-2 font-bold tracking-tight">
           <BrandMark className="size-8 shrink-0 drop-shadow-sm" />
@@ -619,7 +554,7 @@ export function Header({
         {/* country switcher */}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <button className="flex size-9 items-center justify-center gap-1 rounded-full border bg-card text-sm font-medium hover:bg-accent sm:w-auto sm:px-2" aria-label={t("nav.country")} title={t("nav.country")}>
+            <button className="hidden size-9 items-center justify-center gap-1 rounded-full border bg-card text-sm font-medium hover:bg-accent lg:flex xl:w-auto xl:px-2" aria-label={t("nav.country")} title={t("nav.country")}>
               <span className="text-base leading-none">{activeCountry.flag}</span>
               <span className="hidden xl:inline">{activeCountry.code}</span>
               <ChevronDown className="hidden size-3 text-muted-foreground sm:block" />
@@ -644,9 +579,29 @@ export function Header({
               value={q}
               onChange={(e) => setQ(e.target.value)}
               onFocus={() => q.trim() && setOpen(true)}
+              onKeyDown={(event) => {
+                if (!open || !suggestions.length) return;
+                if (event.key === "ArrowDown") {
+                  event.preventDefault();
+                  setActiveSuggestion((current) => (current + 1) % suggestions.length);
+                } else if (event.key === "ArrowUp") {
+                  event.preventDefault();
+                  setActiveSuggestion((current) => current <= 0 ? suggestions.length - 1 : current - 1);
+                } else if (event.key === "Enter" && activeSuggestion >= 0) {
+                  event.preventDefault();
+                  chooseSuggestion(suggestions[activeSuggestion]);
+                } else if (event.key === "Escape") {
+                  setOpen(false);
+                  setActiveSuggestion(-1);
+                }
+              }}
               placeholder={t("nav.searchPlaceholder").replace("…", ` ${activeCountry.code}…`)}
               className="h-9 rounded-full border-muted bg-card pl-8 text-sm"
               aria-label="Search products"
+              role="combobox"
+              aria-expanded={open}
+              aria-controls="header-search-results"
+              aria-activedescendant={activeSuggestion >= 0 ? `header-search-${suggestions[activeSuggestion]?.slug}` : undefined}
             />
           </form>
           {open ? (
@@ -654,13 +609,14 @@ export function Header({
               {loading ? (
                 <div className="p-3 text-xs text-muted-foreground">Searching…</div>
               ) : suggestions.length ? (
-                <ul className="max-h-96 overflow-y-auto py-1">
-                  {suggestions.map((s) => (
-                    <li key={s.slug}>
+                <ul id="header-search-results" role="listbox" className="max-h-96 overflow-y-auto py-1">
+                  {suggestions.map((s, index) => (
+                    <li key={s.slug} id={`header-search-${s.slug}`} role="option" aria-selected={index === activeSuggestion}>
                       <Link
                         href={`/${c}/marketplace/products/${s.slug}`}
                         onClick={() => setOpen(false)}
-                        className="flex items-center gap-2.5 px-3 py-2 hover:bg-accent"
+                        onMouseEnter={() => setActiveSuggestion(index)}
+                        className={cn("flex items-center gap-2.5 px-3 py-2 hover:bg-accent", index === activeSuggestion && "bg-accent")}
                       >
                         <ProductImage src={s.imageUrl} alt={s.name} emoji={s.emoji} size="xs" className="rounded-md" />
                         <span className="min-w-0 flex-1">
@@ -687,48 +643,73 @@ export function Header({
           ) : null}
         </div>
 
-        <nav className="relative hidden items-center gap-0.5 lg:flex" aria-label="Main">
-          {nav.map((n) => n.panel ? (
-            <div key={n.href} onMouseEnter={() => mega && openMegaNow(n.panel!)} onMouseLeave={closeMegaSoon}>
-              <button
-                type="button"
-                aria-label={n.label}
-                title={n.label}
-                aria-expanded={megaPanel === n.panel}
-                aria-haspopup="true"
-                onClick={() => setMegaPanel(megaPanel === n.panel ? null : n.panel!)}
-                className={cn(
-                  "flex size-9 items-center justify-center gap-1 rounded-full text-[12px] font-medium hover:bg-accent xl:w-auto xl:px-2.5",
-                  (isActive(n.activePath) || megaPanel === n.panel) && "bg-accent text-primary"
-                )}
+        <nav
+          className="relative hidden items-center gap-0.5 rounded-full border bg-card/70 p-1 shadow-sm lg:flex"
+          aria-label="Main"
+          onBlur={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+              setMegaPanel(null);
+              setNavReveal(null);
+            }
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") {
+              setMegaPanel(null);
+              setNavReveal(null);
+              (event.target as HTMLElement).blur();
+            }
+          }}
+        >
+          {nav.map((n) => {
+            const active = isActive(n.activePath);
+            const expanded = navReveal ? navReveal === n.href : active;
+            return (
+              <div
+                key={n.href}
+                className="relative"
+                onMouseEnter={() => { setNavReveal(n.href); if (mega && n.panel) openMegaNow(n.panel); else setMegaPanel(null); }}
+                onMouseLeave={n.panel ? closeMegaSoon : () => setNavReveal(null)}
+                onFocus={() => { setNavReveal(n.href); if (mega && n.panel) openMegaNow(n.panel); else setMegaPanel(null); }}
               >
-                <n.icon className="size-3.5" />
-                <span className="sr-only xl:not-sr-only">{n.label}</span>
-                <ChevronDown className={cn("hidden size-3 transition-transform xl:block", megaPanel === n.panel && "rotate-180")} />
-              </button>
-            </div>
-          ) : (
-            <Link
-              key={n.href}
-              href={n.href}
-              aria-label={n.label}
-              title={n.label}
-              className={cn(
-                "flex size-9 items-center justify-center gap-1 rounded-full text-[12px] font-medium hover:bg-accent xl:w-auto xl:px-2.5",
-                isActive(n.activePath) && "bg-accent text-primary"
-              )}
-            >
-              <n.icon className="size-3.5" />
-              <span className="sr-only xl:not-sr-only">{n.label}</span>
-            </Link>
-          ))}
+                <Link
+                  href={n.href}
+                  aria-label={n.label}
+                  title={n.label}
+                  aria-expanded={n.panel ? megaPanel === n.panel : undefined}
+                  aria-haspopup={n.panel ? "true" : undefined}
+                  className={cn(
+                    "flex min-h-9 items-center justify-center overflow-hidden rounded-full px-2.5 text-[12px] font-semibold outline-none transition-[color,background-color,box-shadow] focus-visible:ring-2 focus-visible:ring-ring",
+                    (active || megaPanel === n.panel) ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:bg-accent hover:text-foreground",
+                  )}
+                >
+                  <n.icon className="size-3.5 shrink-0" />
+                  <span aria-hidden={!expanded} className={cn("overflow-hidden whitespace-nowrap transition-[max-width,margin,opacity]", expanded ? "ml-1.5 max-w-28 opacity-100" : "ml-0 max-w-0 opacity-0")}>{n.label}</span>
+                  {n.panel && expanded ? <ChevronDown className={cn("ml-1 size-3 shrink-0 transition-transform", megaPanel === n.panel && "rotate-180")} /> : null}
+                </Link>
+                {mega && n.panel && megaPanel === n.panel ? (
+                  <div
+                    className={cn(
+                      "fixed left-1/2 top-14 z-50 -translate-x-1/2 pt-2",
+                      n.panel === "marketplace" ? "w-[min(92vw,920px)]" : n.panel === "trends" ? "w-[min(90vw,720px)]" : "w-[min(90vw,680px)]",
+                    )}
+                    onMouseEnter={() => { setNavReveal(n.href); openMegaNow(n.panel!); }}
+                    onMouseLeave={closeMegaSoon}
+                  >
+                    <div role="region" aria-label={`${n.label} preview`} className="overflow-hidden rounded-2xl border bg-popover/98 shadow-2xl ring-1 ring-black/5 backdrop-blur-xl">
+                      {panelBody(n.panel)}
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+            );
+          })}
         </nav>
 
         {/* language switcher */}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <button
-              className="flex size-9 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground"
+              className="hidden size-9 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground lg:flex"
               aria-label={t("nav.language")}
               title={t("nav.language")}
             >
@@ -751,7 +732,7 @@ export function Header({
           href={`/${c}/cart`}
           aria-label={`Cart (${cartItems.length} items)`}
           title="Cart — country level, no account needed"
-          className="relative flex size-9 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground"
+          className="relative hidden size-9 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground lg:flex"
         >
           <ShoppingCart className="size-4" />
           {cartItems.length > 0 ? (
@@ -762,28 +743,32 @@ export function Header({
         </Link>
 
         {/* notifications */}
-        <NotificationsBell />
+        <div className="hidden lg:block"><NotificationsBell /></div>
 
         {/* theme */}
-        <Button
-          variant="ghost"
-          size="icon"
-          className="size-9 rounded-full"
-          onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
-          aria-label="Toggle theme"
-        >
-          {theme === "dark" ? <Sun className="size-4" /> : <Moon className="size-4" />}
-        </Button>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" size="icon" className="hidden size-9 rounded-full lg:inline-flex" aria-label="Choose theme">
+              <Monitor className="size-4" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-36">
+            <DropdownMenuLabel className="text-xs">Theme</DropdownMenuLabel>
+            <DropdownMenuItem onClick={() => setTheme("light")}><Moon className="mr-2 size-3.5" /> Light</DropdownMenuItem>
+            <DropdownMenuItem onClick={() => setTheme("dark")}><Sun className="mr-2 size-3.5" /> Dark</DropdownMenuItem>
+            <DropdownMenuItem onClick={() => setTheme("system")}><Monitor className="mr-2 size-3.5" /> System</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
 
         {/* user */}
         {user ? (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <button
-                className="relative flex size-9 items-center justify-center rounded-full bg-primary/10 text-sm font-bold text-primary"
+                className="relative hidden size-9 items-center justify-center rounded-full bg-primary/10 text-sm font-bold text-primary lg:flex"
                 aria-label="Account menu"
               >
-                {user.name.slice(0, 1).toUpperCase()}
+                {activeActor?.emoji ?? user.name.slice(0, 1).toUpperCase() ?? "🙂"}
                 {roles.length > 1 ? (
                   <span className="absolute -bottom-0.5 -right-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-primary px-1 text-[8px] font-bold text-primary-foreground">
                     {roles.length}
@@ -793,7 +778,8 @@ export function Header({
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-56">
               <DropdownMenuLabel className="text-xs">
-                <span className="block truncate font-semibold">{user.name}</span>
+                <span className="block truncate font-semibold">{activeActor?.name ?? user.name}</span>
+                <span className="block truncate text-[10px] font-normal text-muted-foreground">Acting as {activeActor?.type === "SHOP" ? "shop" : activeActor?.type === "PROVIDER" ? "provider" : "yourself"}</span>
                 <span className="mt-1 flex flex-wrap gap-1">
                   {has("ADMIN") ? <RoleChip label="Admin" /> : null}
                   {has("SHOP_OWNER") ? <RoleChip label="Shop owner" /> : null}
@@ -801,6 +787,23 @@ export function Header({
                   {!has("ADMIN") && !has("SHOP_OWNER") && !has("PRODUCER") ? <RoleChip label="Shopper" /> : null}
                 </span>
               </DropdownMenuLabel>
+              {activityActors.length > 1 ? (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuLabel className="text-[10px] uppercase tracking-wide text-muted-foreground">Switch profile</DropdownMenuLabel>
+                  {activityActors.map((actor) => (
+                    <DropdownMenuItem key={activityActorKey(actor)} onSelect={() => selectSocialIdentity(c, actor)} className="gap-2">
+                      <span className="flex size-7 items-center justify-center rounded-full bg-muted text-sm" aria-hidden>{actor.emoji}</span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-xs font-semibold">{actor.name}</span>
+                        <span className="block text-[10px] capitalize text-muted-foreground">{actor.type.toLowerCase()}{actor.countrySlug ? ` · ${actor.countrySlug.toUpperCase()}` : ""}</span>
+                      </span>
+                      {activeActor && activityActorKey(activeActor) === activityActorKey(actor) ? <Check className="size-3.5 text-primary" aria-label="Selected" /> : null}
+                    </DropdownMenuItem>
+                  ))}
+                  <DropdownMenuSeparator />
+                </>
+              ) : null}
               <DropdownMenuItem asChild>
                 <Link href="/me/activity" className="gap-2"><User className="size-3.5" /> Dashboard</Link>
               </DropdownMenuItem>
@@ -833,7 +836,7 @@ export function Header({
           <Button
             variant="ghost"
             size="sm"
-            className="rounded-full text-[13px]"
+            className="hidden rounded-full text-[13px] lg:inline-flex"
             onClick={() => openAuth({ mode: "login" })}
           >
             <LogIn className="mr-1 size-3.5" /> {t("nav.signin")}
@@ -920,6 +923,26 @@ export function Header({
               </Link>
               {user ? (
                 <>
+                  {activityActors.length > 1 ? (
+                    <div className="mb-2 rounded-xl border bg-muted/30 p-2" aria-label="Switch profile">
+                      <p className="px-1 pb-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Acting as</p>
+                      {activityActors.map((actor) => {
+                        const selected = activeActor && activityActorKey(activeActor) === activityActorKey(actor);
+                        return (
+                          <button
+                            key={activityActorKey(actor)}
+                            type="button"
+                            onClick={() => selectSocialIdentity(c, actor)}
+                            className={cn("flex min-h-11 w-full items-center gap-2 rounded-lg px-2 text-left text-xs hover:bg-accent", selected && "bg-accent")}
+                          >
+                            <span className="flex size-7 items-center justify-center rounded-full bg-background text-sm" aria-hidden>{actor.emoji}</span>
+                            <span className="min-w-0 flex-1 truncate font-semibold">{actor.name}</span>
+                            {selected ? <Check className="size-3.5 text-primary" aria-label="Selected" /> : null}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : null}
                   <Link
                     href="/me/activity"
                     onClick={() => setMenuOpen(false)}
@@ -928,7 +951,7 @@ export function Header({
                     <User className="size-4 text-muted-foreground" /> {t("nav.myActivity")}
                   </Link>
                   <Link
-                    href="#support"
+                    href="/support"
                     onClick={(e) => { e.preventDefault(); setMenuOpen(false); openUiModal("support", { page: pathname }); }}
                     className="flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-medium hover:bg-accent"
                   >
@@ -952,6 +975,13 @@ export function Header({
                       <LayoutDashboard className="size-4 text-muted-foreground" /> {t("nav.admin")}
                     </Link>
                   ) : null}
+                  <button
+                    type="button"
+                    onClick={() => { setMenuOpen(false); void logout(); }}
+                    className="flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-sm font-medium hover:bg-accent"
+                  >
+                    <LogOut className="size-4 text-muted-foreground" /> {t("nav.signout")}
+                  </button>
                 </>
               ) : (
                 <button
@@ -1001,25 +1031,31 @@ export function Header({
                   </button>
                 ))}
               </div>
+              <p className="mb-2 mt-4 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Theme</p>
+              <div className="grid grid-cols-3 gap-1">
+                {([
+                  ["light", "Light", Moon],
+                  ["dark", "Dark", Sun],
+                  ["system", "System", Monitor],
+                ] as const).map(([value, label, Icon]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    onClick={() => setTheme(value)}
+                    className={cn(
+                      "flex flex-col items-center gap-1 rounded-lg px-2 py-2 text-[11px] font-medium hover:bg-accent",
+                      theme === value && "bg-accent text-primary",
+                    )}
+                  >
+                    <Icon className="size-4" /> {label}
+                  </button>
+                ))}
+              </div>
             </div>
           </SheetContent>
         </Sheet>
       </div>
 
-      {/* mega panel — full-width dropdown anchored to the sticky header */}
-      {mega && megaPanel ? (
-        <>
-          {/* invisible hover bridge so the panel doesn't close on the gap */}
-          <div className="absolute inset-x-0 top-full z-40 h-2" onMouseEnter={() => openMegaNow(megaPanel)} onMouseLeave={closeMegaSoon} aria-hidden />
-          <div
-            className="absolute inset-x-0 top-full z-50 border-b bg-popover shadow-xl"
-            onMouseEnter={() => openMegaNow(megaPanel)}
-            onMouseLeave={closeMegaSoon}
-          >
-            <div className="mx-auto max-w-6xl">{panelBody(megaPanel)}</div>
-          </div>
-        </>
-      ) : null}
     </header>
   );
 }

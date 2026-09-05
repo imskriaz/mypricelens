@@ -14,7 +14,7 @@ export function FooterModalLink({
 }) {
   const href =
     kind === "submit-source"
-      ? "/submit-source"
+      ? "/submit/shop"
       : kind === "feedback"
         ? "/support"
         : kind === "ad-contact"

@@ -16,27 +16,38 @@ function sameSecret(supplied: string, configured: string): boolean {
 // only shops that are due according to their per-shop interval and records the
 // same SCHEDULED sync history as the admin console.
 export async function GET(req: NextRequest) {
-  const configured = process.env.CRON_SECRET?.trim();
-  if (!configured) {
-    return NextResponse.json({ error: "CRON_SECRET is not configured" }, { status: 503 });
-  }
   const supplied = req.headers.get("x-cron-secret") ?? req.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
-  if (!supplied || !sameSecret(supplied, configured)) {
+  if (!supplied) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  const configured = process.env.CRON_SECRET?.trim();
+  if (!configured) {
+    return NextResponse.json({ error: "Scheduled sync is not configured" }, { status: 503 });
+  }
+  if (!sameSecret(supplied, configured)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   if (running) return NextResponse.json({ error: "Scheduled sync is already running" }, { status: 409 });
   running = true;
 
   try {
     const now = Date.now();
     const shops = await db.shop.findMany({
-      where: { status: "ACTIVE", syncEnabled: true },
-      select: { id: true, name: true, syncIntervalHours: true, lastSyncAt: true },
-      orderBy: { lastSyncAt: "asc" },
+      where: { status: "ACTIVE", syncEnabled: true, adapterMode: "live" },
+      select: { id: true, name: true, syncIntervalHours: true },
+      orderBy: { name: "asc" },
       take: 100,
     });
+    const lastLiveRuns = shops.length
+      ? await db.syncRun.findMany({
+          where: { shopId: { in: shops.map((shop) => shop.id) }, mode: "live" },
+          select: { shopId: true, startedAt: true },
+          distinct: ["shopId"],
+          orderBy: [{ shopId: "asc" }, { startedAt: "desc" }],
+        })
+      : [];
+    const lastLiveByShop = new Map(lastLiveRuns.map((run) => [run.shopId, run.startedAt]));
     const due = shops.filter((shop) =>
-      !shop.lastSyncAt || now - shop.lastSyncAt.getTime() >= Math.max(1, shop.syncIntervalHours) * 3_600_000
+      !lastLiveByShop.has(shop.id)
+      || now - lastLiveByShop.get(shop.id)!.getTime() >= Math.max(1, shop.syncIntervalHours) * 3_600_000
     );
 
     const settled = await Promise.allSettled(due.slice(0, 20).map((shop) => runShopSync(shop.id, "SCHEDULED")));

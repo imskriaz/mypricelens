@@ -6,8 +6,8 @@ import { Bot, Send, X, LifeBuoy, Loader2, Sparkles, MessageCircleQuestion, BookO
 import { cn } from "@/lib/utils";
 import { useUiModal } from "./modal-store";
 
-// Floating AI assistant — live on every screen (hidden inside /admin).
-// Answers price questions with live catalog context (see /api/chat) and can
+// Floating market assistant — available on every screen (hidden inside /admin).
+// Answers price questions with catalog context (see /api/chat) and can
 // hand off to the human Support & tickets page.
 type Msg = { role: "user" | "assistant"; content: string };
 
@@ -43,7 +43,7 @@ export function AiAssistant({
     {
       role: "assistant",
       content:
-        "Hi! I'm the PriceLens assistant 🤖 — ask me where something is cheapest, what's moving in the market, or how the data works. I answer with today's live prices and can see the page you're on.",
+        "Hi! I'm the PriceLens market assistant — ask me where something is cheapest, what's moving in the market, or how the data works. I use recorded PriceLens data and can see the page you're on.",
     },
   ]);
   const listRef = useRef<HTMLDivElement>(null);
@@ -118,7 +118,7 @@ export function AiAssistant({
       {/* launcher */}
       <button
         onClick={() => setOpen((v) => !v)}
-        aria-label={open ? "Close AI assistant" : "Open AI assistant"}
+        aria-label={open ? "Close market assistant" : "Open market assistant"}
         className={cn(
           "fixed bottom-4 right-4 z-50 flex size-12 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg transition-transform hover:scale-105",
           open && "rotate-0"
@@ -136,9 +136,9 @@ export function AiAssistant({
               <Bot className="size-4" />
             </span>
             <div className="min-w-0 flex-1">
-              <p className="text-sm font-bold leading-none">PriceLens assistant</p>
+              <p className="text-sm font-bold leading-none">PriceLens market assistant</p>
               <p className="mt-0.5 flex items-center gap-1 text-[10px] text-muted-foreground">
-                <Sparkles className="size-2.5 text-amber-500" /> live prices · {countrySlug.toUpperCase()} · no account needed
+                <Sparkles className="size-2.5 text-amber-500" /> recorded prices · {countrySlug.toUpperCase()} · no account needed
               </p>
             </div>
             <button
@@ -176,7 +176,7 @@ export function AiAssistant({
             ))}
             {busy ? (
               <div className="mr-auto flex items-center gap-1.5 rounded-2xl bg-muted px-3 py-2 text-[13px] text-muted-foreground">
-                <Loader2 className="size-3.5 animate-spin" /> checking live prices…
+                <Loader2 className="size-3.5 animate-spin" /> checking recorded prices…
               </div>
             ) : null}
             {msgs.length <= 1 && !busy ? (

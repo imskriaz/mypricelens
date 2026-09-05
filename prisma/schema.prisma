@@ -35,6 +35,7 @@ model Country {
   submissions    SourceSubmission[]
   offers         ProducerOffer[]
   providers      Provider[]
+  communityPosts CommunityPost[]
   createdAt      DateTime           @default(now())
 }
 
@@ -85,6 +86,9 @@ model User {
   serviceMessages    ServiceRequestMessage[]
   exchangeOrdersAsProducer ExchangeOrder[] @relation("ExchangeOrderProducer")
   exchangeOrdersAsBuyer ExchangeOrder[] @relation("ExchangeOrderBuyer")
+  communityPosts        CommunityPost[]
+  activityComments      ActivityComment[]
+  activityReactions     ActivityReaction[]
 }
 
 model Session {
@@ -101,13 +105,13 @@ model Session {
 
 // ---------------------------------------------------------------------------
 // Passwordless sign-in codes (OTP via email). Single-use, 10-minute expiry.
-// In this environment there is no SMTP provider, so the API returns the code
-// to the client (demo mode) and logs it server-side.
+// Delivery is configured through SMTP or the email HTTP provider. Only the
+// single seeded demo account may receive a returned code in development.
 // ---------------------------------------------------------------------------
 model LoginCode {
   id        String    @id @default(cuid())
   email     String
-  code      String // 6-digit
+  code      String // HMAC-SHA256 digest of the 6-digit code
   purpose   String    @default("LOGIN") // LOGIN | GUEST_CONFIRM
   name      String? // account details carried for new users
   phone     String?
@@ -251,14 +255,14 @@ model Shop {
   status             String            @default("ACTIVE") // PENDING | ACTIVE | PAUSED | REJECTED
   // sync engine
   adapterKey         String            @default("generic")
-  adapterMode        String            @default("simulation") // simulation | live
+  adapterMode        String            @default("live") // simulation (test-only) | live
   adapterConfig      String? // JSON: { catalogSize, volatilityPct, priceLevel, seed }
-  syncEnabled        Boolean           @default(true)
+  syncEnabled        Boolean           @default(false)
   syncIntervalHours  Int               @default(24)
   lastSyncAt         DateTime?
   lastSyncStatus     String? // SUCCESS | PARTIAL | FAILED | RUNNING
   lastSyncMessage    String?
-  sourceSubmissionId String? // set when created from a public submission
+  sourceSubmissionId String?           @unique // set when created from a public submission
   // delivery pricing — powers the cart's smart delivery plan. Modes:
   //   FREE    → always free
   //   FIXED   → flat amount per order
@@ -273,6 +277,10 @@ model Shop {
   syncRuns           SyncRun[]
   reports            UserReport[]
   services           ProviderService[]
+  communityPosts     CommunityPost[]    @relation("CommunityPostShopActor")
+  activityComments   ActivityComment[]  @relation("ActivityCommentShopActor")
+  productComments    Comment[]          @relation("CommentShopActor")
+  activityReactions  ActivityReaction[] @relation("ActivityReactionShopActor")
   createdAt          DateTime          @default(now())
   updatedAt          DateTime          @updatedAt
 
@@ -306,10 +314,14 @@ model Provider {
   claimStatus        String? // PENDING | APPROVED | REJECTED
   claimedAt          DateTime?
   verifiedAt         DateTime?
-  sourceSubmissionId String? // set when created from a public submission
+  sourceSubmissionId String?           @unique // set when created from a public submission
   submittedById      String?
   submitter          User?             @relation("ProviderSubmitters", fields: [submittedById], references: [id])
   services           ProviderService[]
+  communityPosts     CommunityPost[]    @relation("CommunityPostProviderActor")
+  activityComments   ActivityComment[]  @relation("ActivityCommentProviderActor")
+  productComments    Comment[]          @relation("CommentProviderActor")
+  activityReactions  ActivityReaction[] @relation("ActivityReactionProviderActor")
   createdAt          DateTime          @default(now())
   updatedAt          DateTime          @updatedAt
 
@@ -552,11 +564,14 @@ model PriceRecord {
   price      Float
   inStock    Boolean  @default(true)
   recordedAt DateTime
-  source     String   @default("SYNC") // SYNC | SEED | MANUAL
+  source     String   @default("SYNC") // SYNC | API | SEED | MANUAL | SIMULATION
   syncRunId  String?
+  syncRun    SyncRun? @relation(fields: [syncRunId], references: [id], onDelete: SetNull)
   createdAt  DateTime @default(now())
 
   @@unique([listingId, recordedAt])
+  @@index([source, recordedAt])
+  @@index([syncRunId])
 }
 
 // ---------------------------------------------------------------------------
@@ -592,12 +607,19 @@ model Comment {
   product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
   userId    String
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  actorType String   @default("USER") // USER | SHOP | PROVIDER
+  actorShopId String?
+  actorShop Shop? @relation("CommentShopActor", fields: [actorShopId], references: [id], onDelete: Restrict)
+  actorProviderId String?
+  actorProvider Provider? @relation("CommentProviderActor", fields: [actorProviderId], references: [id], onDelete: Restrict)
   body      String
   status    String   @default("VISIBLE") // VISIBLE | HIDDEN
   createdAt DateTime @default(now())
 
   @@index([productId, status, createdAt])
   @@index([userId])
+  @@index([actorShopId, createdAt])
+  @@index([actorProviderId, createdAt])
 }
 
 // ---------------------------------------------------------------------------
@@ -649,7 +671,10 @@ model EmailLog {
   body      String
   kind      String   @default("SYSTEM") // TICKET | DIGEST | TARGET | CLAIM | SYSTEM
   relatedId String? // ticket / provider / product id
-  status    String   @default("QUEUED") // QUEUED | SENT | FAILED
+  status    String   @default("QUEUED") // QUEUED | SENT | FAILED | DISCARDED | DEMO
+  attempts  Int      @default(0)
+  lastAttemptAt DateTime?
+  error     String?
   createdAt DateTime @default(now())
 
   @@index([kind, createdAt])
@@ -774,6 +799,75 @@ model Follow {
   @@index([followingId])
 }
 
+// ---------------------------------------------------------------------------
+// Activity social layer. Targets stay generic so every real feed item can
+// share comments and reactions without changing its domain source of truth.
+// The application validates each targetType + targetId pair in PostgreSQL.
+// ---------------------------------------------------------------------------
+model CommunityPost {
+  id        String   @id @default(cuid())
+  countryId String
+  country   Country  @relation(fields: [countryId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  actorType String @default("USER") // USER | SHOP | PROVIDER
+  actorShopId String?
+  actorShop Shop? @relation("CommunityPostShopActor", fields: [actorShopId], references: [id], onDelete: Restrict)
+  actorProviderId String?
+  actorProvider Provider? @relation("CommunityPostProviderActor", fields: [actorProviderId], references: [id], onDelete: Restrict)
+  body      String
+  status    String   @default("VISIBLE") // VISIBLE | HIDDEN
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([countryId, status, createdAt])
+  @@index([userId, createdAt])
+  @@index([actorShopId, createdAt])
+  @@index([actorProviderId, createdAt])
+}
+
+model ActivityComment {
+  id         String   @id @default(cuid())
+  targetType String
+  targetId   String
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  actorType String @default("USER") // USER | SHOP | PROVIDER
+  actorShopId String?
+  actorShop Shop? @relation("ActivityCommentShopActor", fields: [actorShopId], references: [id], onDelete: Restrict)
+  actorProviderId String?
+  actorProvider Provider? @relation("ActivityCommentProviderActor", fields: [actorProviderId], references: [id], onDelete: Restrict)
+  body       String
+  status     String   @default("VISIBLE") // VISIBLE | HIDDEN
+  createdAt  DateTime @default(now())
+
+  @@index([targetType, targetId, status, createdAt])
+  @@index([userId, createdAt])
+  @@index([actorShopId, createdAt])
+  @@index([actorProviderId, createdAt])
+}
+
+model ActivityReaction {
+  id         String   @id @default(cuid())
+  targetType String
+  targetId   String
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  actorType String @default("USER") // USER | SHOP | PROVIDER
+  actorShopId String?
+  actorShop Shop? @relation("ActivityReactionShopActor", fields: [actorShopId], references: [id], onDelete: Restrict)
+  actorProviderId String?
+  actorProvider Provider? @relation("ActivityReactionProviderActor", fields: [actorProviderId], references: [id], onDelete: Restrict)
+  kind       String   @default("LIKE") // LIKE | HELPFUL | INSIGHTFUL
+  createdAt  DateTime @default(now())
+
+  @@unique([targetType, targetId, userId, kind])
+  @@index([targetType, targetId, kind])
+  @@index([userId, createdAt])
+  @@index([actorShopId, createdAt])
+  @@index([actorProviderId, createdAt])
+}
+
 // ----------------------------------------------------------------
 // Sync engine — run history & detailed logs (visible in /admin)
 // ---------------------------------------------------------------------------
@@ -796,6 +890,7 @@ model SyncRun {
   durationMs   Int       @default(0)
   message      String?
   logs         SyncLog[]
+  priceRecords PriceRecord[]
 
   @@index([shopId, startedAt])
   @@index([status, startedAt])

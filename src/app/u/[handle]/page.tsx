@@ -7,6 +7,7 @@ import { getPublicProfile } from "@/lib/social";
 import { fmtMoney, timeAgo } from "@/lib/format";
 import { FollowButton } from "@/components/site/follow-button";
 import { AdSlot } from "@/components/site/ad-slot";
+import { SiteFrame } from "@/components/site/site-frame";
 
 type Params = { params: Promise<{ handle: string }> };
 
@@ -29,7 +30,7 @@ export default async function ProfilePage({ params }: Params) {
   const trustLevel = profile.trust?.level ?? "NEW";
 
   return (
-    <main id="main-content" tabIndex={-1} className="mx-auto max-w-2xl space-y-5">
+    <SiteFrame><main id="main-content" tabIndex={-1} className="mx-auto w-full max-w-3xl space-y-5">
       {/* header card */}
       <div className="rounded-2xl border bg-card p-4 shadow-sm sm:p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
@@ -128,7 +129,7 @@ export default async function ProfilePage({ params }: Params) {
         </Link>
         .
       </p>
-    </main>
+    </main></SiteFrame>
   );
 }
 

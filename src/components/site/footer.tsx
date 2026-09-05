@@ -22,7 +22,7 @@ export function Footer({
   const t = makeT(lang);
   return (
     <footer className="mt-auto border-t bg-muted/30">
-      <div className="mx-auto max-w-6xl px-4 py-8">
+      <div className="mx-auto w-full max-w-7xl px-3 py-8 sm:px-4">
         <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
           <div>
             <div className="flex items-center gap-2 font-bold">
@@ -51,7 +51,7 @@ export function Footer({
             <ul className="space-y-1 text-sm">
               <li><Link href={`/${c}/trends/overview`} className="hover:text-primary">Trends</Link></li>
               <li><Link href={`/${c}/marketplace/products`} className="hover:text-primary">Marketplace</Link></li>
-              <li><Link href={`/${c}/community/shops`} className="hover:text-primary">Community</Link></li>
+              <li><Link href={`/${c}/community`} className="hover:text-primary">Community</Link></li>
               <li><Link href={`/${c}/activity`} className="hover:text-primary">Activity</Link></li>
               <li><Link href="/me/tools/budget" className="hover:text-primary">Smart tools</Link></li>
             </ul>

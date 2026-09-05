@@ -2,6 +2,7 @@
 // Fired after each sync run when a listing's price changed materially.
 // Channels: in-site bell (Notification) + email outbox (EmailLog).
 import { db } from "./db";
+import { publishedPriceCutoff, PUBLISHED_PRICE_SOURCES } from "./price-provenance";
 import { sendEmail } from "./email";
 
 const ALERT_MIN_PCT = 2.0; // only alert on moves >= 2%
@@ -136,12 +137,20 @@ export async function notifyWeeklyDigest(input: {
   const byUser = new Map<string, { email: string; items: { name: string; slug: string; from: number | null; to: number | null }[] }>();
   for (const w of pairs) {
     const latest = await db.priceRecord.findFirst({
-      where: { listing: { productId: w.productId, status: "ACTIVE" } },
+      where: {
+        source: { in: [...PUBLISHED_PRICE_SOURCES] },
+        recordedAt: { gte: publishedPriceCutoff() },
+        listing: { productId: w.productId, status: "ACTIVE", shop: { status: "ACTIVE" } },
+      },
       orderBy: { recordedAt: "desc" },
       select: { price: true },
     });
     const weekAgo = await db.priceRecord.findFirst({
-      where: { listing: { productId: w.productId, status: "ACTIVE" }, recordedAt: { lte: new Date(Date.now() - 6 * 864e5) } },
+      where: {
+        source: { in: [...PUBLISHED_PRICE_SOURCES] },
+        listing: { productId: w.productId, status: "ACTIVE", shop: { status: "ACTIVE" } },
+        recordedAt: { lte: new Date(Date.now() - 6 * 864e5) },
+      },
       orderBy: { recordedAt: "desc" },
       select: { price: true },
     });

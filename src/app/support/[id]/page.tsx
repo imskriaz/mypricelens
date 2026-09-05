@@ -8,6 +8,7 @@ import { TicketReplyBox } from "@/components/site/ticket-thread";
 import { TicketStatusBadge } from "@/components/site/support-view";
 import { fmtDateFull, timeAgo } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { SiteFrame } from "@/components/site/site-frame";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -28,7 +29,7 @@ export default async function TicketDetailPage({ params }: Params) {
   if (ticket.userId !== user.id && !isStaff) notFound();
 
   return (
-    <main id="main-content" tabIndex={-1} className="mx-auto max-w-2xl px-4 py-8">
+    <SiteFrame><main id="main-content" tabIndex={-1} className="mx-auto w-full max-w-3xl px-3 py-8 sm:px-4">
       {/* breadcrumbs */}
       <nav aria-label="Breadcrumb" className="mb-4 flex items-center gap-1 text-xs text-muted-foreground">
         <Link href="/" className="hover:text-foreground">PriceLens</Link>
@@ -99,6 +100,6 @@ export default async function TicketDetailPage({ params }: Params) {
           </p>
         </div>
       )}
-    </main>
+    </main></SiteFrame>
   );
 }

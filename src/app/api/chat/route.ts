@@ -2,8 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import ZAI from "z-ai-web-dev-sdk";
 import { getCountry, searchProducts, getHomeData, getProductDetail } from "@/lib/market";
 import { getSiteConfig } from "@/lib/config";
+import { getAiRuntimeStatus, withAiDeadline } from "@/lib/ai-runtime";
 
-// POST /api/chat — AI assistant with live price context.
+// POST /api/chat — market assistant with current, provenance-filtered catalog context.
 // The user's latest message is matched against the country's catalog; the best
 // prices + a market snapshot are injected as context before the LLM call.
 // Escalations (account problems, data disputes, partnerships) point to /support.
@@ -35,6 +36,44 @@ function keywords(text: string): string[] {
     .filter((w) => w.length > 1 && !STOPWORDS.has(w));
 }
 
+function catalogReply({
+  question,
+  countrySlug,
+  currencySymbol,
+  matches,
+  pageProduct,
+}: {
+  question: string;
+  countrySlug: string;
+  currencySymbol: string;
+  matches: { name: string; slug: string; bestPrice: number | null; bestShop: string | null; unit: string }[];
+  pageProduct: { name: string; slug: string; bestPrice: number | null; bestShop: string | null; unit: string } | null;
+}): string {
+  const normalized = question.toLowerCase();
+  if (/community|report|consensus/.test(normalized)) {
+    return "Provider snapshots and community reports are kept separate. Provider prices come from reviewed provider records, while community consensus summarizes recent user reports without overwriting those provider records.";
+  }
+  if (/support|ticket|problem|bug|dispute|account/.test(normalized)) {
+    return "For an account issue, data dispute, or bug, open Support & tickets at /support. Your ticket and replies are stored in PriceLens so the support team can follow the full thread.";
+  }
+  if (/cart|basket/.test(normalized)) {
+    return `Open /${countrySlug}/cart to refresh your basket against the current recorded catalog prices. The basket stays on this device, while totals and shop suggestions are recalculated from PriceLens data.`;
+  }
+
+  const candidates = pageProduct ? [pageProduct, ...matches.filter((item) => item.slug !== pageProduct.slug)] : matches;
+  const priced = candidates.filter((item) => item.bestPrice != null).slice(0, 3);
+  if (priced.length) {
+    const lines = priced.map((item) =>
+      `${item.name}: ${currencySymbol}${item.bestPrice} at ${item.bestShop ?? "a recorded provider"} (/${countrySlug}/marketplace/products/${item.slug})`,
+    );
+    return `Here are the best currently recorded provider prices I can verify:\n${lines.map((line) => `- ${line}`).join("\n")}\nCheck the product page for its timestamp, availability, and separate community reports.`;
+  }
+  if (pageProduct) {
+    return `I found ${pageProduct.name}, but there is no verified provider price available for it right now. Its product page still shows any separate community reports and price history.`;
+  }
+  return `I could not match that question to a priced product. Browse /${countrySlug}/marketplace/products or name a product more specifically; I will only quote prices present in the PriceLens catalog.`;
+}
+
 export async function POST(req: NextRequest) {
   try {
     const config = await getSiteConfig();
@@ -62,19 +101,27 @@ export async function POST(req: NextRequest) {
     // ---- page-aware context: the product the user is currently viewing -----
     let pageCtx = "";
     let contextLabel: string | null = null;
+    let pageProduct: { name: string; slug: string; bestPrice: number | null; bestShop: string | null; unit: string } | null = null;
     if (page.productSlug) {
       const detail = await getProductDetail(country, String(page.productSlug), 30).catch(() => null);
       if (detail) {
         const best = detail.providers[0];
+        pageProduct = {
+          name: detail.product.name,
+          slug: detail.product.slug,
+          bestPrice: detail.bestPrice,
+          bestShop: best?.shop.name ?? null,
+          unit: detail.product.unit,
+        };
         contextLabel = `Reading: ${detail.product.name}`;
         pageCtx = [
           "THE USER IS CURRENTLY VIEWING THIS PRODUCT PAGE (answer about THIS product by default):",
           `- ${detail.product.name}${detail.product.brand ? ` (${detail.product.brand})` : ""} ${detail.product.unit} — /${country.slug}/marketplace/products/${detail.product.slug}`,
           detail.bestPrice != null
-            ? `- Best auto price: ${detail.bestPrice} ${country.currencySymbol} at ${best?.shop.name ?? "—"}${best?.inStock ? "" : " (OUT OF STOCK)"} · ${detail.providerCount} provider listings`
+            ? `- Best recorded provider price: ${detail.bestPrice} ${country.currencySymbol} at ${best?.shop.name ?? "—"}${best?.inStock ? "" : " (OUT OF STOCK)"} · ${detail.providerCount} provider listings`
             : "- No provider listing yet — community reports are the current signal",
           detail.consensus
-            ? `- Community consensus: ${detail.consensus.price} ${country.currencySymbol} (${detail.consensus.count} reports, separate from auto prices)`
+            ? `- Community consensus: ${detail.consensus.price} ${country.currencySymbol} (${detail.consensus.count} reports, separate from provider prices)`
             : "- No community reports in the window",
           detail.low30 != null ? `- 30-day range: ${detail.low30}–${detail.high30} ${country.currencySymbol} · day change ${detail.dayPct?.toFixed(1) ?? "n/a"}% · week ${detail.weekPct?.toFixed(1) ?? "n/a"}%` : "",
           detail.product.subName ? `- Category: ${detail.product.categoryName} › ${detail.product.subName}` : `- Category: ${detail.product.categoryName}`,
@@ -112,7 +159,7 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // ---- build live context -------------------------------------------------
+    // ---- build provenance-filtered catalog context --------------------------
     const words = keywords(lastUser.content);
     const searches: string[] = [words.slice(0, 3).join(" "), words[0] ?? ""].filter((s) => s.length > 1);
     type Hit = Awaited<ReturnType<typeof searchProducts>>[number];
@@ -128,7 +175,7 @@ export async function POST(req: NextRequest) {
     const home = await getHomeData(country).catch(() => null);
     const priceCtx = found.size
       ? [
-          "Live prices (auto-synced provider snapshots, best price first):",
+          "Recorded provider prices (best price first; provenance and age are shown on product pages):",
           ...[...found.values()].map(
             (p) =>
               `- ${p.emoji} ${p.name} (${p.unit}, ${p.categoryName}): best ${p.bestPrice != null ? p.bestPrice : "n/a"} ${country.currencySymbol} at ${p.bestShop ?? "—"} — page /${country.slug}/marketplace/products/${p.slug}`
@@ -139,7 +186,7 @@ export async function POST(req: NextRequest) {
     const marketCtx = home
       ? [
           `Country: ${country.name} (${country.flag}), currency ${country.currency} (${country.currencySymbol}).`,
-          `Tracked products: ${home.stats.products}; shops synced: ${home.stats.shops}; community reports (30d): ${home.stats.reports30}.`,
+          `Tracked products: ${home.stats.products}; configured shops: ${home.stats.shops}; community reports (30d): ${home.stats.reports30}.`,
           home.marketIndex.length > 1
             ? `Market index (day1=100): latest ${(home.marketIndex[home.marketIndex.length - 1].v).toFixed(1)} vs ${(home.marketIndex[0].v).toFixed(1)} at the start of the window.`
             : "",
@@ -153,7 +200,7 @@ export async function POST(req: NextRequest) {
       "You help users: find where a product is cheapest, understand price history/trends, explain the data policy,",
       "and point them to the right page (Products, Trends, Exchange, Providers, Cart, Support).",
       "",
-      "DATA POLICY (mention when relevant): provider prices are auto-synced daily snapshots labelled 'Auto';",
+      "DATA POLICY (mention when relevant): provider prices are reviewed provider snapshots with provenance and timestamps;",
       "community prices are user-submitted reports labelled 'Community'. The two are stored and shown separately, never blended.",
       "Community consensus = most frequently reported value. The Price Trail on each product page shows exactly how its price evolved.",
       "",
@@ -174,21 +221,53 @@ export async function POST(req: NextRequest) {
       "- Never invent prices or shops. If unsure, say so.",
     ].join("\n");
 
-    const zai = await ZAI.create();
-    const completion = await zai.chat.completions.create({
-      messages: [
-        { role: "assistant", content: system },
-        ...messages.map((m) => ({ role: m.role, content: m.content })),
-      ],
-      thinking: { type: "disabled" },
+    const matched = [...found.values()].map((p) => ({
+      slug: p.slug,
+      name: p.name,
+      emoji: p.emoji,
+      bestPrice: p.bestPrice,
+      bestShop: p.bestShop,
+      unit: p.unit,
+    }));
+    const fallback = catalogReply({
+      question: lastUser.content,
+      countrySlug: country.slug,
+      currencySymbol: country.currencySymbol,
+      matches: matched,
+      pageProduct,
     });
-    const reply = completion.choices[0]?.message?.content?.trim();
-    if (!reply) return NextResponse.json({ error: "The assistant had nothing to say" }, { status: 502 });
+
+    const runtime = await getAiRuntimeStatus();
+    let reply = fallback;
+    let mode: "external-ai" | "catalog" | "catalog-fallback" = "catalog";
+    if (runtime.configured) {
+      try {
+        const zai = await ZAI.create();
+        const completion = await withAiDeadline(zai.chat.completions.create({
+          ...(runtime.model ? { model: runtime.model } : {}),
+          messages: [
+            { role: "system", content: system },
+            ...messages.map((m) => ({ role: m.role, content: m.content })),
+          ],
+          thinking: { type: "disabled" },
+        }), 12_000);
+        const externalReply = completion.choices[0]?.message?.content?.trim();
+        if (externalReply) {
+          reply = externalReply;
+          mode = "external-ai";
+        } else {
+          mode = "catalog-fallback";
+        }
+      } catch {
+        mode = "catalog-fallback";
+      }
+    }
 
     return NextResponse.json({
       reply,
+      mode,
       contextLabel,
-      matched: [...found.values()].map((p) => ({ slug: p.slug, name: p.name, emoji: p.emoji, bestPrice: p.bestPrice, bestShop: p.bestShop, unit: p.unit })),
+      matched,
     });
   } catch (err) {
     console.error("chat error", err);

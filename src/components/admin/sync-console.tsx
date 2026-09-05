@@ -8,6 +8,7 @@ import { useToast } from "@/hooks/use-toast";
 import { StatusBadge } from "@/components/site/shared";
 import { timeAgo } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { useUrlState } from "@/hooks/use-url-state";
 
 type Run = {
   id: string;
@@ -38,8 +39,9 @@ export function SyncConsole({ shops }: { shops: { id: string; name: string; flag
   const [selectedRun, setSelectedRun] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [running, setRunning] = useState(false);
-  const [filterShop, setFilterShop] = useState("");
-  const [filterStatus, setFilterStatus] = useState("");
+  const [filterShop, setFilterShop] = useUrlState("shopId", "", ["", ...shops.map((shop) => shop.id)]);
+  const statuses = ["", "SUCCESS", "PARTIAL", "FAILED", "RUNNING"] as const;
+  const [filterStatus, setFilterStatus] = useUrlState("status", "", statuses);
   const { toast } = useToast();
   const router = useRouter();
 
@@ -132,7 +134,7 @@ export function SyncConsole({ shops }: { shops: { id: string; name: string; flag
           </select>
           <select
             value={filterStatus}
-            onChange={(e) => setFilterStatus(e.target.value)}
+            onChange={(e) => setFilterStatus(e.target.value as (typeof statuses)[number])}
             className="h-9 rounded-full border bg-card px-3 text-[13px] font-medium"
             aria-label="Filter by status"
           >

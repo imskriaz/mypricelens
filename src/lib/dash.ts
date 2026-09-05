@@ -4,6 +4,7 @@
 import { db } from "./db";
 import { sendEmail } from "./email";
 import { addDays, dayKey } from "./format";
+import { PUBLISHED_PRICE_SOURCES } from "./price-provenance";
 
 export type DashListing = {
   productId: string;
@@ -58,7 +59,11 @@ export async function getOwnerDashboard(userId: string): Promise<DashShop[]> {
     const since = addDays(new Date(), -10);
     const records = listingIds.length
       ? await db.priceRecord.findMany({
-          where: { listingId: { in: listingIds }, recordedAt: { gte: since } },
+          where: {
+            listingId: { in: listingIds },
+            recordedAt: { gte: since },
+            source: { in: [...PUBLISHED_PRICE_SOURCES] },
+          },
           orderBy: { recordedAt: "desc" },
         })
       : [];
@@ -78,7 +83,11 @@ export async function getOwnerDashboard(userId: string): Promise<DashShop[]> {
     const rivalIds = rivals.map((r) => r.id);
     const rivalRecords = rivalIds.length
       ? await db.priceRecord.findMany({
-          where: { listingId: { in: rivalIds }, recordedAt: { gte: since } },
+          where: {
+            listingId: { in: rivalIds },
+            recordedAt: { gte: since },
+            source: { in: [...PUBLISHED_PRICE_SOURCES] },
+          },
           orderBy: { recordedAt: "desc" },
         })
       : [];

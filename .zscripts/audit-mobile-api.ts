@@ -23,11 +23,12 @@ async function json<T>(path: string, init?: RequestInit): Promise<{ status: numb
 
 async function main() {
   const { db } = await import("../src/lib/db");
+  const { hashLoginCode } = await import("../src/lib/auth");
   try {
     await db.loginCode.create({
       data: {
         email,
-        code,
+        code: hashLoginCode(code),
         purpose: "LOGIN",
         name: "Mobile API Audit",
         phone: "+8801700000000",
@@ -93,6 +94,8 @@ async function main() {
   } finally {
     await db.loginCode.deleteMany({ where: { email } });
     await db.user.deleteMany({ where: { email } });
+    assert(await db.loginCode.count({ where: { email } }) === 0, "Mobile audit login-code cleanup failed");
+    assert(await db.user.count({ where: { email } }) === 0, "Mobile audit user cleanup failed");
     await db.$disconnect();
   }
 }

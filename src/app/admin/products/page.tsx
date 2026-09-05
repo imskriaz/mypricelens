@@ -2,7 +2,8 @@ import { Suspense } from "react";
 import { db } from "@/lib/db";
 import { ProductsTable } from "@/components/admin/products-table";
 import { CategoriesTable } from "@/components/admin/categories-table";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { UrlTabs } from "@/components/ui/url-tabs";
 import { Package, Shapes } from "lucide-react";
 
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
@@ -53,7 +54,7 @@ export default async function AdminProductsPage({
         </p>
       </div>
 
-      <Tabs defaultValue="products" className="space-y-4">
+      <UrlTabs defaultValue="products" values={["products", "categories"]} param="view" className="space-y-4">
         <TabsList className="h-10 rounded-full p-1">
           <TabsTrigger value="products" className="rounded-full px-4 text-[13px] font-medium">
             <Package className="mr-1.5 size-3.5" /> Products
@@ -104,7 +105,7 @@ export default async function AdminProductsPage({
             }))}
           />
         </TabsContent>
-      </Tabs>
+      </UrlTabs>
     </div>
   );
 }

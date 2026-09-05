@@ -8,6 +8,7 @@ export type UiModalKind =
   | "submit-source" // submit a provider (shop/manufacturer/transport/…)
   | "support" // new support ticket
   | "feedback" // site feedback & ideas
+  | "community-post" // status update + provider submission composer
   | "ad-contact" // "advertise here" contact
   | "service-request" // request a provider service (needs service payload)
   | "service-submit"; // suggest / list a service
@@ -17,6 +18,8 @@ export type UiModalPayload = {
   placement?: string; // ad placement key
   service?: { id: string; title: string; providerName?: string; unit?: string };
   page?: string; // where the modal was opened from
+  country?: string; // country context for status updates
+  tab?: "update" | "provider"; // initial social composer tab
 };
 
 type UiModalState = {

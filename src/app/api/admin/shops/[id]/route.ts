@@ -4,6 +4,19 @@ import { requireAdmin } from "@/lib/auth";
 import { invalidateMarketCache } from "@/lib/market";
 import { reviewShopClaim } from "@/lib/dash";
 
+function hasLiveMapping(raw: string | null | undefined): boolean {
+  if (!raw) return false;
+  try {
+    const parsed = JSON.parse(raw) as { selectors?: Record<string, unknown> };
+    return typeof parsed.selectors?.name === "string"
+      && parsed.selectors.name.trim().length > 0
+      && typeof parsed.selectors?.price === "string"
+      && parsed.selectors.price.trim().length > 0;
+  } catch {
+    return false;
+  }
+}
+
 // PATCH — update shop status / sync settings from /admin/shops
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const admin = await requireAdmin();
@@ -17,6 +30,12 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
     return NextResponse.json({ ok: true, status: result.status });
   }
+
+  const current = await db.shop.findUnique({
+    where: { id },
+    select: { adapterMode: true, adapterConfig: true, syncEnabled: true },
+  });
+  if (!current) return NextResponse.json({ error: "Shop not found" }, { status: 404 });
 
   const data: Record<string, unknown> = {};
   if (body.status != null && ["ACTIVE", "PENDING", "PAUSED", "REJECTED"].includes(String(body.status))) {
@@ -42,6 +61,16 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 
   if (!Object.keys(data).length) {
     return NextResponse.json({ error: "Nothing to update" }, { status: 400 });
+  }
+
+  const nextMode = typeof data.adapterMode === "string" ? data.adapterMode : current.adapterMode;
+  const nextConfig = typeof data.adapterConfig === "string" ? data.adapterConfig : current.adapterConfig;
+  const nextSyncEnabled = typeof data.syncEnabled === "boolean" ? data.syncEnabled : current.syncEnabled;
+  if (nextMode === "live" && nextSyncEnabled && !hasLiveMapping(nextConfig)) {
+    return NextResponse.json(
+      { error: "Save a reviewed live mapping with name and price selectors before enabling sync." },
+      { status: 400 },
+    );
   }
 
   const shop = await db.shop.update({ where: { id }, data });

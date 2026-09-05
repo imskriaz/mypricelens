@@ -2,10 +2,11 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Loader2, Save } from "lucide-react";
+import { CheckCircle2, Loader2, MailWarning, Save, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 
@@ -16,23 +17,45 @@ export type ConfigRow = {
   type: "string" | "number" | "boolean";
   category: string;
   value: string | number | boolean;
+  secret: boolean;
+  configured: boolean;
+};
+
+type EmailStatus = {
+  configured: boolean;
+  transport: "smtp" | "http" | null;
+  label: string;
+  message: string;
+  sent: number;
+  queued: number;
+  failed: number;
 };
 
 const CATEGORY_META: Record<string, { title: string; emoji: string; blurb: string }> = {
   general: { title: "General", emoji: "🌐", blurb: "Site identity and default behaviour" },
+  email: { title: "Email delivery", emoji: "✉️", blurb: "SMTP credentials, sender identity and durable outbox status" },
   sync: { title: "Sync engine", emoji: "🔄", blurb: "How provider snapshots are fetched" },
   community: { title: "Community", emoji: "👥", blurb: "User price reports & product listings" },
   intake: { title: "Public intake", emoji: "📥", blurb: "'Submit a website' pipeline" },
   display: { title: "Display", emoji: "🎛️", blurb: "What the public pages show" },
 };
 
-export function ConfigForm({ rows, pendingSubmissions }: { rows: ConfigRow[]; pendingSubmissions: number }) {
+export function ConfigForm({
+  rows,
+  pendingSubmissions,
+  email,
+}: {
+  rows: ConfigRow[];
+  pendingSubmissions: number;
+  email: EmailStatus;
+}) {
   const { toast } = useToast();
   const router = useRouter();
   const [values, setValues] = useState<Record<string, string | number | boolean>>(
     Object.fromEntries(rows.map((r) => [r.key, r.value]))
   );
   const [busy, setBusy] = useState(false);
+  const [clearSecrets, setClearSecrets] = useState<string[]>([]);
 
   const categories = [...new Set(rows.map((r) => r.category))];
 
@@ -42,11 +65,12 @@ export function ConfigForm({ rows, pendingSubmissions }: { rows: ConfigRow[]; pe
       const res = await fetch("/api/admin/config", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ updates: values }),
+        body: JSON.stringify({ updates: values, clearSecrets }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error);
       toast({ title: "Configuration saved", description: `${json.applied.length} settings applied` });
+      setClearSecrets([]);
       router.refresh();
     } catch (e) {
       toast({ title: "Save failed", description: (e as Error).message, variant: "destructive" });
@@ -76,6 +100,30 @@ export function ConfigForm({ rows, pendingSubmissions }: { rows: ConfigRow[]; pe
               <h2 className="text-sm font-bold">{meta.emoji} {meta.title}</h2>
               <p className="text-[11px] text-muted-foreground">{meta.blurb}</p>
             </div>
+            {cat === "email" ? (
+              <div
+                className={cn(
+                  "flex flex-wrap items-start justify-between gap-2 border-b px-4 py-3 text-xs",
+                  email.configured ? "bg-emerald-500/5" : "bg-amber-500/5",
+                )}
+                role="status"
+              >
+                <div className="flex min-w-0 items-start gap-2">
+                  {email.configured ? (
+                    <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                  ) : (
+                    <MailWarning className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                  )}
+                  <div>
+                    <p className="font-semibold">{email.label}</p>
+                    <p className="text-[11px] text-muted-foreground">{email.message}</p>
+                  </div>
+                </div>
+                <p className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
+                  {email.sent} sent · {email.queued} queued · {email.failed} failed
+                </p>
+              </div>
+            ) : null}
             <div className="divide-y">
               {catRows.map((r) => (
                 <div key={r.key} className="flex flex-wrap items-center gap-3 px-4 py-3">
@@ -93,6 +141,20 @@ export function ConfigForm({ rows, pendingSubmissions }: { rows: ConfigRow[]; pe
                         onCheckedChange={(v) => setValues((prev) => ({ ...prev, [r.key]: v }))}
                         aria-label={r.label}
                       />
+                    ) : r.key === "email.transport" ? (
+                      <Select
+                        value={String(values[r.key])}
+                        onValueChange={(value) => setValues((prev) => ({ ...prev, [r.key]: value }))}
+                      >
+                        <SelectTrigger aria-label={r.label}>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="auto">Automatic</SelectItem>
+                          <SelectItem value="smtp">SMTP only</SelectItem>
+                          <SelectItem value="http">Email API only</SelectItem>
+                        </SelectContent>
+                      </Select>
                     ) : r.type === "number" ? (
                       <Input
                         type="number"
@@ -100,6 +162,40 @@ export function ConfigForm({ rows, pendingSubmissions }: { rows: ConfigRow[]; pe
                         onChange={(e) => setValues((prev) => ({ ...prev, [r.key]: Number(e.target.value) }))}
                         aria-label={r.label}
                       />
+                    ) : r.secret ? (
+                      <div className="space-y-1.5">
+                        <Input
+                          type="password"
+                          value={String(values[r.key])}
+                          placeholder={r.configured && !clearSecrets.includes(r.key) ? "Stored — enter a replacement" : "Enter SMTP password"}
+                          onChange={(event) => {
+                            setValues((prev) => ({ ...prev, [r.key]: event.target.value }));
+                            setClearSecrets((current) => current.filter((key) => key !== r.key));
+                          }}
+                          aria-label={r.label}
+                          autoComplete="new-password"
+                        />
+                        {r.configured && !clearSecrets.includes(r.key) ? (
+                          <button
+                            type="button"
+                            className="inline-flex items-center gap-1 text-[10px] font-medium text-muted-foreground underline-offset-2 hover:text-destructive hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            onClick={() => {
+                              setValues((prev) => ({ ...prev, [r.key]: "" }));
+                              setClearSecrets((current) => [...new Set([...current, r.key])]);
+                            }}
+                          >
+                            <Trash2 className="size-3" /> Remove stored password
+                          </button>
+                        ) : clearSecrets.includes(r.key) ? (
+                          <button
+                            type="button"
+                            className="text-[10px] font-medium text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            onClick={() => setClearSecrets((current) => current.filter((key) => key !== r.key))}
+                          >
+                            Keep stored password
+                          </button>
+                        ) : null}
+                      </div>
                     ) : (
                       <Input
                         value={String(values[r.key])}

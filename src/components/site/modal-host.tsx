@@ -5,8 +5,8 @@
 // layout so every page can open them via useUiModal() without navigating away.
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { Megaphone, Loader2, Send, Boxes, LifeBuoy, MessageSquarePlus, Wrench, ArrowRight } from "lucide-react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { Megaphone, Loader2, Send, Boxes, LifeBuoy, MessageSquarePlus, Wrench, ArrowRight, Radio, Store } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -17,26 +17,63 @@ import { SubmitSourceForm } from "./submit-source-form";
 import { NewTicketForm } from "./support-view";
 import { FeedbackForm } from "./feedback-form";
 import { useUiModal } from "./modal-store";
+import { CommunityPostForm } from "./community-post-form";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { resolveProviderType, type ProviderType } from "@/lib/provider-meta";
+import type { ActivityActor } from "@/lib/activity-social";
 
 type Props = {
   countries: { slug: string; name: string; flag: string }[];
   defaultCountry: string;
   signedIn: boolean;
   userEmail: string | null;
+  activityActors: ActivityActor[];
 };
 
-export function ModalHost({ countries, defaultCountry, signedIn, userEmail }: Props) {
+export function ModalHost({ countries, defaultCountry, signedIn, userEmail, activityActors }: Props) {
   const { kind, payload, closeUiModal } = useUiModal();
   const router = useRouter();
-  const pathname = typeof window !== "undefined" ? window.location.pathname : "";
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
   const providerType: ProviderType = resolveProviderType(payload.type);
+
+  useEffect(() => {
+    if (searchParams.get("modal") === "submit-source") {
+      useUiModal.getState().openUiModal("submit-source", { type: searchParams.get("type") ?? "shop", page: pathname });
+    } else {
+      closeUiModal();
+    }
+  }, [pathname, searchParams, closeUiModal]);
 
   return (
     <>
+      {/* wide social composer: status update or provider/shop submission */}
+      <Dialog open={kind === "community-post"} onOpenChange={(v) => !v && closeUiModal()}>
+        <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-3xl">
+          <DialogHeader className="text-left">
+            <DialogTitle className="flex items-center gap-2 text-base">
+              <Radio className="size-4 text-primary" /> Create a post
+            </DialogTitle>
+            <DialogDescription>Share a market update or add a provider to the network.</DialogDescription>
+          </DialogHeader>
+          <Tabs key={payload.tab ?? "update"} defaultValue={payload.tab ?? "update"}>
+            <TabsList className="grid h-10 w-full grid-cols-2 rounded-full p-1">
+              <TabsTrigger value="update" className="rounded-full"><MessageSquarePlus className="size-3.5" /> Update</TabsTrigger>
+              <TabsTrigger value="provider" className="rounded-full"><Store className="size-3.5" /> Shop / provider</TabsTrigger>
+            </TabsList>
+            <TabsContent value="update" className="mt-4">
+              <CommunityPostForm country={payload.country ?? defaultCountry} signedIn={signedIn} actors={activityActors} onDone={() => { closeUiModal(); router.refresh(); }} />
+            </TabsContent>
+            <TabsContent value="provider" className="mt-4">
+              <SubmitSourceForm key={providerType} countries={countries} defaultCountry={payload.country ?? defaultCountry} signedIn={signedIn} providerType={providerType} />
+            </TabsContent>
+          </Tabs>
+        </DialogContent>
+      </Dialog>
+
       {/* submit a provider (shop / manufacturer / transport / cold storage…) */}
       <Dialog open={kind === "submit-source"} onOpenChange={(v) => !v && closeUiModal()}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+        <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-3xl">
           <DialogHeader className="text-left">
             <DialogTitle className="flex items-center gap-2 text-base">
               <Boxes className="size-4 text-primary" /> Submit a provider
@@ -46,6 +83,7 @@ export function ModalHost({ countries, defaultCountry, signedIn, userEmail }: Pr
             </DialogDescription>
           </DialogHeader>
           <SubmitSourceForm
+            key={providerType}
             countries={countries}
             defaultCountry={payload.page?.startsWith("/") && /^\/[a-z]{2}\//.test(payload.page ?? "") ? payload.page.slice(1, 3) : defaultCountry}
             signedIn={signedIn}
@@ -56,7 +94,7 @@ export function ModalHost({ countries, defaultCountry, signedIn, userEmail }: Pr
 
       {/* support ticket */}
       <Dialog open={kind === "support"} onOpenChange={(v) => !v && closeUiModal()}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+        <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-2xl">
           <DialogHeader className="text-left">
             <DialogTitle className="flex items-center gap-2 text-base">
               <LifeBuoy className="size-4 text-primary" /> Contact support
@@ -71,7 +109,7 @@ export function ModalHost({ countries, defaultCountry, signedIn, userEmail }: Pr
 
       {/* feedback */}
       <Dialog open={kind === "feedback"} onOpenChange={(v) => !v && closeUiModal()}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
+        <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-2xl">
           <DialogHeader className="text-left">
             <DialogTitle className="flex items-center gap-2 text-base">
               <MessageSquarePlus className="size-4 text-primary" /> Feedback &amp; ideas
@@ -84,7 +122,7 @@ export function ModalHost({ countries, defaultCountry, signedIn, userEmail }: Pr
 
       {/* ad contact */}
       <Dialog open={kind === "ad-contact"} onOpenChange={(v) => !v && closeUiModal()}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-2xl">
           <DialogHeader className="text-left">
             <DialogTitle className="flex items-center gap-2 text-base">
               <Megaphone className="size-4 text-primary" /> Advertise here
@@ -99,7 +137,7 @@ export function ModalHost({ countries, defaultCountry, signedIn, userEmail }: Pr
 
       {/* service request */}
       <Dialog open={kind === "service-request"} onOpenChange={(v) => !v && closeUiModal()}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-2xl">
           <DialogHeader className="text-left">
             <DialogTitle className="flex items-center gap-2 text-base">
               <Wrench className="size-4 text-primary" />
@@ -119,7 +157,7 @@ export function ModalHost({ countries, defaultCountry, signedIn, userEmail }: Pr
 
       {/* list a service (owners) */}
       <Dialog open={kind === "service-submit"} onOpenChange={(v) => !v && closeUiModal()}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-2xl">
           <DialogHeader className="text-left">
             <DialogTitle className="flex items-center gap-2 text-base">
               <Wrench className="size-4 text-primary" /> List a service

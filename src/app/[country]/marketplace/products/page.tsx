@@ -122,8 +122,8 @@ export default async function ProductsPage({ params, searchParams }: Params) {
             {activeSub?.units.length
               ? `Sold in ${activeSub.units.slice(0, 3).join(", ")}${activeSub.brands.length ? ` · common brands: ${activeSub.brands.slice(0, 3).join(", ")}` : ""}`
               : activeCat?.units.length
-                ? `Sold in ${activeCat.units.slice(0, 3).join(", ")} — best auto price first, community consensus as its own signal.`
-                : "Compact, product-first: best auto-synced price first, community consensus as its own signal."}
+                ? `Sold in ${activeCat.units.slice(0, 3).join(", ")} — best current provider price first, community consensus as its own signal.`
+                : "Compact, product-first: best current published provider price first, community consensus as its own signal."}
           </p>
         </div>
       </div>

@@ -1,13 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { getCurrentUser, resolveGuestUser } from "@/lib/auth";
-import { getSiteConfig } from "@/lib/config";
+import { getSiteConfig, isOtpDevDisplayEnabled } from "@/lib/config";
 import { sendEmail } from "@/lib/email";
 
 // POST /api/tickets — open a support ticket.
-// Signed-in users file under their account; guests give name/email (phone
-// optional) and an account is created & signed in so the thread is trackable
-// (existing emails get the one-time-code challenge, like every other form).
+// Signed-in users file under their account; guests give email + phone and may
+// add a name. An account is created & signed in so the thread is trackable
+// (all guest emails get the one-time-code challenge before any write).
 const CATEGORIES = ["QUESTION", "PRICING", "BUG", "ACCOUNT", "PARTNERSHIP", "OTHER"];
 const PRIORITIES = ["LOW", "NORMAL", "HIGH"];
 
@@ -33,14 +33,13 @@ export async function POST(req: NextRequest) {
     let accountCreated = false;
 
     if (!user) {
-      const guestName = String(body.name ?? "").trim();
       const guestEmail = String(body.email ?? "").trim().toLowerCase();
-      if (guestName.length < 2) return NextResponse.json({ error: "Your name is required" }, { status: 400 });
       if (!/^\S+@\S+\.\S+$/.test(guestEmail)) return NextResponse.json({ error: "Enter a valid email so we can reply" }, { status: 400 });
+      const guestName = String(body.name ?? "").trim();
 
       const guest = await resolveGuestUser(
         { name: guestName, email: guestEmail, phone: body.phone ? String(body.phone).trim() : undefined },
-        config["auth.otpDevDisplay"] !== "false"
+        isOtpDevDisplayEnabled(config, process.env.NODE_ENV, guestEmail)
       );
       if ("otpRequired" in guest && guest.otpRequired) {
         return NextResponse.json(
@@ -74,21 +73,25 @@ export async function POST(req: NextRequest) {
       include: { messages: true },
     });
 
-    // confirmation email (outbox) — every reply on this thread will email too
+    // Confirmation is always durable in the outbox. The response reports the
+    // actual transport state so the UI never calls a queued message "sent".
+    let emailStatus: "DISABLED" | "QUEUED" | "SENT" | "FAILED" = "DISABLED";
     if (config["support.ticketEmailNotifications"] !== false) {
-      await sendEmail({
+      const delivery = await sendEmail({
         to: ticket.email,
         subject: `We received your ticket — "${ticket.subject}"`,
         body: `Hi ${ticket.name},\n\nWe got your ticket and the support team is on it. You'll get an email here every time we reply; the live thread is at /support/${ticket.id}.\n\n— PriceLens Support`,
         kind: "TICKET",
         relatedId: ticket.id,
       });
+      emailStatus = delivery.status;
     }
 
     return NextResponse.json({
       ok: true,
       id: ticket.id,
       accountCreated,
+      emailStatus,
       ticket: { id: ticket.id, subject: ticket.subject, status: ticket.status, category: ticket.category },
     });
   } catch {

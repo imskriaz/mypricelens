@@ -5,7 +5,6 @@ import { useRouter } from "next/navigation";
 import { Check, ChevronDown, Loader2, X, ExternalLink } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { Checkbox } from "@/components/ui/checkbox";
 import { useToast } from "@/hooks/use-toast";
 import { StatusBadge } from "@/components/site/shared";
 import { timeAgo } from "@/lib/format";
@@ -46,7 +45,6 @@ export function SourcesTable({ submissions }: { submissions: SubmissionRow[] }) 
   const [expanded, setExpanded] = useState<string | null>(submissions[0]?.id ?? null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [reviewNote, setReviewNote] = useState("");
-  const [runFirstSync, setRunFirstSync] = useState(true);
 
   const act = async (id: string, action: "approve" | "reject") => {
     setBusyId(id);
@@ -54,7 +52,7 @@ export function SourcesTable({ submissions }: { submissions: SubmissionRow[] }) 
       const res = await fetch(`/api/admin/submissions/${id}`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ action, reviewNote: reviewNote.trim() || null, runFirstSync }),
+        body: JSON.stringify({ action, reviewNote: reviewNote.trim() || null }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error);
@@ -64,11 +62,7 @@ export function SourcesTable({ submissions }: { submissions: SubmissionRow[] }) 
           description = "Listed in the provider directory (Providers page).";
         } else {
           description = `Shop ${json.shopStatus}`;
-          if (json.firstRun) {
-            description += ` · first sync: ${json.firstRun.status} (${json.firstRun.itemsUpdated} updates)`;
-          } else {
-            description += " (run its first sync from the Shops page)";
-          }
+          description += " · sync stays off until a reviewed live mapping is saved";
         }
       } else {
         description = reviewNote.trim() || "Submission rejected.";
@@ -170,10 +164,9 @@ export function SourcesTable({ submissions }: { submissions: SubmissionRow[] }) 
                       onChange={(e) => setReviewNote(e.target.value)}
                     />
                     {isShop ? (
-                      <label className="flex items-center gap-2 text-xs text-muted-foreground">
-                        <Checkbox checked={runFirstSync} onCheckedChange={(v) => setRunFirstSync(Boolean(v))} />
-                        Run first sync immediately (builds the catalog from the country&apos;s canonical products — deterministic matching)
-                      </label>
+                      <p className="text-xs text-muted-foreground">
+                        Approval creates a disabled live adapter. Save and review its page mapping before the first sync.
+                      </p>
                     ) : null}
                     <div className="flex gap-2">
                       <Button onClick={() => act(s.id, "approve")} disabled={busyId === s.id} size="sm" className="rounded-full">

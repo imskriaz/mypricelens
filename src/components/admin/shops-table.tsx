@@ -98,6 +98,13 @@ export function ShopsTable({ shops }: { shops: ShopRow[] }) {
                 {s.countryName} · {s.siteCategory} · adapter <code className="rounded bg-muted px-1">{s.adapterKey}</code> · {s.listings} listings ·{" "}
                 {s.lastSyncAt ? `last sync ${timeAgo(s.lastSyncAt)} (${s.lastSyncStatus ?? "—"})` : "never synced"}
               </p>
+              {s.adapterMode === "simulation" ? (
+                <p className="text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                  Private test mode · prices, stock changes, catalog rows, and alerts are not published
+                </p>
+              ) : !s.syncEnabled ? (
+                <p className="text-[11px] font-medium text-muted-foreground">Live publishing locked until a reviewed mapping is saved</p>
+              ) : null}
             </div>
 
             <div className="flex w-full flex-wrap items-center gap-2 text-xs sm:w-auto">
@@ -128,8 +135,8 @@ export function ShopsTable({ shops }: { shops: ShopRow[] }) {
                 className="h-8 rounded-lg border bg-background px-2 text-xs font-medium"
                 aria-label={`Adapter mode for ${s.name}`}
               >
-                <option value="simulation">simulation</option>
-                <option value="live">live</option>
+                <option value="simulation">Simulation (private test)</option>
+                <option value="live">Live (published)</option>
               </select>
               <input
                 type="number"

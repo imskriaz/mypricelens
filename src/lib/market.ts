@@ -5,6 +5,7 @@ import { db } from "./db";
 import { addDays, dayKey } from "./format";
 import { invalidateCachePrefix } from "./cache";
 import { fmtUnitPrice } from "./units";
+import { isPublishedPriceFresh, PUBLISHED_PRICE_SOURCES } from "./price-provenance";
 
 // ---------------------------------------------------------------------------
 // Cache (30s TTL, invalidated on writes)
@@ -175,7 +176,7 @@ type CountryData = {
 async function loadCountryData(countryId: string): Promise<CountryData> {
   return cached("country:" + countryId, async () => {
     const listings = await db.listing.findMany({
-      where: { status: "ACTIVE", shop: { countryId } },
+      where: { status: "ACTIVE", shop: { countryId, status: "ACTIVE" } },
       include: {
         shop: { select: { id: true, key: true, slug: true, name: true, tagline: true, color: true, website: true, deliveryMode: true, deliveryAmount: true, deliveryMinOrder: true, deliveryFreeOver: true, deliveryNote: true } },
         product: { include: { category: { include: { parent: true } } } },
@@ -186,7 +187,11 @@ async function loadCountryData(countryId: string): Promise<CountryData> {
     const since = addDays(new Date(), -45);
     const records = listingIds.length
       ? await db.priceRecord.findMany({
-          where: { listingId: { in: listingIds }, recordedAt: { gte: since } },
+          where: {
+            listingId: { in: listingIds },
+            recordedAt: { gte: since },
+            source: { in: [...PUBLISHED_PRICE_SOURCES] },
+          },
           orderBy: { recordedAt: "asc" },
         })
       : [];
@@ -374,7 +379,7 @@ function toCard(
   // latest price per listing
   const latest = product.listings
     .map((l) => ({ l, v: latestOf(l) }))
-    .filter((x) => x.v != null) as { l: ListingAgg; v: { day: string; price: number; inStock: boolean } }[];
+    .filter((x) => x.v != null && isPublishedPriceFresh(x.v.day)) as { l: ListingAgg; v: { day: string; price: number; inStock: boolean } }[];
 
   const inStockLatest = latest.filter((x) => x.v.inStock);
   const pool = inStockLatest.length ? inStockLatest : latest;
@@ -744,7 +749,7 @@ export async function getProductDetail(
   const providers: ProviderRow[] = product.listings
     .map((l) => {
       const latest = latestOf(l);
-      if (!latest) return null;
+      if (!latest || !isPublishedPriceFresh(latest.day)) return null;
       const prevIdx = l.days.length - 2;
       const prevDay = prevIdx >= 0 ? l.days[prevIdx] : null;
       const prevPrice = prevDay ? l.series.get(prevDay)!.price : null;
@@ -1365,9 +1370,18 @@ export type ShopOverview = ShopBrief & {
 export async function getShopsOverview(country: CountryRow): Promise<ShopOverview[]> {
   const data = await loadCountryData(country.id);
   const shops = await db.shop.findMany({
-    where: { countryId: country.id, status: { in: ["ACTIVE", "PENDING"] } },
+    where: { countryId: country.id, status: "ACTIVE" },
     orderBy: { name: "asc" },
   });
+  const liveRuns = shops.length ? await db.syncRun.findMany({
+    where: { shopId: { in: shops.map((shop) => shop.id) }, mode: "live", trigger: { not: "SEED" } },
+    orderBy: { startedAt: "desc" },
+    select: { shopId: true, startedAt: true, status: true },
+  }) : [];
+  const latestLiveRun = new Map<string, { startedAt: Date; status: string }>();
+  for (const run of liveRuns) {
+    if (!latestLiveRun.has(run.shopId)) latestLiveRun.set(run.shopId, run);
+  }
 
   // avg price vs market best
   const relByShop = new Map<string, number[]>();
@@ -1385,6 +1399,7 @@ export async function getShopsOverview(country: CountryRow): Promise<ShopOvervie
   }
 
   return shops.map((s) => {
+    const liveRun = latestLiveRun.get(s.id);
     const listings = data.products.reduce(
       (acc, p) => acc + p.listings.filter((l) => l.shop.id === s.id).length,
       0
@@ -1406,8 +1421,8 @@ export async function getShopsOverview(country: CountryRow): Promise<ShopOvervie
       siteCategory: s.siteCategory,
       status: s.status,
       listings,
-      lastSyncAt: s.lastSyncAt ? s.lastSyncAt.toISOString() : null,
-      lastSyncStatus: s.lastSyncStatus,
+      lastSyncAt: liveRun?.startedAt.toISOString() ?? null,
+      lastSyncStatus: liveRun?.status ?? null,
       avgVsMarket: rel && rel.length ? +(rel.reduce((a, b) => a + b, 0) / rel.length).toFixed(1) : null,
       country: country.slug,
     };
@@ -1972,7 +1987,7 @@ export async function getCartSummary(country: CountryRow, slugs: string[]): Prom
     const providers = product.listings
       .map((l) => {
         const latest = latestOf(l);
-        if (!latest) return null;
+        if (!latest || !isPublishedPriceFresh(latest.day)) return null;
         return { shopId: l.shop.id, shopName: l.shop.name, shopColor: l.shop.color, price: latest.price, inStock: latest.inStock, delivery: toDelivery(l.shop) };
       })
       .filter((x): x is NonNullable<typeof x> => x != null);

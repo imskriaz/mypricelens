@@ -1,14 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { getCurrentUser, resolveGuestUser } from "@/lib/auth";
-import { getSiteConfig } from "@/lib/config";
+import { getSiteConfig, isOtpDevDisplayEnabled } from "@/lib/config";
 import { PROVIDER_TYPES, type ProviderType } from "@/lib/providers";
 
 // POST — public provider intake ("submit a provider we should track/list").
 // providerType = SHOP (legacy default: approve → Shop + sync adapter) or a
 // directory type (MANUFACTURER / TRANSPORT / WHOLESALE / FARM: approve →
 // Provider entry on /:country/community/{type}). Signed-out visitors get an account
-// created and signed in automatically — passwordless (existing emails get a
+// created only after passwordless email confirmation (all guest emails get a
 // one-time code).
 export async function POST(req: NextRequest) {
   const config = await getSiteConfig();
@@ -19,12 +19,12 @@ export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
     // signed-in users: identity comes from the session (contact fields are
-    // hidden in the form); guests must provide name + email themselves.
+    // hidden in the form); guests provide an email and may add a display name.
     const sessionUser = await getCurrentUser();
-    const submitterName =
-      String(body.submitterName ?? "").trim() || sessionUser?.name || "";
     const submitterEmail =
       String(body.submitterEmail ?? "").trim().toLowerCase() || sessionUser?.email || "";
+    const submitterName = String(body.submitterName ?? "").trim() || sessionUser?.name
+      || submitterEmail.split("@")[0].replace(/[._-]+/g, " ").replace(/\b\w/g, (character) => character.toUpperCase());
     const submitterPhone = String(body.submitterPhone ?? "").trim();
     const siteName = String(body.siteName ?? "").trim();
     const siteUrl = String(body.siteUrl ?? "").trim();
@@ -39,8 +39,8 @@ export async function POST(req: NextRequest) {
       : "SHOP";
     const isShop = providerType === "SHOP";
 
-    if (!submitterName || !submitterEmail) {
-      return NextResponse.json({ error: "Name and email are required" }, { status: 400 });
+    if (!submitterEmail) {
+      return NextResponse.json({ error: "Email is required" }, { status: 400 });
     }
     if (!/^\S+@\S+\.\S+$/.test(submitterEmail)) {
       return NextResponse.json({ error: "Enter a valid email" }, { status: 400 });
@@ -71,7 +71,7 @@ export async function POST(req: NextRequest) {
         name: submitterName,
         email: submitterEmail,
         phone: submitterPhone || undefined,
-      }, config["auth.otpDevDisplay"] !== "false");
+      }, isOtpDevDisplayEnabled(config, process.env.NODE_ENV, submitterEmail));
       if ("otpRequired" in guest && guest.otpRequired) {
         return NextResponse.json(
           { otpRequired: true, email: guest.email, devCode: guest.devCode, error: guest.error },

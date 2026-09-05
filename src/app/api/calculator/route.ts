@@ -3,7 +3,7 @@ import { getCountry } from "@/lib/market";
 import { getCurrentUser } from "@/lib/auth";
 import { estimateMonthlyBudget, parsePlan } from "@/lib/calculator";
 
-// POST /api/calculator — estimate a monthly budget plan against LIVE prices
+// POST /api/calculator — estimate a monthly budget plan against current published provider prices
 export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => ({}));
   const country = await getCountry(String(body.country ?? "bd"));

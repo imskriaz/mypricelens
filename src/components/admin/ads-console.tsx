@@ -8,6 +8,8 @@ import { Megaphone, MousePointerClick, Eye, Pause, Play, Check, X, Trash2, Loade
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useToast } from "@/hooks/use-toast";
+import { useUrlState } from "@/hooks/use-url-state";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 
 type Ad = {
   id: string;
@@ -39,8 +41,9 @@ export function AdsConsole() {
   const [loading, setLoading] = useState(true);
   const [ads, setAds] = useState<Ad[]>([]);
   const [placements, setPlacements] = useState<Placement[]>([]);
-  const [filter, setFilter] = useState<"pending" | "all">("pending");
+  const [filter, setFilter] = useUrlState("status", "pending", ["pending", "all"] as const);
   const [busy, setBusy] = useState<string | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<Ad | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -98,6 +101,7 @@ export function AdsConsole() {
             <button
               key={f}
               onClick={() => setFilter(f)}
+              aria-pressed={filter === f}
               className={cn(
                 "flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[12px] font-semibold",
                 filter === f ? "bg-primary text-primary-foreground" : "border bg-card text-muted-foreground hover:bg-accent"
@@ -188,7 +192,7 @@ export function AdsConsole() {
                           <Play className="mr-0.5 size-3" /> Resume
                         </Button>
                       ) : null}
-                      <Button size="sm" variant="ghost" className="h-7 rounded-full px-2.5 text-[11px] text-muted-foreground" onClick={() => act(a.id, "delete")} disabled={busy != null}>
+                      <Button size="sm" variant="ghost" className="h-7 rounded-full px-2.5 text-[11px] text-muted-foreground" onClick={() => setPendingDelete(a)} disabled={busy != null}>
                         <Trash2 className="mr-0.5 size-3" /> Delete
                       </Button>
                     </div>
@@ -207,6 +211,15 @@ export function AdsConsole() {
           </p>
         </div>
       )}
+      <ConfirmDialog
+        open={pendingDelete != null}
+        onOpenChange={(open) => { if (!open && busy == null) setPendingDelete(null); }}
+        title="Delete this ad?"
+        description={pendingDelete ? `“${pendingDelete.title}” will be permanently removed from the advertising queue and its delivery history.` : "This ad will be permanently removed."}
+        confirmLabel="Delete ad"
+        busy={busy === `${pendingDelete?.id ?? ""}delete`}
+        onConfirm={async () => { if (!pendingDelete) return; await act(pendingDelete.id, "delete"); setPendingDelete(null); }}
+      />
     </div>
   );
 }

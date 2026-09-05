@@ -95,7 +95,7 @@ export function QuickViewButton({
             <div className="rounded-xl border p-3">
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                  Best provider price <SourceBadge kind="AUTO" />
+                  Best provider price <SourceBadge kind="PROVIDER" />
                 </span>
                 <DeltaBadge pct={detail.dayPct} currency={country} />
               </div>
@@ -120,7 +120,7 @@ export function QuickViewButton({
             {detail.providers.length ? (
               <div>
                 <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                  Provider prices (auto-synced)
+                  Current published provider prices
                 </p>
                 <ul className="space-y-1">
                   {detail.providers.map((p) => (

@@ -142,7 +142,7 @@ export async function DashboardContent({ user }: { user: DashboardUser }) {
                     Where you stand vs the market — worst gaps first
                   </p>
                   <p className="flex items-center gap-1 text-[10px] text-muted-foreground">
-                    <Eye className="size-3" /> auto-synced prices only · updated daily
+                    <Eye className="size-3" /> published provider prices only · freshness checked
                   </p>
                 </div>
                 <div className="max-h-[28rem] overflow-y-auto">

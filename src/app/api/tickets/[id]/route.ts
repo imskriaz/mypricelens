@@ -66,17 +66,18 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     const status = STATUSES.includes(String(body.status)) ? String(body.status) : null;
     const priority = PRIORITIES.includes(String(body.priority)) ? String(body.priority) : null;
 
+    let emailStatus: "DISABLED" | "QUEUED" | "SENT" | "FAILED" = "DISABLED";
     if (reply) {
       if (reply.length < 2) return NextResponse.json({ error: "Write a reply first" }, { status: 400 });
       const config = await getSiteConfig();
       const emailOn = config["support.ticketEmailNotifications"] !== false;
-      await db.ticketMessage.create({
+      const message = await db.ticketMessage.create({
         data: {
           ticketId: ticket.id,
           sender: isStaff ? "STAFF" : "USER",
           senderName: user.name,
           body: reply.slice(0, 4000),
-          emailed: isStaff && emailOn && !!ticket.userId,
+          emailed: false,
         },
       });
       // staff answers notify the requester (bell + notifications page + email)
@@ -91,13 +92,17 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
           },
         });
         if (emailOn) {
-          await sendEmail({
+          const delivery = await sendEmail({
             to: ticket.email,
             subject: `Support replied — "${ticket.subject}"`,
             body: `${reply.slice(0, 2000)}\n\n— PriceLens Support · reply or track this ticket at /support/${ticket.id}`,
             kind: "TICKET",
             relatedId: ticket.id,
           });
+          emailStatus = delivery.status;
+          if (delivery.status === "SENT") {
+            await db.ticketMessage.update({ where: { id: message.id }, data: { emailed: true } });
+          }
         }
       }
     } else if (!status && !priority) {
@@ -116,7 +121,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       },
     });
 
-    return NextResponse.json({ ok: true, status: updated.status, priority: updated.priority });
+    return NextResponse.json({ ok: true, status: updated.status, priority: updated.priority, emailStatus });
   } catch {
     return NextResponse.json({ error: "Could not send the reply" }, { status: 500 });
   }

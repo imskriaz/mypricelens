@@ -1,8 +1,12 @@
 import { db } from "@/lib/db";
+import { publishedPriceCutoff, PUBLISHED_PRICE_SOURCES } from "@/lib/price-provenance";
+import { loadActivitySocial, publicActivityActor, visibleActivityActorWhere, type ActivitySocialSummary, type ActivityTargetType } from "@/lib/activity-social";
 
 export type PublicActivityItem = {
   id: string;
-  kind: "price" | "report" | "comment" | "product" | "provider" | "service" | "offer";
+  kind: "price" | "report" | "comment" | "product" | "provider" | "service" | "offer" | "post";
+  targetType: ActivityTargetType;
+  targetId: string;
   actor: string;
   actorHref: string | null;
   title: string;
@@ -10,6 +14,7 @@ export type PublicActivityItem = {
   href: string;
   emoji: string;
   occurredAt: Date;
+  social: ActivitySocialSummary;
 };
 
 export async function getPublicActivity(
@@ -17,63 +22,89 @@ export async function getPublicActivity(
   countrySlug: string,
   currencySymbol: string,
   limit = 60,
+  viewerId?: string,
+  kinds?: PublicActivityItem["kind"][],
+  focus?: { targetType: ActivityTargetType; targetId: string },
 ): Promise<PublicActivityItem[]> {
-  const [prices, reports, comments, products, providers, services, offers] = await Promise.all([
+  const [prices, reports, comments, products, providers, services, offers, posts] = await Promise.all([
     db.priceRecord.findMany({
-      where: { listing: { product: { countryId }, status: "ACTIVE" } },
+      where: {
+        source: { in: [...PUBLISHED_PRICE_SOURCES] },
+        recordedAt: { gte: publishedPriceCutoff() },
+        listing: { product: { countryId, status: "ACTIVE" }, status: "ACTIVE", shop: { status: "ACTIVE" } },
+      },
       orderBy: { recordedAt: "desc" },
-      take: 24,
+      take: limit,
       include: { listing: { include: { product: true, shop: true } } },
     }),
     db.userReport.findMany({
       where: { product: { countryId, status: "ACTIVE" }, user: { profilePublic: true, active: true } },
       orderBy: { createdAt: "desc" },
-      take: 20,
+      take: limit,
       include: { product: true, user: true, shop: true },
     }),
     db.comment.findMany({
-      where: { status: "VISIBLE", product: { countryId, status: "ACTIVE" }, user: { profilePublic: true, active: true } },
+      where: { status: "VISIBLE", product: { countryId, status: "ACTIVE" }, ...visibleActivityActorWhere },
       orderBy: { createdAt: "desc" },
-      take: 16,
-      include: { product: true, user: true },
+      take: limit,
+      include: { product: true, user: true, actorShop: { include: { country: { select: { slug: true } } } }, actorProvider: { include: { country: { select: { slug: true } } } } },
     }),
     db.product.findMany({
       where: { countryId, status: "ACTIVE" },
       orderBy: { createdAt: "desc" },
-      take: 12,
+      take: limit,
       include: { submitter: true },
     }),
     db.provider.findMany({
       where: { countryId, status: "ACTIVE" },
       orderBy: { createdAt: "desc" },
-      take: 12,
+      take: limit,
       include: { submitter: true },
     }),
     db.providerService.findMany({
       where: {
         status: "ACTIVE",
-        OR: [{ shop: { countryId } }, { provider: { countryId } }],
+        OR: [{ shop: { countryId, status: "ACTIVE" } }, { provider: { countryId, status: "ACTIVE" } }],
       },
       orderBy: { createdAt: "desc" },
-      take: 12,
+      take: limit,
       include: { owner: true, shop: true, provider: true },
     }),
     db.producerOffer.findMany({
-      where: { countryId },
+      where: { countryId, producer: { active: true, profilePublic: true } },
       orderBy: { updatedAt: "desc" },
-      take: 16,
+      take: limit,
       include: { producer: true, product: true },
+    }),
+    db.communityPost.findMany({
+      where: {
+        countryId,
+        status: "VISIBLE",
+        user: { active: true },
+        OR: [
+          { actorType: "USER", user: { active: true, profilePublic: true } },
+          { actorType: "SHOP", actorShop: { status: "ACTIVE" } },
+          { actorType: "PROVIDER", actorProvider: { status: "ACTIVE" } },
+        ],
+      },
+      orderBy: { createdAt: "desc" },
+      take: limit,
+      include: { user: true, actorShop: { include: { country: { select: { slug: true } } } }, actorProvider: { include: { country: { select: { slug: true } } } } },
     }),
   ]);
 
-  const profileHref = (user: { handle: string | null; profilePublic: boolean } | null) =>
-    user?.profilePublic && user.handle ? `/u/${user.handle}` : null;
+  const profileHref = (user: { handle: string | null; profilePublic: boolean; active: boolean } | null) =>
+    user?.active && user.profilePublic && user.handle ? `/u/${user.handle}` : null;
+  const publicName = (user: { name: string; profilePublic: boolean; active: boolean } | null, fallback: string) =>
+    user?.active && user.profilePublic ? user.name : fallback;
   const items: PublicActivityItem[] = [];
 
   for (const row of prices) {
     items.push({
       id: `price-${row.id}`,
       kind: "price",
+      targetType: "PRICE",
+      targetId: row.id,
       actor: row.listing.shop.name,
       actorHref: `/${countrySlug}/community/${row.listing.shop.slug}`,
       title: `Updated ${row.listing.product.name}`,
@@ -81,12 +112,15 @@ export async function getPublicActivity(
       href: `/${countrySlug}/marketplace/products/${row.listing.product.slug}`,
       emoji: row.listing.product.emoji,
       occurredAt: row.recordedAt,
+      social: { comments: 0, reactions: { LIKE: 0, HELPFUL: 0, INSIGHTFUL: 0 }, viewerReactions: [] },
     });
   }
   for (const row of reports) {
     items.push({
       id: `report-${row.id}`,
       kind: "report",
+      targetType: "REPORT",
+      targetId: row.id,
       actor: row.user.name,
       actorHref: profileHref(row.user),
       title: `Reported a price for ${row.product.name}`,
@@ -94,45 +128,56 @@ export async function getPublicActivity(
       href: `/${countrySlug}/marketplace/products/${row.product.slug}`,
       emoji: row.user.avatarEmoji,
       occurredAt: row.createdAt,
+      social: { comments: 0, reactions: { LIKE: 0, HELPFUL: 0, INSIGHTFUL: 0 }, viewerReactions: [] },
     });
   }
   for (const row of comments) {
+    const actor = publicActivityActor(row, countrySlug);
     items.push({
       id: `comment-${row.id}`,
       kind: "comment",
-      actor: row.user.name,
-      actorHref: profileHref(row.user),
+      targetType: "COMMENT",
+      targetId: row.id,
+      actor: actor.name,
+      actorHref: actor.href,
       title: `Commented on ${row.product.name}`,
       detail: row.body,
       href: `/${countrySlug}/marketplace/products/${row.product.slug}#community`,
-      emoji: row.user.avatarEmoji,
+      emoji: actor.emoji,
       occurredAt: row.createdAt,
+      social: { comments: 0, reactions: { LIKE: 0, HELPFUL: 0, INSIGHTFUL: 0 }, viewerReactions: [] },
     });
   }
   for (const row of products) {
     items.push({
       id: `product-${row.id}`,
       kind: "product",
-      actor: row.submitter?.profilePublic ? row.submitter.name : "PriceLens catalog",
+      targetType: "PRODUCT",
+      targetId: row.id,
+      actor: publicName(row.submitter, "PriceLens catalog"),
       actorHref: profileHref(row.submitter),
       title: `Added ${row.name}`,
       detail: `${row.brand ? `${row.brand} · ` : ""}${row.unit}`,
       href: `/${countrySlug}/marketplace/products/${row.slug}`,
       emoji: row.emoji,
       occurredAt: row.createdAt,
+      social: { comments: 0, reactions: { LIKE: 0, HELPFUL: 0, INSIGHTFUL: 0 }, viewerReactions: [] },
     });
   }
   for (const row of providers) {
     items.push({
       id: `provider-${row.id}`,
       kind: "provider",
-      actor: row.submitter?.profilePublic ? row.submitter.name : "PriceLens community",
+      targetType: "PROVIDER",
+      targetId: row.id,
+      actor: publicName(row.submitter, "PriceLens community"),
       actorHref: profileHref(row.submitter),
       title: `Added provider ${row.name}`,
       detail: [row.type.replaceAll("_", " ").toLowerCase(), row.location].filter(Boolean).join(" · "),
       href: `/${countrySlug}/community/${row.slug}`,
       emoji: row.emoji,
       occurredAt: row.createdAt,
+      social: { comments: 0, reactions: { LIKE: 0, HELPFUL: 0, INSIGHTFUL: 0 }, viewerReactions: [] },
     });
   }
   for (const row of services) {
@@ -140,19 +185,24 @@ export async function getPublicActivity(
     items.push({
       id: `service-${row.id}`,
       kind: "service",
-      actor: row.owner?.profilePublic ? row.owner.name : providerName,
+      targetType: "SERVICE",
+      targetId: row.id,
+      actor: publicName(row.owner, providerName),
       actorHref: profileHref(row.owner),
       title: `Listed ${row.title}`,
       detail: [providerName, row.area, row.rate ? `${currencySymbol}${row.rate.toLocaleString()} ${row.unit}` : row.rateNote].filter(Boolean).join(" · "),
       href: `/${countrySlug}/marketplace/services`,
       emoji: row.emoji,
       occurredAt: row.createdAt,
+      social: { comments: 0, reactions: { LIKE: 0, HELPFUL: 0, INSIGHTFUL: 0 }, viewerReactions: [] },
     });
   }
   for (const row of offers) {
     items.push({
       id: `offer-${row.id}`,
       kind: "offer",
+      targetType: "OFFER",
+      targetId: row.id,
       actor: row.producer.name,
       actorHref: profileHref(row.producer),
       title: row.status === "MATCHED" ? `Matched offer ${row.title}` : `Listed offer ${row.title}`,
@@ -160,8 +210,33 @@ export async function getPublicActivity(
       href: `/${countrySlug}/marketplace/offers/${row.id}`,
       emoji: row.product?.emoji ?? "🌾",
       occurredAt: row.status === "OPEN" ? row.createdAt : row.updatedAt,
+      social: { comments: 0, reactions: { LIKE: 0, HELPFUL: 0, INSIGHTFUL: 0 }, viewerReactions: [] },
     });
   }
 
-  return items.sort((a, b) => b.occurredAt.getTime() - a.occurredAt.getTime()).slice(0, limit);
+  for (const row of posts) {
+    const actor = publicActivityActor(row, countrySlug);
+    items.push({
+      id: `post-${row.id}`,
+      kind: "post",
+      targetType: "POST",
+      targetId: row.id,
+      actor: actor.name,
+      actorHref: actor.href,
+      title: "Shared a market update",
+      detail: row.body,
+      href: `/${countrySlug}/activity?view=pulse#post-${row.id}`,
+      emoji: actor.emoji,
+      occurredAt: row.createdAt,
+      social: { comments: 0, reactions: { LIKE: 0, HELPFUL: 0, INSIGHTFUL: 0 }, viewerReactions: [] },
+    });
+  }
+
+  const visible = items
+    .filter((item) => !kinds || kinds.includes(item.kind))
+    .filter((item) => !focus || (item.targetType === focus.targetType && item.targetId === focus.targetId))
+    .sort((a, b) => b.occurredAt.getTime() - a.occurredAt.getTime())
+    .slice(0, limit);
+  const social = await loadActivitySocial(visible.map(({ targetType, targetId }) => ({ targetType, targetId })), viewerId);
+  return visible.map((item) => ({ ...item, social: social.get(`${item.targetType}:${item.targetId}`) ?? item.social }));
 }

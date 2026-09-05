@@ -4,7 +4,8 @@ import { useCallback, useEffect, useState } from "react";
 import { Check, CheckCircle2, Flag, Inbox, Loader2, MessageSquareHeart, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { UrlTabs } from "@/components/ui/url-tabs";
 import { timeAgo } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -90,7 +91,7 @@ export function FeedbackConsole() {
   const newCount = feedback.filter((f) => f.status === "NEW").length;
 
   return (
-    <Tabs defaultValue="feedback" className="space-y-4">
+    <UrlTabs defaultValue="feedback" values={["feedback", "reports"]} param="view" className="space-y-4">
       <TabsList className="h-10 rounded-full p-1">
         <TabsTrigger value="feedback" className="rounded-full px-4 text-[13px] font-medium">
           <MessageSquareHeart className="mr-1.5 size-3.5" /> Feedback
@@ -209,6 +210,6 @@ export function FeedbackConsole() {
           <p className="rounded-xl border border-dashed py-10 text-center text-sm text-muted-foreground">No content reports — all clear.</p>
         )}
       </TabsContent>
-    </Tabs>
+    </UrlTabs>
   );
 }

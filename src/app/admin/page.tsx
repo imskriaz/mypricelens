@@ -154,8 +154,8 @@ export default async function AdminDashboard() {
         <div className="mt-2 grid gap-2 text-xs leading-relaxed text-muted-foreground sm:grid-cols-2">
           <p>
             <span className="font-semibold text-emerald-600 dark:text-emerald-400">Provider snapshots</span> live in
-            <code className="mx-1 rounded bg-muted px-1">PriceRecord</code> (per listing, per day, source=SYNC) and are
-            written only by the sync engine.
+            <code className="mx-1 rounded bg-muted px-1">PriceRecord</code>. Only fresh live sync, partner API, and
+            reviewed manual records are published; seed and simulation records stay out of marketplace calculations.
           </p>
           <p>
             <span className="font-semibold text-amber-600 dark:text-amber-400">Community reports</span> live in

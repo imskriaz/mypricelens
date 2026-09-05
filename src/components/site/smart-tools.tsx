@@ -18,6 +18,7 @@ import { cn } from "@/lib/utils";
 import { fmtMoney } from "@/lib/format";
 import { makeT, type Lang } from "@/lib/i18n";
 import { useAuthModal } from "./auth-store";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 
 type CountryLite = { slug: string; name: string; flag: string; currencySymbol: string };
 type PlanItem = { slug: string; qty: number; freq: number };
@@ -88,7 +89,7 @@ export function SmartToolsClient({
             {userName ? <span className="text-sm font-normal text-muted-foreground">· {userName}</span> : null}
           </h1>
           <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground sm:text-sm">
-            Plan a monthly budget from live prices, then track what you actually spend — both stay in your profile.
+            Plan a monthly budget from current published prices, then track what you actually spend — both stay in your profile.
           </p>
         </div>
         {!signedIn ? (
@@ -428,7 +429,7 @@ function BudgetCalculator({
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
           <Button size="sm" variant="outline" className="rounded-full" onClick={() => runEstimate(plan)} disabled={busy || !plan.items.length}>
             {busy ? <Loader2 className="mr-1 size-3.5 animate-spin" /> : <Calculator className="mr-1 size-3.5" />}
-            Estimate from live prices
+            Estimate from published prices
           </Button>
           <Button size="sm" className="rounded-full" onClick={savePlan} disabled={saving || !plan.items.length}>
             {saving ? <Loader2 className="mr-1 size-3.5 animate-spin" /> : <Save className="mr-1 size-3.5" />} Save plan
@@ -476,7 +477,7 @@ function BudgetCalculator({
             </p>
           ) : null}
           <p className="text-[11px] leading-relaxed text-muted-foreground">
-            Estimated from today&apos;s best auto-synced prices — re-run after price moves. Community consensus
+            Estimated from current published provider prices — re-run after price moves. Community consensus
             prices, where they exist, are shown per line as a cross-check.
           </p>
           {/* biggest lines */}
@@ -532,6 +533,8 @@ function CostTracker({
   const { openAuth } = useAuthModal();
   const [summary, setSummary] = useState(initialSummary);
   const [busy, setBusy] = useState(false);
+  const [pendingRemoval, setPendingRemoval] = useState<NonNullable<CostSummary>["entries"][number] | null>(null);
+  const [removing, setRemoving] = useState(false);
   const today = new Date().toISOString().slice(0, 10);
   const [form, setForm] = useState({ date: today, label: "", amount: "", category: "groceries", note: "" });
 
@@ -569,11 +572,13 @@ function CostTracker({
     }
   };
 
-  const remove = async (id: string) => {
-    if (!window.confirm("Delete this purchase entry?")) return;
-    const res = await fetch(`/api/costs?id=${id}`, { method: "DELETE" });
-    if (res.ok) {
-      const json = await res.json();
+  const remove = async () => {
+    if (!pendingRemoval) return;
+    setRemoving(true);
+    try {
+      const res = await fetch(`/api/costs?id=${pendingRemoval.id}`, { method: "DELETE" });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error ?? "Could not delete the purchase entry.");
       setSummary({
         months: json.months,
         thisMonth: json.thisMonth,
@@ -582,7 +587,17 @@ function CostTracker({
         categoryTotals: json.categoryTotals,
         entries: json.entries,
       });
+      setPendingRemoval(null);
+      toast({ title: "Purchase entry deleted" });
       router.refresh();
+    } catch (error) {
+      toast({
+        title: "Could not delete entry",
+        description: error instanceof Error ? error.message : "Try again.",
+        variant: "destructive",
+      });
+    } finally {
+      setRemoving(false);
     }
   };
 
@@ -694,7 +709,7 @@ function CostTracker({
                   </span>
                   <span className="w-20 shrink-0 text-right text-[13px] font-bold tabular-nums">{fmtMoney(e.amount, { currencySymbol })}</span>
                   <button
-                    onClick={() => remove(e.id)}
+                    onClick={() => setPendingRemoval(e)}
                     className="flex size-7 items-center justify-center rounded-lg text-muted-foreground opacity-0 transition-opacity hover:bg-rose-100 hover:text-rose-600 group-hover:opacity-100 dark:hover:bg-rose-950/60"
                     aria-label={`Delete ${e.label}`}
                   >
@@ -717,6 +732,16 @@ function CostTracker({
           </p>
         </div>
       )}
+
+      <ConfirmDialog
+        open={pendingRemoval !== null}
+        onOpenChange={(open) => !open && setPendingRemoval(null)}
+        title="Delete purchase entry?"
+        description={`${pendingRemoval?.label ?? "This purchase"} will be permanently removed from your cost history.`}
+        confirmLabel="Delete entry"
+        onConfirm={remove}
+        busy={removing}
+      />
     </div>
   );
 }
