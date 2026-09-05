@@ -22,7 +22,6 @@ import { TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { UrlTabs } from "@/components/ui/url-tabs";
 import { ViewTracker, TrackedOutboundLink, WatchButton } from "@/components/site/product-actions";
 import { AddToCartButton } from "@/components/site/cart";
-import { AdSlot } from "@/components/site/ad-slot";
 import { SubmitProviderButton } from "@/components/site/submit-provider-button";
 import { listActivityActors, loadActivitySocial, publicActivityActor, visibleActivityActorWhere } from "@/lib/activity-social";
 
@@ -539,7 +538,7 @@ export default async function ProductPage({ params }: Params) {
         {/* right column — sticky on desktop so key info follows the reader */}
         <aside className="min-w-0 space-y-4 self-start lg:sticky lg:top-20">
           {/* ad placement */}
-          <AdSlot placement="product-aside" variant="aside" />
+
 
           {/* impressions */}
           {detail.metrics ? (

@@ -46,11 +46,12 @@ export function AdSlot({
     };
   }, [placement]);
 
-  if (!loaded) return null;
+  if (!loaded) return <div data-ad-placement={placement} aria-label="Loading sponsored space" className="h-20 rounded-xl border bg-muted/30" />;
 
   if (ad) {
     return (
       <div
+        data-ad-placement={placement}
         className={cn(
           "relative overflow-hidden rounded-xl border bg-card",
           variant === "aside" ? "p-3.5" : "p-4",
@@ -88,6 +89,7 @@ export function AdSlot({
   // empty placement — subtle "advertise here" affordance
   return (
     <button
+      data-ad-placement={placement}
       onClick={() => openUiModal("ad-contact", { placement })}
       className={cn(
         "group flex w-full items-center gap-2.5 rounded-xl border border-dashed text-left text-muted-foreground transition-colors hover:border-primary/40 hover:bg-accent/50 hover:text-foreground",

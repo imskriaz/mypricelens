@@ -23,8 +23,10 @@ export const CONFIG_DEFS: ConfigDef[] = [
   { key: "site.tagline", label: "Tagline", type: "string", category: "general", default: "Market intelligence and marketplace across providers" },
   { key: "site.defaultCountry", label: "Default country slug", type: "string", category: "general", default: "bd" },
   { key: "site.maintenance", label: "Maintenance mode", hint: "Shows a banner on public pages", type: "boolean", category: "general", default: false },
-  // auth (passwordless)
+  // authentication
   { key: "auth.otpDevDisplay", label: "Show OTP code on screen (development only)", hint: "Local development can show sign-in codes when delivery is unavailable. Production never exposes codes.", type: "boolean", category: "general", default: true },
+  { key: "sms.httpUrl", label: "SMS HTTP endpoint", hint: "HTTPS adapter accepting POST JSON {to, body}; 2xx means accepted. HTTP is allowed only for loopback testing.", type: "string", category: "general", default: "" },
+  { key: "sms.httpToken", label: "SMS bearer token", hint: "Server-only authorization for the SMS adapter. Leave unchanged to keep the configured token.", type: "string", category: "general", default: "", secret: true },
   // outbound email
   { key: "email.transport", label: "Email transport", hint: "auto uses configured SMTP first, then the EMAIL_API_* environment provider. Choose smtp or http to require one transport.", type: "string", category: "email", default: "auto" },
   { key: "email.from", label: "From address", hint: "Required for SMTP, for example PriceLens <no-reply@example.com>.", type: "string", category: "email", default: "" },

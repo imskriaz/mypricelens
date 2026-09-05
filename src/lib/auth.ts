@@ -1,36 +1,36 @@
-// Auth — PASSWORDLESS. Sign-in codes (OTP) are issued by email request and
-// verified once; sessions are DB-backed with an httpOnly cookie.
-// There is NO password field anywhere in the product. The passwordHash column
-// only exists for legacy seeded rows and is never read by the UI flows.
-import { randomBytes, randomInt, createHash, createHmac, timingSafeEqual, scryptSync } from "crypto";
+// Email/phone OTP and password authentication with DB-backed sessions.
+import { randomBytes, randomInt, createHash, createHmac, timingSafeEqual } from "crypto";
 import { cookies, headers } from "next/headers";
 import { db } from "./db";
 import { sendEmail } from "./email";
 import { isDemoAccountEmail } from "./demo-account";
+import { verifyPassword } from "./password";
+import { findPhoneUser, normalizePhone } from "./phone";
+import { sendLoginSms } from "./sms";
+export { hashPassword } from "./password";
 
 export const SESSION_COOKIE = "pl_session";
 const SESSION_DAYS = 30;
 const CODE_MINUTES = 10;
 const MAX_ATTEMPTS = 5;
 
-export function hashPassword(password: string): string {
-  const salt = randomBytes(16).toString("hex");
-  return `scrypt$${salt}$${scryptSync(password, salt, 64).toString("hex")}`;
-}
-function verifyPassword(password: string, encoded: string): boolean {
-  const [, salt, expected] = encoded.split("$");
-  if (!salt || !expected) return false;
-  const actual = scryptSync(password, salt, 64).toString("hex");
-  return actual.length === expected.length && timingSafeEqual(Buffer.from(actual), Buffer.from(expected));
-}
-
-export async function signInWithPassword(email: string, password: string) {
-  const value = email.trim();
-  const user = value.includes("@")
-    ? await db.user.findUnique({ where: { email: value.toLowerCase() } })
-    : await db.user.findFirst({ where: { phone: value } });
-  if (!user || !verifyPassword(password, user.passwordHash)) return { ok: false as const, error: "Invalid email or password" };
-  await createSession(user.id);
+export async function signInWithPassword(identifier: string, password: string, options: { createSession?: boolean } = {}) {
+  const value = identifier.trim().toLowerCase();
+  if (value.length > 254 || password.length < 6 || password.length > 256) return { ok: false as const, error: "Enter valid sign-in details", status: 400 };
+  const phone = normalizePhone(value);
+  const user = value.includes("@") ? await db.user.findUnique({ where: { email: value } }) : phone ? await findPhoneUser(phone) : null;
+  const subject = tokenHash(user ? `user:${user.id}` : `unknown:${phone ?? value}`);
+  const reserved = await db.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT true AS locked FROM pg_advisory_xact_lock(hashtext(${`password:${subject}`}))`;
+    await tx.authAttempt.deleteMany({ where: { subject, createdAt: { lt: new Date(Date.now() - 15 * 60_000) } } });
+    if (await tx.authAttempt.count({ where: { subject } }) >= MAX_ATTEMPTS) return null;
+    return tx.authAttempt.create({ data: { subject } });
+  });
+  if (!reserved) return { ok: false as const, error: "Too many sign-in attempts. Try again in 15 minutes.", status: 429 };
+  const valid = await verifyPassword(password, user?.passwordHash ?? "otp");
+  if (!user?.active || !valid) return { ok: false as const, error: "Invalid sign-in details", status: 401 };
+  await db.authAttempt.delete({ where: { id: reserved.id } });
+  if (options.createSession !== false) await createSession(user.id);
   return { ok: true as const, user: toSessionUser(user) };
 }
 
@@ -167,6 +167,8 @@ export async function requireRole(...allowed: string[]): Promise<SessionUser | n
 export type IssuedCode = {
   ok: true;
   email: string;
+  phone?: string;
+  channel?: "email" | "sms";
   isNewUser: boolean;
   devCode: string | null; // shown only in explicitly enabled local development
   deliveryStatus: "QUEUED" | "SENT" | "FAILED";
@@ -179,10 +181,12 @@ export async function issueLoginCode(input: {
   phone?: string;
   purpose?: "LOGIN" | "GUEST_CONFIRM";
   devDisplay?: boolean;
+  channel?: "EMAIL" | "SMS";
 }): Promise<IssuedCode | { ok: false; error: string; status: number }> {
   const email = String(input.email ?? "").trim().toLowerCase();
   const name = String(input.name ?? "").trim();
-  const phone = String(input.phone ?? "").trim() || null;
+  const phone = input.phone ? normalizePhone(input.phone) : null;
+  const channel = input.channel ?? "EMAIL";
   const purpose = input.purpose ?? "LOGIN";
   const devDisplay = process.env.NODE_ENV !== "production" && input.devDisplay === true && isDemoAccountEmail(email);
 
@@ -192,9 +196,10 @@ export async function issueLoginCode(input: {
   const existing = await db.user.findUnique({ where: { email } });
   if (existing && !existing.active) return { ok: false, error: "This account is disabled", status: 403 };
   if (!existing && !phone) return { ok: false, error: "Phone is required to create an account", status: 400 };
-  if (!existing && phone && !/^\+?[0-9][0-9\s()-]{6,20}$/.test(phone)) {
-    return { ok: false, error: "Enter a valid phone number", status: 400 };
+  if (!existing && input.phone && !phone) {
+    return { ok: false, error: "Enter an international phone number including + and country code", status: 400 };
   }
+  if (channel === "SMS" && (!existing || !phone || (await findPhoneUser(phone))?.id !== existing.id)) return { ok: false, error: "Phone sign-in is unavailable for these details", status: 401 };
 
   const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
   const loginCode = await db.$transaction(async (tx) => {
@@ -211,17 +216,18 @@ export async function issueLoginCode(input: {
     return tx.loginCode.create({
       data: {
         email,
+        channel,
         code: hashLoginCode(code),
         purpose,
         name: existing ? existing.name : name || null,
-        phone: existing ? existing.phone : phone,
+        phone: channel === "SMS" ? phone : existing ? existing.phone : phone,
         expiresAt: new Date(Date.now() + CODE_MINUTES * 60 * 1000),
       },
     });
   });
   if (!loginCode) return { ok: false, error: "Too many codes requested — try again in an hour", status: 429 };
 
-  const delivery = await sendEmail({
+  const delivery = channel === "SMS" ? { id: null, status: await sendLoginSms(phone!, code) ? "SENT" as const : "FAILED" as const } : await sendEmail({
     to: email,
     subject: "Your PriceLens sign-in code",
     body: `Your PriceLens sign-in code is ${code}. It expires in ${CODE_MINUTES} minutes. If you did not request it, ignore this message.`,
@@ -240,13 +246,14 @@ export async function issueLoginCode(input: {
     // not consume the per-address rate limit or create verifiable codes that
     // were never delivered.
     await db.loginCode.delete({ where: { id: loginCode.id } }).catch(() => {});
-    return { ok: false, error: "Email delivery is unavailable. Please try again later.", status: 503 };
+    return { ok: false, error: channel === "SMS" ? "SMS delivery is unavailable. Use email or password sign-in, or try again later." : "Email delivery is unavailable. Please try again later.", status: 503 };
   }
 
   // Local development may display the code only when explicitly enabled.
   return {
     ok: true,
     email,
+    ...(channel === "SMS" ? { phone: phone!, channel: "sms" as const } : { channel: "email" as const }),
     isNewUser: !existing,
     devCode: devDisplay ? code : null,
     deliveryStatus: delivery.status,
@@ -257,14 +264,14 @@ export async function issueLoginCode(input: {
 export async function verifyLoginCode(
   email: string,
   code: string,
-  options: { createSession?: boolean } = {},
+  options: { createSession?: boolean; channel?: "EMAIL" | "SMS"; phone?: string } = {},
 ): Promise<{ ok: true; user: { id: string; name: string; email: string; role: string; roles: string[] }; created: boolean } | { ok: false; error: string; status: number }> {
   const norm = String(email ?? "").trim().toLowerCase();
   const digits = String(code ?? "").replace(/\D/g, "");
   if (!digits || digits.length !== 6) return { ok: false, error: "Enter the 6-digit code", status: 400 };
 
   const rows = await db.loginCode.findMany({
-    where: { email: norm, usedAt: null },
+    where: { email: norm, usedAt: null, channel: options.channel ?? "EMAIL", ...(options.channel === "SMS" ? { phone: options.phone } : {}) },
     orderBy: { createdAt: "desc" },
     take: 5,
   });
@@ -275,7 +282,7 @@ export async function verifyLoginCode(
   const actual = Buffer.from(live.code, "utf8");
   if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) {
     await db.loginCode.update({ where: { id: live.id }, data: { attempts: { increment: 1 } } });
-    return { ok: false, error: "That code doesn't match — check your email", status: 401 };
+    return { ok: false, error: "That code doesn't match — check your message", status: 401 };
   }
 
   // Claim the code atomically. Concurrent verification requests must not both
@@ -291,10 +298,11 @@ export async function verifyLoginCode(
   });
   if (claimed.count !== 1) return { ok: false, error: "That code was already used — request a new one", status: 401 };
 
-  // find-or-create the account (passwordless — no password ever)
+  // Email verification may create an account; SMS only signs into its owner.
   let user = await db.user.findUnique({ where: { email: norm } });
   let created = false;
   if (!user) {
+    if (options.channel === "SMS") return { ok: false, error: "Phone sign-in is unavailable for these details", status: 401 };
     const name = live.name?.trim() || norm.split("@")[0].replace(/[._-]+/g, " ").replace(/\b\w/g, (ch) => ch.toUpperCase());
     user = await db.user.create({
       data: { email: norm, name, phone: live.phone, role: "USER", roles: JSON.stringify(["USER"]), handle: await uniqueHandle(name), passwordHash: "otp" },

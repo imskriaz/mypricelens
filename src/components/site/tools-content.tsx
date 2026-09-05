@@ -19,7 +19,7 @@ export async function ToolsContent({ user, initialTab = "budget" }: { user: Tool
   const costSummary = user ? await getCostSummary(user.id) : null;
 
   return (
-    <div className="mx-auto max-w-3xl">
+    <div className="w-full min-w-0">
       <SmartToolsClient
         countries={countries.map((c) => ({ slug: c.slug, name: c.name, flag: c.flag, currencySymbol: c.currencySymbol }))}
         countrySlug={country.slug}

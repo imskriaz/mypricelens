@@ -67,7 +67,7 @@ export default async function ActivityPage({ params, searchParams }: Params) {
   ]);
 
   return (
-    <div className="mx-auto max-w-3xl space-y-4">
+    <div className="w-full min-w-0 space-y-5">
       <header>
         <h1 className="flex items-center gap-2 text-lg font-bold tracking-tight sm:text-xl">
           <Activity className="size-5 text-primary" /> {country.flag} Activity

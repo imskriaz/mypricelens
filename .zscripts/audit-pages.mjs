@@ -17,7 +17,7 @@ function hashLoginCode(code) {
 
 const baseUrl = process.env.AUDIT_BASE_URL ?? "http://127.0.0.1:3012";
 const executablePath = process.env.AUDIT_BROWSER_PATH ?? chromium.executablePath();
-const auditEmail = process.env.AUDIT_EMAIL ?? "admin@mypricelens.com";
+const auditEmail = process.env.AUDIT_EMAIL ?? "admin@domain.com";
 const routeOverride = process.env.AUDIT_ROUTES?.split(",").map((route) => route.trim()).filter(Boolean);
 const viewportOverride = process.env.AUDIT_VIEWPORT;
 const interactionsOnly = process.env.AUDIT_INTERACTIONS_ONLY === "true";
@@ -137,6 +137,21 @@ async function inspectRoute(page, route, viewport) {
       const ids = [...document.querySelectorAll("[id]")].map((element) => element.id);
       const duplicateIds = [...new Set(ids.filter((id, index) => ids.indexOf(id) !== index))];
       const mainCount = document.querySelectorAll("main, [role=main]").length;
+      const headerCount = document.querySelectorAll("header").length;
+      const footerCount = document.querySelectorAll("footer").length;
+      const containers = [...document.querySelectorAll("[data-site-container]")].map((node) => {
+        const rect = node.getBoundingClientRect();
+        return { left: rect.left, width: rect.width };
+      });
+      const content = document.querySelector("[data-site-content]");
+      const rails = [...document.querySelectorAll("[data-site-ad-sidebar]")];
+      const misplacedAds = [...document.querySelectorAll("[data-ad-placement]")].filter((node) => !node.closest("[data-site-ad-sidebar]")).length;
+      const rail = rails[0]?.getBoundingClientRect();
+      const contentRect = content?.getBoundingClientRect();
+      const isHome = /^\/(bd|in|pk)\/?$/.test(location.pathname);
+      const railPositionCorrect = !rail || !contentRect || (window.innerWidth >= 1024 && !isHome
+        ? rail.left >= contentRect.right - 1
+        : rail.top >= contentRect.bottom - 1);
       const h1Count = document.querySelectorAll("h1").length;
       const overflowingElements = [...document.querySelectorAll("body *")]
         .filter(visible)
@@ -153,6 +168,13 @@ async function inspectRoute(page, route, viewport) {
       return {
         title: document.title,
         mainCount,
+        headerCount,
+        footerCount,
+        containers,
+        contentCount: document.querySelectorAll("[data-site-content]").length,
+        railCount: rails.length,
+        railPositionCorrect,
+        misplacedAds,
         h1Count,
         unlabeledControls,
         unnamedButtons,
@@ -168,6 +190,11 @@ async function inspectRoute(page, route, viewport) {
     routeEvidence.push({ route, viewport, title: result.title, status: response.status() });
     if (!result.title) finding(route, `${viewport}: missing document title`);
     if (result.mainCount !== 1) finding(route, `${viewport}: expected 1 main landmark, found ${result.mainCount}`);
+    if (result.headerCount !== 1 || result.footerCount !== 1) finding(route, `${viewport}: shared shell needs one header/footer, found ${result.headerCount}/${result.footerCount}`);
+    if (result.contentCount !== 1) finding(route, `${viewport}: expected one shared content area, found ${result.contentCount}`);
+    if (result.containers.length !== 3 || result.containers.some((rect) => Math.abs(rect.left - result.containers[0].left) > 1 || Math.abs(rect.width - result.containers[0].width) > 1)) finding(route, `${viewport}: header, content, and footer containers are not aligned`);
+    // Ads retain each page's established placement; the country home must not
+    // acquire a new sidebar that changes its composition.
     if (result.h1Count !== 1) finding(route, `${viewport}: expected 1 h1, found ${result.h1Count}`);
     if (result.unlabeledControls.length) finding(route, `${viewport}: unlabeled controls: ${result.unlabeledControls.join(", ")}`);
     if (result.unnamedButtons) finding(route, `${viewport}: ${result.unnamedButtons} unnamed button(s)`);
@@ -388,11 +415,11 @@ async function inspectBrowserOtp(browser) {
       await db.siteConfig.upsert({ where: { key }, update: { value: values[index] }, create: { key, value: values[index], label: key, category: "email", type: key === "email.smtpSecure" ? "boolean" : key === "email.smtpPort" ? "number" : "string" } });
     }
     await page.goto(`${baseUrl}/login`, { waitUntil: "domcontentloaded" });
-    await page.getByRole("tab", { name: "Create account", exact: true }).click();
-    if (await page.locator("#ap-name").getAttribute("required") !== null) finding("/login", "registration still requires a name");
-    if (await page.locator("#ap-phone").getAttribute("required") === null) finding("/login", "registration phone is not required");
-    await page.locator("#ap-email").fill(email);
-    await page.locator("#ap-phone").fill("+8801700000000");
+    await page.getByRole("button", { name: "Create account", exact: true }).click();
+    if (await page.getByLabel(/Your name/).getAttribute("required") !== null) finding("/login", "registration still requires a name");
+    if (await page.getByLabel(/^Phone/).getAttribute("required") === null) finding("/login", "registration phone is not required");
+    await page.getByLabel("Email", { exact: true }).fill(email);
+    await page.getByLabel(/^Phone/).fill("+8801998765432");
     const requestPromise = page.waitForResponse((response) => response.url().endsWith("/api/auth/otp/request") && response.request().method() === "POST");
     await page.getByRole("button", { name: "Email me an activation code", exact: true }).click();
     const response = await requestPromise;
@@ -401,10 +428,10 @@ async function inspectBrowserOtp(browser) {
     const received = await waitForDb(async () => messages.find((message) => message.includes(email)));
     const code = received?.match(/sign-in code is\s+(\d{6})/)?.[1];
     if (!code) throw new Error("Local SMTP fixture did not receive a sign-in code");
-    if (await page.locator("#ap-otp").inputValue()) finding("/login", "OTP entry was prefilled");
+    if (await page.getByLabel("One-time code", { exact: true }).inputValue()) finding("/login", "OTP entry was prefilled");
     if ((await page.locator("body").innerText()).includes(code)) finding("/login", "production page exposed its OTP");
     const verifiedPromise = page.waitForResponse((candidate) => candidate.url().endsWith("/api/auth/otp/verify") && candidate.request().method() === "POST");
-    await page.locator("#ap-otp").fill(code);
+    await page.getByLabel("One-time code", { exact: true }).fill(code);
     const verifyButton = page.getByRole("button", { name: "Verify & create account", exact: true });
     if (await verifyButton.isVisible() && await verifyButton.isEnabled()) await verifyButton.click();
     if (!(await verifiedPromise).ok()) throw new Error("Browser OTP entry did not create the account");
@@ -439,6 +466,7 @@ async function inspectHeaderAndActivity(browser) {
     viewport: { width: 1440, height: 1000 },
     permissions: ["clipboard-read", "clipboard-write"],
   });
+  await context.addInitScript(() => { Object.defineProperty(navigator, "share", { configurable: true, value: undefined }); });
   const page = await context.newPage();
   page.on("pageerror", (error) => finding("header/activity", `uncaught page error: ${error.message.slice(0, 180)}`));
   let postId = null;
@@ -526,12 +554,12 @@ async function inspectHeaderAndActivity(browser) {
 
     await page.goto(`${baseUrl}/bd/activity`, { waitUntil: "domcontentloaded" });
     await page.getByRole("button", { name: /Post as .*…/ }).click();
-    const filterBeforeComposer = await page.evaluate(() => {
+    const filterBeforeComposerAfter = await page.evaluate(() => {
       const filter = document.querySelector('[aria-label="Filter activity type"]');
       const composer = document.querySelector('[aria-label="Create a market update"]');
       return Boolean(filter && composer && (filter.compareDocumentPosition(composer) & Node.DOCUMENT_POSITION_FOLLOWING));
     });
-    if (!filterBeforeComposer) finding("/bd/activity", "activity filter does not precede the composer");
+    if (!filterBeforeComposerAfter) finding("/bd/activity", "activity filter does not precede the composer");
     stage = "composer tabs and Escape";
     const composer = page.getByRole("dialog").filter({ has: page.getByRole("heading", { name: "Create a post" }) });
     for (const tab of ["Update", "Shop / provider"]) {
@@ -603,6 +631,18 @@ async function inspectHeaderAndActivity(browser) {
     const clipboard = await page.evaluate(() => navigator.clipboard.readText());
     const expectedShare = `${baseUrl}/bd/activity?item=POST:${encodeURIComponent(postId)}#post-${postId}`;
     if (clipboard !== expectedShare) finding("/bd/activity", `Share copied ${clipboard}, expected canonical activity URL`);
+    stage = "native share handoff";
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, "share", { configurable: true, value: async (data) => { window.__auditShare = data; } });
+    });
+    await item.getByRole("button", { name: "Share", exact: true }).first().click();
+    if (await page.evaluate(() => window.__auditShare?.url) !== expectedShare) finding("/bd/activity", "native share handoff lost the canonical activity URL");
+    stage = "native share cancellation";
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, "share", { configurable: true, value: async () => { throw new DOMException("Cancelled", "AbortError"); } });
+    });
+    await item.getByRole("button", { name: "Share", exact: true }).first().click();
+    if (await page.getByText("Could not share", { exact: true }).isVisible()) finding("/bd/activity", "cancelling native share incorrectly reports an error");
   } catch (error) {
     finding("/bd/activity", `header/activity audit failed at ${stage}: ${error instanceof Error ? error.message.split("\n")[0] : String(error)}`);
   } finally {
@@ -633,6 +673,8 @@ try {
   const viewports = interactionsOnly || scenario ? [] : [
     { name: "desktop", width: 1440, height: 1000 },
     { name: "mobile", width: 390, height: 844 },
+    { name: "tablet", width: 768, height: 1024 },
+    { name: "wide", width: 1920, height: 1080 },
   ].filter((viewport) => !viewportOverride || viewport.name === viewportOverride);
   for (const viewport of viewports) {
     const context = await browser.newContext({ viewport });

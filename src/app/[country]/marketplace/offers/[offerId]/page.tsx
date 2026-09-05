@@ -41,7 +41,7 @@ export default async function OfferDetailPage({ params }: Params) {
     : null;
 
   return (
-    <div className="mx-auto max-w-3xl space-y-5">
+    <div className="w-full min-w-0 space-y-5">
       {/* breadcrumbs */}
       <nav aria-label="Breadcrumb" className="flex items-center gap-1 text-xs text-muted-foreground">
         <Link href={`/${c.slug}`} className="hover:text-foreground">{country.flag} {country.name}</Link>

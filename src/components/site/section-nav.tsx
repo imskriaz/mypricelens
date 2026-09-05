@@ -21,7 +21,7 @@ export function MarketplaceTabs({
   action?: React.ReactNode;
 }) {
   return (
-    <div className="flex items-center justify-between gap-2 border-b pb-2">
+    <div data-page-tabs className="flex flex-wrap items-center justify-between gap-2 border-b pb-2">
       <div className="pl-scroll min-w-0 overflow-x-auto pb-1">
         <IconRail
           items={marketplaceSections.map(({ value, label, icon: Icon }) => ({ value, label, icon: <Icon className="size-4 shrink-0" aria-hidden />, href: `/${countrySlug}/marketplace/${value}` }))}
@@ -55,7 +55,7 @@ export function CommunityTabs({
   ];
 
   return (
-    <div className="flex items-center justify-between gap-2 border-b pb-2">
+    <div data-page-tabs className="flex flex-wrap items-center justify-between gap-2 border-b pb-2">
       <div className="pl-scroll min-w-0 overflow-x-auto pb-1">
         <IconRail items={sections.map(({ icon: Icon, ...item }) => ({ ...item, icon: <Icon className="size-4 shrink-0" aria-hidden /> }))} active={active} label="Community sections" />
       </div>

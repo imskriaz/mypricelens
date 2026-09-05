@@ -2,12 +2,13 @@ import type { Metadata } from "next";
 import { WifiOff } from "lucide-react";
 import { BrandMark } from "@/components/site/brand-mark";
 import { OfflineSnapshot, RetryOnlineLink } from "@/components/site/offline-snapshot";
+import { SiteFrame } from "@/components/site/site-frame";
 
 export const metadata: Metadata = { title: "Offline — PriceLens" };
 
 export default function OfflinePage() {
   return (
-    <main id="main-content" tabIndex={-1} className="flex min-h-screen flex-col items-center justify-center gap-4 bg-background px-4 py-8 text-center">
+    <SiteFrame publicOnly><div className="flex min-h-[60vh] flex-col items-center justify-center gap-4 py-8 text-center">
       <BrandMark className="size-16 rounded-2xl shadow-sm" />
       <div>
         <h1 className="flex items-center justify-center gap-2 text-xl font-bold tracking-tight">
@@ -21,6 +22,6 @@ export default function OfflinePage() {
         <RetryOnlineLink />
       </div>
       <OfflineSnapshot />
-    </main>
+    </div></SiteFrame>
   );
 }

@@ -36,7 +36,7 @@ export async function DashboardContent({ user }: { user: DashboardUser }) {
   const currencySymbol = ownedShops[0]?.country.currencySymbol ?? bdCountry?.currencySymbol ?? "৳";
 
   return (
-    <div className="mx-auto max-w-5xl px-4 py-8">
+    <div className="w-full min-w-0">
       {/* header */}
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">

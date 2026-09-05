@@ -9,7 +9,7 @@ import {
 import { useAuthModal } from "./auth-store";
 import { AuthPanel } from "./auth-panel";
 
-// Global sign-in modal — passwordless, reachable from any screen.
+// Global staged sign-in modal, reachable from any screen.
 // The /login URL still works and renders the same panel full-page.
 // Other modals can trigger it via the "pl:open-auth" window event.
 export function AuthModal() {
@@ -33,12 +33,12 @@ export function AuthModal() {
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-base">
             <BrandMark className="size-8 shrink-0 rounded-lg" />
-            {mode === "register" ? "Create your account" : "Sign in — no password"}
+            {mode === "register" ? "Create your account" : "Sign in"}
           </DialogTitle>
           <DialogDescription className="text-xs leading-relaxed">
             {mode === "register"
               ? "One email code activates your account — phone is the only required profile field; name is optional."
-              : "We email you a one-time code. No passwords anywhere on this site."}
+              : "Use your email or phone, with a one-time code or password."}
           </DialogDescription>
         </DialogHeader>
         <AuthPanel

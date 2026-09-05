@@ -416,6 +416,7 @@ async function seedAll() {
   await db.feedback.deleteMany();
   await db.userReport.deleteMany();
   await db.loginCode.deleteMany();
+  await db.authAttempt.deleteMany();
   await db.notification.deleteMany();
   await db.favorite.deleteMany();
   await db.producerBid.deleteMany();
@@ -461,7 +462,8 @@ async function seedAll() {
         bio: u.bio ?? null,
         avatarEmoji: u.avatarEmoji ?? "🙂",
         profilePublic: true,
-        passwordHash: "scrypt$pricelens-demo$78f50ed87059a526073e9ab9015862aa0b664e5cf650f2420597ee53ea23c98f5d49067eb08f5f466aaef0e1e4ad3c350500bf6fe98771a3b27c2e38a9ad2a5a",
+        // The explicitly disposable demo admin alone has a documented password.
+        passwordHash: u.email === DEMO_ACCOUNT_EMAIL ? "scrypt$pricelens-demo$78f50ed87059a526073e9ab9015862aa0b664e5cf650f2420597ee53ea23c98f5d49067eb08f5f466aaef0e1e4ad3c350500bf6fe98771a3b27c2e38a9ad2a5a" : "otp",
       },
     });
     users[u.email] = row.id;
@@ -1772,7 +1774,7 @@ async function seedAll() {
   }
   console.log("⚙️ Site config seeded");
 
-  console.log("\n✅ Done. Sign-in is passwordless — request a code for any of these emails:");
+  console.log("\n✅ Done. Request an email code to sign in. Only the demo admin also has a demo password:");
   console.log(`   ${DEMO_ACCOUNT_EMAIL} (ALL roles — customer + admin + shop owner + producer)`);
   console.log("   New emails create an account after a delivered one-time code (local development may display it only when explicitly enabled).");
 }

@@ -41,16 +41,14 @@ model Country {
 
 // ---------------------------------------------------------------------------
 // Users & sessions (community members + admins)
-// Auth is PASSWORDLESS: sign-in codes are emailed (see LoginCode). The
-// passwordHash column is kept only for legacy seeded rows — no password
-// field exists anywhere in the UI.
+// Accounts support email/phone OTP and optional password credentials.
 // ---------------------------------------------------------------------------
 model User {
   id                 String             @id @default(cuid())
   email              String             @unique
   name               String
   phone              String?
-  passwordHash       String             @default("otp") // legacy column — passwordless auth
+  passwordHash       String             @default("otp") // "otp" means no password has been set
   role               String             @default("USER") // ACTIVE role — what the user operates as right now
   roles              String             @default("[\"USER\"]") // JSON array — every granted role (same user can be customer + admin + shopowner + producer)
   handle             String?            @unique // public profile handle, e.g. /u/rahim
@@ -111,6 +109,7 @@ model Session {
 model LoginCode {
   id        String    @id @default(cuid())
   email     String
+  channel   String    @default("EMAIL") // EMAIL | SMS
   code      String // HMAC-SHA256 digest of the 6-digit code
   purpose   String    @default("LOGIN") // LOGIN | GUEST_CONFIRM
   name      String? // account details carried for new users
@@ -121,6 +120,15 @@ model LoginCode {
   createdAt DateTime  @default(now())
 
   @@index([email, createdAt])
+}
+
+// Durable password reservations: account email and phone share one budget.
+model AuthAttempt {
+  id        String   @id @default(cuid())
+  subject   String
+  createdAt DateTime @default(now())
+
+  @@index([subject, createdAt])
 }
 
 // ---------------------------------------------------------------------------

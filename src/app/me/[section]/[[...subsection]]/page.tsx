@@ -62,7 +62,8 @@ export default async function MePage({ params }: { params: Promise<{ section: st
   const trust = trustCountry ? (await getReporterTrustFull(trustCountry)).get(user.id) ?? null : null;
 
   return (
-    <div className={`mx-auto ${activeTab === "dashboard" ? "max-w-5xl" : "max-w-3xl"}`}>
+    <div className="w-full min-w-0 space-y-5">
+      <AccountTabs activeTab={activeTab} />
       {activeTab === "activity" ? <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <span className="flex size-12 items-center justify-center rounded-2xl bg-primary/10 text-lg font-bold text-primary">
@@ -82,8 +83,6 @@ export default async function MePage({ params }: { params: Promise<{ section: st
         </div>
         <DashRoleSwitch currentRole={user.role} grantedRoles={user.roles} />
       </div> : null}
-
-      <AccountTabs activeTab={activeTab} />
 
       {activeTab === "dashboard" ? <DashboardContent user={user} /> : null}
       {activeTab === "tools" ? <ToolsContent user={user} initialTab={toolsTab} /> : null}

@@ -30,7 +30,7 @@ export default async function ProfilePage({ params }: Params) {
   const trustLevel = profile.trust?.level ?? "NEW";
 
   return (
-    <SiteFrame><main id="main-content" tabIndex={-1} className="mx-auto w-full max-w-3xl space-y-5">
+    <SiteFrame><div className="w-full space-y-5">
       {/* header card */}
       <div className="rounded-2xl border bg-card p-4 shadow-sm sm:p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
@@ -129,7 +129,7 @@ export default async function ProfilePage({ params }: Params) {
         </Link>
         .
       </p>
-    </main></SiteFrame>
+    </div></SiteFrame>
   );
 }
 

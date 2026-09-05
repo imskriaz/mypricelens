@@ -22,7 +22,7 @@ export function Footer({
   const t = makeT(lang);
   return (
     <footer className="mt-auto border-t bg-muted/30">
-      <div className="mx-auto w-full max-w-7xl px-3 py-8 sm:px-4">
+      <div data-site-container className="mx-auto w-full max-w-6xl px-3 py-8 sm:px-4">
         <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
           <div>
             <div className="flex items-center gap-2 font-bold">

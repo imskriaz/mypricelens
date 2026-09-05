@@ -5,7 +5,6 @@ import { BadgeCheck, Search, ShieldCheck, Users } from "lucide-react";
 import { getCountry } from "@/lib/market";
 import { getCommunityDirectory } from "@/lib/social";
 import { CommunityGrid } from "@/components/site/community-grid";
-import { AdSlot } from "@/components/site/ad-slot";
 import { makeT } from "@/lib/i18n";
 import { getLang } from "@/lib/i18n-server";
 import { getCurrentUser } from "@/lib/auth";
@@ -40,7 +39,7 @@ export default async function CommunityPage({ params, searchParams }: Params) {
   const members = await getCommunityDirectory(country.id, { q, viewerId: viewer?.id });
 
   return (
-    <div className="mx-auto max-w-4xl space-y-5">
+    <div className="w-full min-w-0 space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="flex items-center gap-2 text-lg font-bold tracking-tight sm:text-xl">
@@ -89,7 +88,6 @@ export default async function CommunityPage({ params, searchParams }: Params) {
         ))}
       </div>
 
-      <AdSlot placement="trends-mid" variant="banner" />
 
       <p className="text-center text-[11px] text-muted-foreground">
         {t("common.viewAll")} community prices on any{" "}

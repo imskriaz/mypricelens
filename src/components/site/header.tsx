@@ -544,7 +544,7 @@ export function Header({
           Maintenance mode — data may be stale. See /admin/config.
         </div>
       ) : null}
-      <div className="mx-auto flex h-14 w-full max-w-7xl items-center gap-1 px-3 sm:px-4">
+      <div data-site-container className="mx-auto flex h-14 w-full max-w-6xl items-center gap-1 px-3 sm:px-4">
         {/* logo */}
         <Link href={`/${c}`} className="flex items-center gap-2 font-bold tracking-tight">
           <BrandMark className="size-8 shrink-0 drop-shadow-sm" />

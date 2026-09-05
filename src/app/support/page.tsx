@@ -31,7 +31,7 @@ export async function SupportContent({ user, page = "account support" }: { user:
     : [];
 
   return (
-    <div className="mx-auto max-w-2xl px-4 py-8">
+    <div className="w-full min-w-0 space-y-5">
       <div className="mb-6">
         <h1 className="text-xl font-bold tracking-tight sm:text-2xl">Support &amp; tickets</h1>
         <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
@@ -108,7 +108,7 @@ export default async function SupportPage() {
   const [user, hdrs] = await Promise.all([getCurrentUser(), headers()]);
   if (!user) {
     const page = (hdrs.get("referer") ?? "support page").slice(0, 120);
-    return <SiteFrame><SupportContent user={null} page={page} /></SiteFrame>;
+    return <SiteFrame><div>{<SupportContent user={null} page={page} />}</div></SiteFrame>;
   }
-  return <SiteFrame><SupportContent user={user} /></SiteFrame>;
+  return <SiteFrame><div><SupportContent user={user} /></div></SiteFrame>;
 }

@@ -6,14 +6,14 @@
 import { db } from "./db";
 
 export const AD_PLACEMENTS = [
-  { key: "products-top", label: "Products — top banner" },
-  { key: "products-mid", label: "Products — in-list card" },
+  { key: "products-top", label: "Products — sidebar first slot" },
+  { key: "products-mid", label: "Products — sidebar second slot" },
   { key: "product-aside", label: "Product page — aside" },
   { key: "cart-aside", label: "Cart — aside" },
-  { key: "trends-mid", label: "Trends — mid banner" },
-  { key: "market-top", label: "Market — top banner" },
-  { key: "providers-mid", label: "Providers — mid card" },
-  { key: "home-mid", label: "Home — mid banner" },
+  { key: "trends-mid", label: "Trends, activity and people — sidebar" },
+  { key: "market-top", label: "Services and offers — sidebar" },
+  { key: "providers-mid", label: "Community — sidebar" },
+  { key: "home-mid", label: "Home and shared pages — sidebar" },
 ] as const;
 
 export type AdPlacement = (typeof AD_PLACEMENTS)[number]["key"];

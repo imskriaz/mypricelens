@@ -10,7 +10,7 @@ import { BrandMark } from "@/components/site/brand-mark";
 
 export const metadata: Metadata = {
   title: "Sign in",
-  description: "Passwordless sign-in — we email you a one-time code. New here? Create an account with the same ease, no passwords anywhere.",
+  description: "Sign in with email or phone using a one-time code or password, or create a PriceLens account.",
 };
 
 export default async function LoginPage() {
@@ -18,7 +18,7 @@ export default async function LoginPage() {
   if (user) redirect("/me/activity");
 
   return (
-    <SiteFrame><main id="main-content" tabIndex={-1} className="mx-auto flex min-h-[60vh] w-full max-w-md flex-col justify-center px-4 py-10">
+    <SiteFrame><div className="mx-auto flex min-h-[60vh] w-full max-w-md flex-col justify-center py-10">
       <Link href="/" className="mb-6 flex items-center justify-center gap-2 text-lg font-bold">
         <BrandMark className="size-9 shrink-0 drop-shadow-sm" />
         PriceLens
@@ -28,7 +28,7 @@ export default async function LoginPage() {
           <KeyRound className="size-4.5 text-primary" /> Sign in or create an account
         </h1>
         <p className="mt-0.5 mb-4 text-sm text-muted-foreground">
-          Choose email or phone, then use a one-time code or password. Demo access is prefilled for local development.
+          Choose email or phone, then use a one-time code or password.
         </p>
         <Suspense>
           <AuthPanel initialMode="login" />
@@ -41,6 +41,6 @@ export default async function LoginPage() {
         <span aria-hidden>·</span>
         <Link href="/admin" className="hover:text-foreground">Admin console</Link> uses the same sign-in.
       </p>
-    </main></SiteFrame>
+    </div></SiteFrame>
   );
 }

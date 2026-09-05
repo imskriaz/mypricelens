@@ -41,7 +41,7 @@ export default async function CommunityOverviewPage({ params }: Params) {
   ];
 
   return (
-    <div className="mx-auto max-w-5xl space-y-5">
+    <div className="w-full min-w-0 space-y-5">
       <header className="relative overflow-hidden rounded-3xl border bg-card p-5 sm:p-7">
         <div className="absolute -right-16 -top-20 size-56 rounded-full bg-primary/10 blur-3xl" aria-hidden />
         <div className="relative max-w-2xl">

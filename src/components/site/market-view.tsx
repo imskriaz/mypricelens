@@ -5,7 +5,6 @@ import { BadgeCheck, Boxes, MapPin, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { fmtMoney } from "@/lib/format";
 import { useUiModal } from "./modal-store";
-import { AdSlot } from "./ad-slot";
 
 export type ServiceCard = {
   id: string;
@@ -137,7 +136,6 @@ export function ServicesList({
         </div>
       )}
 
-      <AdSlot placement="providers-mid" variant="card" className="md:col-span-2" />
     </div>
   );
 }

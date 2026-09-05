@@ -31,7 +31,7 @@ export function ActivityToolbar({ countrySlug, view, kind }: { countrySlug: stri
   };
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-2">
+    <div data-page-tabs className="flex flex-wrap items-center justify-between gap-2 border-b pb-2">
       <div className="pl-scroll min-w-0 overflow-x-auto pb-1">
         <IconRail
           label="Activity views"

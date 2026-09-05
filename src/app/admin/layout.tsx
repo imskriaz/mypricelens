@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { db } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { AdminShell } from "@/components/admin/shell";
+import { SiteFrame } from "@/components/site/site-frame";
 
 export const metadata: Metadata = {
   title: "Admin console",
@@ -31,5 +32,5 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     "/admin/support": activeTickets,
   };
 
-  return <AdminShell adminName={user.name} badges={badges}>{children}</AdminShell>;
+  return <SiteFrame><AdminShell adminName={user.name} badges={badges}>{children}</AdminShell></SiteFrame>;
 }

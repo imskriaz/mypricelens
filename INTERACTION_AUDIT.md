@@ -6,15 +6,24 @@ API route, persistence boundary, and the project-owned local PostgreSQL runtime.
 
 ## Current verdict
 
-The current source inventory contains **30 page routes and 60 API routes**.
+The route and action inventory below is being refreshed for the expanded shared
+layout and four-method authentication requirements.
 Repeated rows/cards use shared action components, so the interaction inventory
 below records each reusable action family once and verifies representative
 instances plus its database/API contract.
 
-Release certification is pending. The rebuilt production browser audit rendered
-72 route/viewport combinations without the earlier icon-serialization HTTP 500s.
-It found shared-shell hydration errors, an OTP browser-session assertion failure,
-and an Activity interaction timeout. These remain under investigation.
+Release certification is pending. The most recent production browser audit
+rendered 72 route/viewport combinations. The previous hydration and email OTP
+session failures did not recur; duplicate main landmarks on login/profile pages
+and a native-share versus clipboard test mismatch remained. Source corrections
+are underway and are not yet certified against a new build.
+
+The later user requests add a common header/footer, consistent content/tab
+widths and sidebar ads, plus staged email/phone OTP and password login. Review
+of commit `330f7a8` found incomplete phone login wiring, a seed password applied
+too broadly, and the wrong default admin email. The corrective milestone must
+prove all four methods and use the requested `admin@domain.com` account before
+these requirements can be called complete.
 
 Social identities use one accountable user with distinct country-level shop and
 provider entities. Comments and reactions accept owned/approved entities across
@@ -102,7 +111,8 @@ share one selection across the header, composer, and comment/reaction areas.
 
 ## API inventory and effects
 
-All 60 handlers were mapped. Grouping is for readability; paths are exact.
+The original handlers are mapped below. The authentication expansion adds
+password and phone delivery contracts; the final inventory must include them.
 
 | Family | Routes | Reads/writes |
 | --- | --- | --- |
@@ -180,8 +190,8 @@ green, the mutation audits leave no residue, and the commit is pushed.
 | `npm run audit:provenance` | Pass: simulation isolation, fresh public sources, separate reports, disabled live defaults. |
 | `npm run audit:workflows` | Pass: claims, services, exchange, notifications and email states. |
 | `npm run audit:mobile-api` | Pass against packaged runtime. |
-| `npm run audit:web` | 72 rendered combinations, no earlier HTTP 500s. Failed on shared-shell hydration, OTP session assertion, and Activity timeout; final rerun required. |
-| Git milestone commit + upstream push | Pending all green gates. |
+| `npm run audit:web` | Latest 72 combinations: duplicate main landmarks on login/profile and native-share test mismatch. Four-width shell checks and revised auth checks are pending a fresh build. |
+| Git milestone commit + upstream push | `330f7a8` pushed, but its completion wording overstated validation. Follow-up fixes and full certification remain pending. |
 
 ## Release plan
 

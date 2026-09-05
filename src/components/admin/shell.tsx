@@ -35,9 +35,9 @@ export function AdminShell({
   const pathname = usePathname();
 
   return (
-    <div className="flex min-h-screen flex-col bg-muted/30">
+    <div className="flex min-w-0 flex-col rounded-xl border bg-muted/30">
       {/* top bar */}
-      <header className="sticky top-0 z-40 border-b bg-background">
+      <div className="border-b bg-background">
         <div className="flex h-13 items-center gap-3 px-4 py-2">
           <Link href="/admin" className="flex items-center gap-2 font-bold">
             <BrandMark className="size-7 shrink-0" />
@@ -81,7 +81,7 @@ export function AdminShell({
             );
           })}
         </nav>
-      </header>
+      </div>
 
       <div className="flex flex-1">
         {/* sidebar — fixed while the content scrolls */}
@@ -125,7 +125,7 @@ export function AdminShell({
           </div>
         </aside>
 
-        <main id="main-content" tabIndex={-1} className="min-w-0 flex-1 p-4 sm:p-6">{children}</main>
+        <div className="min-w-0 flex-1 p-4 sm:p-6">{children}</div>
       </div>
     </div>
   );
