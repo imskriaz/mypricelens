@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
@@ -25,15 +25,39 @@ export function IconRail({
   className?: string;
 }) {
   const [revealed, setRevealed] = useState<string | null>(null);
+  // Keep the active label alive while the pointer crosses a trigger's
+  // expanding hit area. Without a small grace period, the rail can collapse
+  // between mouseleave/mouseenter events (most noticeably on the last item).
+  const revealTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const visible = revealed ?? active;
+
+  const cancelRevealClose = () => {
+    if (revealTimer.current) {
+      clearTimeout(revealTimer.current);
+      revealTimer.current = null;
+    }
+  };
+
+  const closeRevealSoon = () => {
+    cancelRevealClose();
+    revealTimer.current = setTimeout(() => {
+      setRevealed(null);
+      revealTimer.current = null;
+    }, 280);
+  };
+
+  useEffect(() => () => {
+    if (revealTimer.current) clearTimeout(revealTimer.current);
+  }, []);
 
   return (
     <nav
       aria-label={label}
       className={cn("pl-scroll flex w-max items-center gap-0.5 rounded-full border bg-card/95 p-1 shadow-sm", className)}
-      onMouseLeave={() => setRevealed(null)}
+      onMouseEnter={cancelRevealClose}
+      onMouseLeave={closeRevealSoon}
       onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setRevealed(null);
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) closeRevealSoon();
       }}
     >
       {items.map(({ value, label: itemLabel, href, icon, count }) => {
@@ -46,8 +70,8 @@ export function IconRail({
             aria-current={selected ? "page" : undefined}
             aria-label={itemLabel}
             title={itemLabel}
-            onMouseEnter={() => setRevealed(value)}
-            onFocus={() => setRevealed(value)}
+            onMouseEnter={() => { cancelRevealClose(); setRevealed(value); }}
+            onFocus={() => { cancelRevealClose(); setRevealed(value); }}
             className={cn(
               "group/rail-item flex min-h-11 items-center justify-center overflow-hidden rounded-full px-3 text-[12px] font-semibold outline-none transition-[color,background-color,box-shadow] focus-visible:ring-2 focus-visible:ring-ring",
               selected

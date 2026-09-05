@@ -435,9 +435,19 @@ export function Header({
     if (megaTimer.current) clearTimeout(megaTimer.current);
     setMegaPanel(panel);
   };
+  const cancelMegaClose = () => {
+    if (megaTimer.current) {
+      clearTimeout(megaTimer.current);
+      megaTimer.current = null;
+    }
+  };
   const closeMegaSoon = () => {
-    if (megaTimer.current) clearTimeout(megaTimer.current);
-    megaTimer.current = setTimeout(() => { setMegaPanel(null); setNavReveal(null); }, 180);
+    cancelMegaClose();
+    // The flyout is separated from its trigger by a small visual gutter, and
+    // the trigger labels animate their width. Keep the state alive long enough
+    // for a real pointer/focus transition instead of collapsing/resetting the
+    // navigation while the pointer crosses that gap.
+    megaTimer.current = setTimeout(() => { setMegaPanel(null); setNavReveal(null); megaTimer.current = null; }, 280);
   };
 
   // close the mega panel when clicking anywhere outside the header
@@ -647,10 +657,10 @@ export function Header({
         <nav
           className="relative hidden items-center gap-0.5 rounded-full border bg-card/70 p-1 shadow-sm lg:flex"
           aria-label="Main"
+          onMouseEnter={cancelMegaClose}
           onBlur={(event) => {
             if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
-              setMegaPanel(null);
-              setNavReveal(null);
+              closeMegaSoon();
             }
           }}
           onKeyDown={(event) => {
@@ -668,9 +678,9 @@ export function Header({
               <div
                 key={n.href}
                 className="relative"
-                onMouseEnter={() => { setNavReveal(n.href); if (mega && n.panel) openMegaNow(n.panel); else setMegaPanel(null); }}
-                onMouseLeave={n.panel ? closeMegaSoon : () => setNavReveal(null)}
-                onFocus={() => { setNavReveal(n.href); if (mega && n.panel) openMegaNow(n.panel); else setMegaPanel(null); }}
+                onMouseEnter={() => { cancelMegaClose(); setNavReveal(n.href); if (mega && n.panel) openMegaNow(n.panel); else setMegaPanel(null); }}
+                onMouseLeave={closeMegaSoon}
+                onFocus={() => { cancelMegaClose(); setNavReveal(n.href); if (mega && n.panel) openMegaNow(n.panel); else setMegaPanel(null); }}
               >
                 <Link
                   href={n.href}
