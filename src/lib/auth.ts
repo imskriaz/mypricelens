@@ -4,7 +4,7 @@ import { cookies, headers } from "next/headers";
 import { db } from "./db";
 import { sendEmail } from "./email";
 import { isLocalAccountEmail } from "./local-account";
-import { verifyPassword } from "./password";
+import { hashPassword, verifyPassword } from "./password";
 import { findPhoneUser, normalizePhone } from "./phone";
 import { sendLoginSms } from "./sms";
 export { hashPassword } from "./password";
@@ -179,12 +179,16 @@ export async function issueLoginCode(input: {
   email: string;
   name?: string;
   phone?: string;
+  password?: string;
+  passwordConfirmation?: string;
   purpose?: "LOGIN" | "GUEST_CONFIRM";
   devDisplay?: boolean;
   channel?: "EMAIL" | "SMS";
 }): Promise<IssuedCode | { ok: false; error: string; status: number }> {
   const email = String(input.email ?? "").trim().toLowerCase();
   const name = String(input.name ?? "").trim();
+  const password = typeof input.password === "string" ? input.password : "";
+  const passwordConfirmation = typeof input.passwordConfirmation === "string" ? input.passwordConfirmation : "";
   const phone = input.phone ? normalizePhone(input.phone) : null;
   const channel = input.channel ?? "EMAIL";
   const purpose = input.purpose ?? "LOGIN";
@@ -192,6 +196,11 @@ export async function issueLoginCode(input: {
 
   if (!/^\S+@\S+\.\S+$/.test(email)) return { ok: false, error: "Enter a valid email", status: 400 };
   if (name && name.length < 2) return { ok: false, error: "Name is too short", status: 400 };
+  if (password && !name) return { ok: false, error: "Name is required to create an account", status: 400 };
+  if (password && (password.length < 6 || password.length > 256)) return { ok: false, error: "Password must be at least 6 characters", status: 400 };
+  if (password || passwordConfirmation) {
+    if (!password || password !== passwordConfirmation) return { ok: false, error: "Passwords do not match", status: 400 };
+  }
 
   const existing = await db.user.findUnique({ where: { email } });
   if (existing && !existing.active) return { ok: false, error: "This account is disabled", status: 403 };
@@ -201,6 +210,9 @@ export async function issueLoginCode(input: {
   }
   if (channel === "SMS" && (!existing || !phone || (await findPhoneUser(phone))?.id !== existing.id)) return { ok: false, error: "Phone sign-in is unavailable for these details", status: 401 };
 
+  // Derive the password before opening the reservation transaction so the
+  // expensive scrypt work never holds the per-email advisory lock.
+  const registrationPasswordHash = !existing && password ? await hashPassword(password) : null;
   const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
   const loginCode = await db.$transaction(async (tx) => {
     // Serialize reservations for this address across app processes. Replaced
@@ -221,6 +233,7 @@ export async function issueLoginCode(input: {
         purpose,
         name: existing ? existing.name : name || null,
         phone: channel === "SMS" ? phone : existing ? existing.phone : phone,
+        passwordHash: registrationPasswordHash,
         expiresAt: new Date(Date.now() + CODE_MINUTES * 60 * 1000),
       },
     });
@@ -305,7 +318,7 @@ export async function verifyLoginCode(
     if (options.channel === "SMS") return { ok: false, error: "Phone sign-in is unavailable for these details", status: 401 };
     const name = live.name?.trim() || norm.split("@")[0].replace(/[._-]+/g, " ").replace(/\b\w/g, (ch) => ch.toUpperCase());
     user = await db.user.create({
-      data: { email: norm, name, phone: live.phone, role: "USER", roles: JSON.stringify(["USER"]), handle: await uniqueHandle(name), passwordHash: "otp" },
+      data: { email: norm, name, phone: live.phone, role: "USER", roles: JSON.stringify(["USER"]), handle: await uniqueHandle(name), passwordHash: live.passwordHash ?? "otp" },
     });
     created = true;
   } else if (!user.active) {

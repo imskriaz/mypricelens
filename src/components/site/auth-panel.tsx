@@ -37,6 +37,7 @@ export function AuthPanel({ next, onDone, initialMode = "login", initialEmail, i
   const [phone, setPhone] = useState("");
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
+  const [passwordConfirmation, setPasswordConfirmation] = useState("");
   const [code, setCode] = useState("");
   const [codeTarget, setCodeTarget] = useState<{ email: string } | { phone: string }>({ email: "" });
   const [busy, setBusy] = useState(false);
@@ -60,6 +61,7 @@ export function AuthPanel({ next, onDone, initialMode = "login", initialEmail, i
     setMethod("email-otp");
     setCode("");
     setPassword("");
+    setPasswordConfirmation("");
     setError("");
     setDevelopmentCode(false);
   }
@@ -76,6 +78,10 @@ export function AuthPanel({ next, onDone, initialMode = "login", initialEmail, i
   async function submitDetails(event: React.FormEvent) {
     event.preventDefault();
     if (pending.current) return;
+    if (isRegister && password !== passwordConfirmation) {
+      setError("Passwords do not match.");
+      return;
+    }
     pending.current = true;
     setBusy(true);
     setError("");
@@ -86,7 +92,7 @@ export function AuthPanel({ next, onDone, initialMode = "login", initialEmail, i
         headers: { "content-type": "application/json" },
         body: JSON.stringify(passwordMethod ? { ...identifier, password } : {
           ...identifier,
-          ...(isRegister ? { phone: phone.trim(), name: name.trim() || undefined } : {}),
+          ...(isRegister ? { phone: phone.trim(), name: name.trim(), password, passwordConfirmation } : {}),
         }),
       });
       const result = await response.json();
@@ -154,7 +160,7 @@ export function AuthPanel({ next, onDone, initialMode = "login", initialEmail, i
         </button>)}
       </div>
     </div> : <form onSubmit={step === "code" ? verify : submitDetails} className="space-y-3" aria-busy={busy}>
-      {!isRegister || step === "code" ? <Button type="button" variant="ghost" size="sm" disabled={busy} className="h-auto max-w-full justify-start px-0 text-xs text-muted-foreground" onClick={() => { setStep(step === "code" ? "details" : "choose"); setCode(""); setPassword(""); setError(""); setDevelopmentCode(false); }}>
+      {!isRegister || step === "code" ? <Button type="button" variant="ghost" size="sm" disabled={busy} className="h-auto max-w-full justify-start px-0 text-xs text-muted-foreground" onClick={() => { setStep(step === "code" ? "details" : "choose"); setCode(""); setPassword(""); setPasswordConfirmation(""); setError(""); setDevelopmentCode(false); }}>
         <ArrowLeft className="size-3 shrink-0" /> {step === "code" ? "Change sign-in details" : "Change sign-in method"}
       </Button> : null}
 
@@ -166,16 +172,28 @@ export function AuthPanel({ next, onDone, initialMode = "login", initialEmail, i
         <div className="space-y-1.5"><Label htmlFor={`${id}-code`}>Sign-in code</Label><OtpCodeInput id={`${id}-code`} value={code} onChange={setCode} disabled={busy} /></div>
       </> : <>
         <p className="text-sm font-semibold">{isRegister ? "Your account details" : selected.label}</p>
-        {isRegister && <div className="space-y-1"><Label htmlFor={`${id}-name`}>Your name <span className="font-normal text-muted-foreground">(optional)</span></Label><Input id={`${id}-name`} value={name} onChange={(event) => setName(event.target.value)} autoComplete="name" disabled={busy} /></div>}
-        <div className="space-y-1"><Label htmlFor={`${id}-identifier`}>{phoneMethod ? "Phone" : "Email"}</Label><Input id={`${id}-identifier`} type={phoneMethod ? "tel" : "email"} value={phoneMethod ? phone : email} onChange={(event) => phoneMethod ? setPhone(event.target.value) : setEmail(event.target.value)} autoComplete={passwordMethod ? "username" : phoneMethod ? "tel" : "email"} placeholder={phoneMethod ? "+880 1XXX-XXXXXX" : "you@example.com"} aria-describedby={phoneMethod ? `${id}-phone-help` : undefined} required disabled={busy} /></div>
-        {isRegister && <div className="space-y-1"><Label htmlFor={`${id}-phone`}>Phone <span className="font-normal text-muted-foreground">(required)</span></Label><Input id={`${id}-phone`} type="tel" value={phone} onChange={(event) => setPhone(event.target.value)} autoComplete="tel" placeholder="+880 1XXX-XXXXXX" aria-describedby={`${id}-phone-help`} required disabled={busy} /></div>}
-        {(phoneMethod || isRegister) && <p id={`${id}-phone-help`} className="text-xs text-muted-foreground">Include your country code, starting with +.</p>}
+        {isRegister ? <>
+          <div className="space-y-1"><Label htmlFor={`${id}-name`}>Your name <span className="font-normal text-muted-foreground">(required)</span></Label><Input id={`${id}-name`} value={name} onChange={(event) => setName(event.target.value)} autoComplete="name" required disabled={busy} /></div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1"><Label htmlFor={`${id}-email`}>Email <span className="font-normal text-muted-foreground">(required)</span></Label><Input id={`${id}-email`} type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" placeholder="you@example.com" required disabled={busy} /></div>
+            <div className="space-y-1"><Label htmlFor={`${id}-phone`}>Phone <span className="font-normal text-muted-foreground">(required)</span></Label><Input id={`${id}-phone`} type="tel" value={phone} onChange={(event) => setPhone(event.target.value)} autoComplete="tel" placeholder="+880 1XXX-XXXXXX" aria-describedby={`${id}-phone-help`} required disabled={busy} /></div>
+          </div>
+          <p id={`${id}-phone-help`} className="text-xs text-muted-foreground">Include your country code, starting with +.</p>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1"><Label htmlFor={`${id}-password`}>Password <span className="font-normal text-muted-foreground">(required)</span></Label><Input id={`${id}-password`} type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="new-password" minLength={6} required disabled={busy} /></div>
+            <div className="space-y-1"><Label htmlFor={`${id}-password-confirmation`}>Confirm password <span className="font-normal text-muted-foreground">(required)</span></Label><Input id={`${id}-password-confirmation`} type="password" value={passwordConfirmation} onChange={(event) => setPasswordConfirmation(event.target.value)} autoComplete="new-password" minLength={6} required disabled={busy} aria-invalid={Boolean(passwordConfirmation && passwordConfirmation !== password)} aria-describedby={passwordConfirmation && passwordConfirmation !== password ? `${id}-password-help` : undefined} /></div>
+          </div>
+          {passwordConfirmation && passwordConfirmation !== password && <p id={`${id}-password-help`} className="text-xs text-destructive">Passwords do not match.</p>}
+        </> : <>
+          <div className="space-y-1"><Label htmlFor={`${id}-identifier`}>{phoneMethod ? "Phone" : "Email"}</Label><Input id={`${id}-identifier`} type={phoneMethod ? "tel" : "email"} value={phoneMethod ? phone : email} onChange={(event) => phoneMethod ? setPhone(event.target.value) : setEmail(event.target.value)} autoComplete={passwordMethod ? "username" : phoneMethod ? "tel" : "email"} placeholder={phoneMethod ? "+880 1XXX-XXXXXX" : "you@example.com"} aria-describedby={phoneMethod ? `${id}-phone-help` : undefined} required disabled={busy} /></div>
+          {(phoneMethod || isRegister) && <p id={`${id}-phone-help`} className="text-xs text-muted-foreground">Include your country code, starting with +.</p>}
+        </>}
         {passwordMethod ? <div className="space-y-1"><Label htmlFor={`${id}-password`}>Password</Label><Input id={`${id}-password`} type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" required disabled={busy} /></div>
           : <p className="text-xs text-muted-foreground">{isRegister ? "We’ll email a code to verify your email and create your account." : phoneMethod ? "We’ll text a one-time code to your account’s phone number." : "We’ll email a one-time code to your account."}</p>}
       </>}
 
       {error && <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-xs text-destructive">{error}</p>}
-      <Button type="submit" className="w-full rounded-full" disabled={busy || (step === "code" ? code.length !== 6 : !(phoneMethod ? phone.trim() : email.trim()) || (isRegister && !phone.trim()) || (passwordMethod && !password))}>
+      <Button type="submit" className="w-full rounded-full" disabled={busy || (step === "code" ? code.length !== 6 : isRegister ? !name.trim() || !email.trim() || !phone.trim() || !password || !passwordConfirmation : !(phoneMethod ? phone.trim() : email.trim()) || (passwordMethod && !password))}>
         {busy ? <Loader2 className="size-4 animate-spin" aria-hidden /> : passwordMethod || step === "code" ? <KeyRound className="size-4" aria-hidden /> : <Send className="size-4" aria-hidden />}
         {busy ? "Please wait…" : step === "code" ? isRegister ? "Verify & create account" : "Verify & sign in" : passwordMethod ? "Sign in with password" : isRegister ? "Email me an activation code" : phoneMethod ? "Text me a sign-in code" : "Email me a sign-in code"}
       </Button>

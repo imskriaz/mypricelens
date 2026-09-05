@@ -24,6 +24,8 @@ export async function POST(req: Request) {
       email: body.email,
       name: body.name,
       phone: body.phone,
+      password: body.password,
+      passwordConfirmation: body.passwordConfirmation,
       purpose: "LOGIN",
       devDisplay,
     });

@@ -114,6 +114,7 @@ model LoginCode {
   purpose   String    @default("LOGIN") // LOGIN | GUEST_CONFIRM
   name      String? // account details carried for new users
   phone     String?
+  passwordHash String? // hashed registration password, applied only after OTP verification
   attempts  Int       @default(0)
   expiresAt DateTime
   usedAt    DateTime?
