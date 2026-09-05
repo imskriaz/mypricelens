@@ -11,9 +11,8 @@ export async function POST(req: NextRequest) {
     const productId = String(body.productId ?? "");
     if (!productId) return NextResponse.json({ error: "Missing product" }, { status: 400 });
 
-    const exists = await db.product.findUnique({ where: { id: productId }, select: { id: true } });
-    if (!exists) return NextResponse.json({ error: "Unknown product" }, { status: 404 });
-
+    // Upsert is atomic and enforces the Product FK on create. Avoid the
+    // previous existence read so every impression uses one database round trip.
     if (type === "view") {
       await db.productMetric.upsert({
         where: { productId },
@@ -28,7 +27,12 @@ export async function POST(req: NextRequest) {
       });
     }
     return NextResponse.json({ ok: true });
-  } catch {
+  } catch (error: unknown) {
+    // A missing product now surfaces as a FK violation from the single upsert.
+    // Keep the public contract of returning 404 for that case.
+    if (error && typeof error === "object" && "code" in error && (error as { code?: string }).code === "P2003") {
+      return NextResponse.json({ error: "Unknown product" }, { status: 404 });
+    }
     return NextResponse.json({ ok: false }, { status: 400 });
   }
 }
