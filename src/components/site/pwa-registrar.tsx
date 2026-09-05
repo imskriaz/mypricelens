@@ -69,8 +69,8 @@ export function PwaRegistrar() {
 
       {/* install (A2HS) pill */}
       {installEvent && !dismissed ? (
-        <div className="fixed bottom-20 right-3 z-40 flex items-center gap-2 rounded-full border bg-popover py-1.5 pl-3 pr-1.5 shadow-lg sm:bottom-4">
-          <span className="text-[11px] font-semibold">Install PriceLens</span>
+        <div className="fixed bottom-20 left-3 z-40 flex items-center gap-2 rounded-full border bg-popover py-1.5 pl-3 pr-1.5 shadow-lg sm:bottom-4">
+          <span className="text-[11px] font-semibold">Install MyPriceLens</span>
           <button
             onClick={install}
             className="flex items-center gap-1 rounded-full bg-primary px-2.5 py-1 text-[11px] font-bold text-primary-foreground hover:opacity-90"

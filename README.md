@@ -1,6 +1,6 @@
-# PriceLens
+# MyPriceLens
 
-PriceLens is a market-intelligence and marketplace application for comparing
+MyPriceLens is a market-intelligence and marketplace application for comparing
 provider snapshots, community reports, price history, and market trends while
 connecting people with products, services, and providers across countries.
 
@@ -57,7 +57,7 @@ connecting people with products, services, and providers across countries.
 `AUTH_CODE_SECRET` is required to HMAC one-time sign-in codes at rest. Keep it
 stable across every web and worker process and never reuse the SMTP password.
 
-`npm run db:seed` loads deterministic demo data and is destructive. Use it
+`npm run db:seed` loads deterministic seed data and is destructive. Use it
 only with a new or explicitly disposable database—never with production data.
 
 ## Database workflow
@@ -115,7 +115,7 @@ service or port.
 
 Only one site should own port `3012`. If the check returns that Fastify JSON,
 find the process currently bound to the port, stop or move that unrelated
-service, then start PriceLens and recheck the HTML response before restarting
+service, then start MyPriceLens and recheck the HTML response before restarting
 the tunnel.
 
 ## Validation

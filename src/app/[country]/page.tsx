@@ -14,6 +14,7 @@ import { ProductMiniCard } from "@/components/site/product-row";
 import { IndexChart } from "@/components/site/charts";
 import { SectionHeader, DeltaBadge, fmtPctSafe } from "@/components/site/shared";
 import { AdSlot } from "@/components/site/ad-slot";
+import { CountryFlag } from "@/components/site/country-flag";
 import { SubmitProviderButton } from "@/components/site/submit-provider-button";
 
 type Params = { params: Promise<{ country: string }> };
@@ -48,7 +49,7 @@ export default async function CountryHome({ params }: Params) {
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="max-w-xl">
             <h1 className="flex items-center gap-2 text-xl font-bold tracking-tight sm:text-2xl">
-              <span className="text-2xl">{country.flag}</span> {country.name} {t("home.decoded")}
+              <CountryFlag flag={country.flag} code={country.code} slug={country.slug} className="size-6" /> {country.name} {t("home.decoded")}
             </h1>
             <p className="mt-1.5 text-sm text-emerald-50/90">
               {t("home.heroBody")}

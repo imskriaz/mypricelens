@@ -548,7 +548,7 @@ function ListSupplyDialog({
           </div>
           <p className="rounded-lg bg-muted/50 px-2.5 py-2 text-[11px] leading-relaxed text-muted-foreground">
             {countryName} exchange · offers auto-expire after 14 days · you can accept or reject any bid ·
-            PriceLens never takes a cut or handles payment.
+            MyPriceLens never takes a cut or handles payment.
           </p>
           <Button type="submit" disabled={busy} className="w-full rounded-full">
             {busy ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />} List supply offer

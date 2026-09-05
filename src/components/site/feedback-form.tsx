@@ -54,7 +54,7 @@ export function FeedbackForm({ page, signedIn, userEmail }: { page: string; sign
         <CheckCircle2 className="size-10 text-emerald-600" />
         <p className="text-base font-bold">Feedback received</p>
         <p className="max-w-sm text-sm leading-relaxed text-muted-foreground">
-          Thanks for helping PriceLens get better. Every message lands in the admin console and is read by a human.
+          Thanks for helping MyPriceLens get better. Every message lands in the admin console and is read by a human.
         </p>
         <Button variant="outline" className="mt-2 rounded-full" onClick={() => { setDone(false); setMessage(""); setEmail(""); }}>
           Send another

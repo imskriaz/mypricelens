@@ -1,8 +1,8 @@
 import Link from "next/link";
-import { ShieldCheck } from "lucide-react";
 import { FooterModalLink } from "./footer-modal-link";
 import { makeT, type Lang } from "@/lib/i18n";
 import { BrandMark } from "./brand-mark";
+import { CountryFlag } from "./country-flag";
 
 // Footer — in-site CTAs stay on the page: the submit-provider / support /
 // feedback links open MODALS (ModalHost lives in the country layout) instead
@@ -40,7 +40,7 @@ export function Footer({
               {countries.map((ct) => (
                 <li key={ct.slug}>
                   <Link href={`/${ct.slug}`} className="hover:text-primary">
-                    {ct.flag} {ct.name}
+                    <CountryFlag flag={ct.flag} slug={ct.slug} /> {ct.name}
                   </Link>
                 </li>
               ))}
@@ -63,8 +63,6 @@ export function Footer({
               <li><FooterModalLink kind="feedback" label="Feedback &amp; ideas" /></li>
               <li><FooterModalLink kind="support" label="Contact support" /></li>
               <li><Link href="/support" className="hover:text-primary">My tickets</Link></li>
-              <li><Link href="/login" className="hover:text-primary">Sign in / create account</Link></li>
-              <li><Link href="/admin" className="flex items-center gap-1 hover:text-primary"><ShieldCheck className="size-3.5" /> Admin console</Link></li>
             </ul>
           </div>
         </div>

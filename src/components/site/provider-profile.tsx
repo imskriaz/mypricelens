@@ -11,6 +11,7 @@ import { ClaimButton } from "@/components/site/claim-button";
 import { ProviderServices } from "@/components/site/provider-services";
 import { AdSlot } from "@/components/site/ad-slot";
 import { timeAgo } from "@/lib/format";
+import { CountryFlag } from "./country-flag";
 
 export async function ProviderProfile({ countrySlug, providerSlug }: { countrySlug: string; providerSlug: string }) {
   const country = await getCountry(countrySlug);
@@ -25,7 +26,7 @@ export async function ProviderProfile({ countrySlug, providerSlug }: { countrySl
     <div className="mx-auto max-w-3xl space-y-5">
       {/* breadcrumbs */}
       <nav aria-label="Breadcrumb" className="flex items-center gap-1 text-xs text-muted-foreground">
-        <Link href={`/${country.slug}`} className="hover:text-foreground">{country.flag} {country.name}</Link>
+        <Link href={`/${country.slug}`} className="inline-flex items-center gap-1 hover:text-foreground"><CountryFlag flag={country.flag} slug={country.slug} /> {country.name}</Link>
         <ChevronRight className="size-3" />
         <Link href={`/${country.slug}/community/shops`} className="hover:text-foreground">Community</Link>
         <ChevronRight className="size-3" />
@@ -47,7 +48,7 @@ export async function ProviderProfile({ countrySlug, providerSlug }: { countrySl
               <h1 className="flex flex-wrap items-center gap-2 text-xl font-bold tracking-tight">
                 {page.name}
                 {page.verified ? (
-                  <span className="flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-bold uppercase text-primary" title="Verified by the PriceLens team">
+                  <span className="flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-bold uppercase text-primary" title="Verified by the MyPriceLens team">
                     <BadgeCheck className="size-3" /> verified
                   </span>
                 ) : null}

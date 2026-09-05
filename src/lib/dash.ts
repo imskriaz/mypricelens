@@ -205,7 +205,7 @@ export async function claimShop(userId: string, shopId: string): Promise<{ ok: t
     await sendEmail({
       to: claimant.email,
       subject: `Claim received — ${shop.name}`,
-      body: `Hi ${claimant.name},\n\nWe received your ownership claim for "${shop.name}". You will get another email when an administrator has reviewed it.\n\n— PriceLens`,
+      body: `Hi ${claimant.name},\n\nWe received your ownership claim for "${shop.name}". You will get another email when an administrator has reviewed it.\n\n— MyPriceLens`,
       kind: "CLAIM",
       relatedId: shop.id,
     });
@@ -281,8 +281,8 @@ export async function reviewShopClaim(shopId: string, action: "approveClaim" | "
     to: result.claim.user.email,
     subject: `Shop claim ${approved ? "approved" : "not approved"} — ${result.claim.shop.name}`,
     body: approved
-      ? `Hi ${result.claim.user.name},\n\nYour ownership claim for "${result.claim.shop.name}" is approved. Your shop dashboard is available in My account.\n\n— PriceLens`
-      : `Hi ${result.claim.user.name},\n\nWe reviewed your ownership claim for "${result.claim.shop.name}" but could not approve it. You can contact support with more verification details.\n\n— PriceLens`,
+      ? `Hi ${result.claim.user.name},\n\nYour ownership claim for "${result.claim.shop.name}" is approved. Your shop dashboard is available in My account.\n\n— MyPriceLens`
+      : `Hi ${result.claim.user.name},\n\nWe reviewed your ownership claim for "${result.claim.shop.name}" but could not approve it. You can contact support with more verification details.\n\n— MyPriceLens`,
     kind: "CLAIM",
     relatedId: shopId,
   });

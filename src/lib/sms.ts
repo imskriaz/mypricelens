@@ -13,7 +13,7 @@ export async function sendLoginSms(phone: string, code: string): Promise<boolean
     const response = await fetch(url, {
       method: "POST", redirect: "error", signal: AbortSignal.timeout(10_000),
       headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-      body: JSON.stringify({ to: phone, body: `Your PriceLens sign-in code is ${code}. It expires in 10 minutes.` }),
+      body: JSON.stringify({ to: phone, body: `Your MyPriceLens sign-in code is ${code}. It expires in 10 minutes.` }),
     });
     await response.body?.cancel();
     return response.ok;

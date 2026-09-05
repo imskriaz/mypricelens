@@ -12,6 +12,7 @@ import { ProductsFilters } from "@/components/site/filters";
 import { SubmitProductButton } from "@/components/site/submit-product";
 import { AdSlot } from "@/components/site/ad-slot";
 import { MarketplaceTabs } from "@/components/site/section-nav";
+import { CountryFlag } from "@/components/site/country-flag";
 
 type Params = {
   params: Promise<{ country: string }>;
@@ -104,7 +105,7 @@ export default async function ProductsPage({ params, searchParams }: Params) {
       <div>
         <div>
           <h1 className="text-lg font-bold tracking-tight sm:text-xl">
-            {country.flag} Marketplace ·{" "}
+            <CountryFlag flag={country.flag} code={country.code} slug={country.slug} /> Marketplace ·{" "}
             {activeSub ? (
               <>
                 {activeCat?.name} <span className="text-muted-foreground">›</span> {activeSub.name}

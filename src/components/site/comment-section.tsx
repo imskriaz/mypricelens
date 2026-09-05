@@ -60,7 +60,7 @@ export function CommentSection({
       const json = await res.json();
       if (json.otpRequired) {
         setOtp({ email: json.email, devCode: json.devCode ?? null, code: "" });
-        toast({ title: "Confirm your email", description: json.devCode ? `Demo account development code: ${json.devCode}` : "We sent a one-time code — enter it to post your comment." });
+        toast({ title: "Confirm your email", description: json.devCode ? `Local development code: ${json.devCode}` : "We sent a one-time code — enter it to post your comment." });
         return;
       }
       if (!res.ok) throw new Error(json.error ?? "Failed");

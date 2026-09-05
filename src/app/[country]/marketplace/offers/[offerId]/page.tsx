@@ -9,6 +9,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { getOfferDetail } from "@/lib/exchange";
 import { fmtMoney, timeAgo } from "@/lib/format";
 import { OfferDetailClient } from "@/components/site/offer-detail";
+import { CountryFlag } from "@/components/site/country-flag";
 
 type Params = { params: Promise<{ country: string; offerId: string }> };
 
@@ -44,9 +45,9 @@ export default async function OfferDetailPage({ params }: Params) {
     <div className="w-full min-w-0 space-y-5">
       {/* breadcrumbs */}
       <nav aria-label="Breadcrumb" className="flex items-center gap-1 text-xs text-muted-foreground">
-        <Link href={`/${c.slug}`} className="hover:text-foreground">{country.flag} {country.name}</Link>
+        <Link href={`/${c.slug}`} className="inline-flex items-center gap-1 hover:text-foreground"><CountryFlag flag={country.flag} code={country.code} slug={country.slug} /> {country.name}</Link>
         <ChevronRight className="size-3" />
-        <Link href={`/${c.slug}/marketplace/offers`} className="hover:text-foreground">Marketplace</Link>
+        <Link href={`/${c.slug}/marketplace/offers`} className="inline-flex items-center gap-1 hover:text-foreground"><CountryFlag flag={country.flag} code={country.code} slug={country.slug} /> Marketplace</Link>
         <ChevronRight className="size-3" />
         <span className="truncate text-foreground">{offer.product?.name ?? offer.title}</span>
       </nav>
@@ -142,7 +143,7 @@ export default async function OfferDetailPage({ params }: Params) {
         {[
           { icon: <Gavel className="size-4 text-primary" />, title: "Bid per unit", body: `State your price per ${offer.unit} and how much of the lot you take.` },
           { icon: <TrendingUp className="size-4 text-emerald-600" />, title: "Best bid wins", body: "The producer accepts one bid — both sides get notified and coordinate directly." },
-          { icon: <Wheat className="size-4 text-amber-600" />, title: "No middleman", body: "PriceLens only makes the match — no fees, no payments, no commissions." },
+          { icon: <Wheat className="size-4 text-amber-600" />, title: "No middleman", body: "MyPriceLens only makes the match — no fees, no payments, no commissions." },
         ].map((s) => (
           <div key={s.title} className="flex gap-2.5 rounded-xl border p-3">
             <span className="mt-0.5 shrink-0">{s.icon}</span>

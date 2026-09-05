@@ -8,7 +8,7 @@ function assert(condition: unknown, message: string): asserts condition {
 
 async function main() {
   const { db } = await import("../src/lib/db");
-  const { DEMO_ACCOUNT_EMAIL } = await import("../src/lib/demo-account");
+  const { LOCAL_ACCOUNT_EMAIL } = await import("../src/lib/local-account");
   const {
     activityTargetExists,
     addActivityComment,
@@ -29,7 +29,7 @@ async function main() {
   try {
     const [user, country, india] = await Promise.all([
       db.user.findUnique({
-        where: { email: DEMO_ACCOUNT_EMAIL },
+        where: { email: LOCAL_ACCOUNT_EMAIL },
         select: { id: true, name: true, active: true, profilePublic: true },
       }),
       db.country.findUnique({
@@ -41,22 +41,22 @@ async function main() {
         select: { id: true, slug: true, active: true },
       }),
     ]);
-    assert(user?.active, `${DEMO_ACCOUNT_EMAIL} is missing or inactive; run the deterministic demo seed first`);
-    assert(user.profilePublic, `${DEMO_ACCOUNT_EMAIL} must have a public demo profile for the visibility audit`);
-    assert(country?.active, "The bd country is missing or inactive; run the deterministic demo seed first");
-    assert(india?.active, "The in country is missing or inactive; run the deterministic demo seed first");
+        assert(user?.active, `${LOCAL_ACCOUNT_EMAIL} is missing or inactive; run the deterministic seed first`);
+    assert(user.profilePublic, `${LOCAL_ACCOUNT_EMAIL} must have a public profile for the visibility audit`);
+    assert(country?.active, "The bd country is missing or inactive; run the deterministic seed first");
+    assert(india?.active, "The in country is missing or inactive; run the deterministic seed first");
 
     const actors = await listActivityActors(user.id, country.id, country.slug);
     const personalActor = actors.find((actor) => actor.type === "USER" && actor.id === user.id);
     const shopActor = actors.find((actor) => actor.type === "SHOP" && actor.name === "Chaldal");
     const providerActor = actors.find((actor) => actor.type === "PROVIDER" && actor.name.startsWith("PRAN"));
     const indiaProviderActor = actors.find((actor) => actor.type === "PROVIDER" && actor.name.startsWith("Tata Consumer"));
-    assert(personalActor, "The demo account is missing its personal social identity");
-    assert(shopActor, "The demo account must own the active Chaldal shop identity");
-    assert(providerActor, "The demo account must have the active approved PRAN provider identity");
-    assert(indiaProviderActor?.countrySlug === "in", "The demo account must control a separate approved India provider identity");
-    assert(actors.filter((actor) => actor.type === "SHOP").length === 1, "The demo account must deterministically own exactly one active BD shop identity");
-    assert(actors.filter((actor) => actor.type === "PROVIDER").length === 2, "The demo account must deterministically have separate active approved BD and IN provider identities");
+    assert(personalActor, "The local account is missing its personal social identity");
+    assert(shopActor, "The local account must own the active Chaldal shop identity");
+    assert(providerActor, "The local account must have the active approved PRAN provider identity");
+    assert(indiaProviderActor?.countrySlug === "in", "The local account must control a separate approved India provider identity");
+    assert(actors.filter((actor) => actor.type === "SHOP").length === 1, "The local account must deterministically own exactly one active BD shop identity");
+    assert(actors.filter((actor) => actor.type === "PROVIDER").length === 2, "The local account must deterministically have separate active approved BD and IN provider identities");
 
     const product = await db.product.findFirst({ where: { countryId: country.id, status: "ACTIVE" }, orderBy: { slug: "asc" }, select: { id: true } });
     assert(product, "An active BD product is required for the product-comment actor audit");
@@ -222,7 +222,7 @@ async function main() {
     summary = await getActivitySocialSummary("POST", postId, user.id);
     assert(summary.comments === 1, "Hiding the source post destroyed its persisted discussion before cleanup");
 
-    console.log("PASS one demo account exposes personal and separate country-level shop/provider identities");
+    console.log("PASS one local account exposes personal and separate country-level shop/provider identities");
     console.log("PASS actor authorization rejected foreign and cross-country identities without persistence");
     console.log("PASS provider post persisted and public Pulse redacted the accountable operator");
     console.log("PASS cross-country provider comment persisted and public thread redacted the accountable operator");

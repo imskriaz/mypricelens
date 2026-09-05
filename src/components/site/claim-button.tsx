@@ -98,7 +98,7 @@ export function VerifiedBadge() {
   return (
     <span
       className="inline-flex items-center gap-1 rounded-full bg-sky-100 px-2 py-0.5 text-[10px] font-bold uppercase text-sky-700 dark:bg-sky-950/60 dark:text-sky-300"
-      title="Details verified by the PriceLens team"
+      title="Details verified by the MyPriceLens team"
     >
       <BadgeCheck className="size-3" /> verified
     </span>

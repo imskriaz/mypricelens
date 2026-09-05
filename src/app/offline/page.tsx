@@ -4,7 +4,7 @@ import { BrandMark } from "@/components/site/brand-mark";
 import { OfflineSnapshot, RetryOnlineLink } from "@/components/site/offline-snapshot";
 import { SiteFrame } from "@/components/site/site-frame";
 
-export const metadata: Metadata = { title: "Offline — PriceLens" };
+export const metadata: Metadata = { title: "Offline — MyPriceLens" };
 
 export default function OfflinePage() {
   return (

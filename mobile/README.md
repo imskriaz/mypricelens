@@ -1,6 +1,6 @@
-# PriceLens mobile client
+# MyPriceLens mobile client
 
-This Expo client uses the same PriceLens HTTP API as the web app. It contains
+This Expo client uses the same MyPriceLens HTTP API as the web app. It contains
 real product search, producer-exchange browsing, and passwordless OTP login;
 there are no mock product or market records. Set `EXPO_PUBLIC_API_URL` to the
 deployed web origin (for a physical device, do not use `127.0.0.1`).

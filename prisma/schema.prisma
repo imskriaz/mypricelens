@@ -104,7 +104,7 @@ model Session {
 // ---------------------------------------------------------------------------
 // Passwordless sign-in codes (OTP via email). Single-use, 10-minute expiry.
 // Delivery is configured through SMTP or the email HTTP provider. Only the
-// single seeded demo account may receive a returned code in development.
+// single local account may receive a returned code in development.
 // ---------------------------------------------------------------------------
 model LoginCode {
   id        String    @id @default(cuid())
@@ -679,7 +679,7 @@ model EmailLog {
   body      String
   kind      String   @default("SYSTEM") // TICKET | DIGEST | TARGET | CLAIM | SYSTEM
   relatedId String? // ticket / provider / product id
-  status    String   @default("QUEUED") // QUEUED | SENT | FAILED | DISCARDED | DEMO
+  status    String   @default("QUEUED") // QUEUED | SENT | FAILED | DISCARDED | SEEDED
   attempts  Int      @default(0)
   lastAttemptAt DateTime?
   error     String?

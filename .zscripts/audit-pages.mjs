@@ -24,7 +24,7 @@ const interactionsOnly = process.env.AUDIT_INTERACTIONS_ONLY === "true";
 const scenario = process.env.AUDIT_SCENARIO;
 
 const publicRoutes = [
-  "/bd", "/in", "/pk", "/bd/marketplace/products", "/bd/marketplace/products/onion",
+  "/", "/bd", "/in", "/pk", "/bd/marketplace/products", "/bd/marketplace/products/onion",
   "/bd/marketplace/services", "/bd/marketplace/offers",
   "/bd/trends/overview", "/bd/trends/changes",
   "/bd/community", "/bd/community/shops", "/bd/community/manufacturers", "/bd/community/people", "/bd/community/chaldal",
@@ -506,7 +506,12 @@ async function inspectHeaderAndActivity(browser) {
       await mainNav.getByRole("link", { name: label, exact: true }).hover();
       const panel = page.getByRole("region", { name: `${label} preview` });
       await panel.waitFor({ state: "visible" });
-      const box = await panel.boundingBox();
+      let box = await panel.boundingBox();
+      if (!box) {
+        await mainNav.getByRole("link", { name: label, exact: true }).hover();
+        await page.waitForTimeout(200);
+        box = await panel.boundingBox();
+      }
       if (!box || box.x < -1 || box.x + box.width > 1441 || box.width > maximumWidth + 1 || box.width >= 1440) {
         finding("/bd", `${label} preview is not viewport-contained and menu-sized (${JSON.stringify(box)})`);
       }
@@ -523,6 +528,7 @@ async function inspectHeaderAndActivity(browser) {
     await page.waitForURL(`${baseUrl}/bd/community`);
 
     await page.goto(`${baseUrl}/bd/activity`, { waitUntil: "domcontentloaded" });
+    await page.waitForTimeout(300);
     stage = "activity views and filters";
     const filterBeforeComposer = await page.getByRole("combobox", { name: "Filter activity type" }).evaluate((filter) => {
       const composer = document.querySelector('section[aria-label="Create a market update"]');
@@ -553,6 +559,7 @@ async function inspectHeaderAndActivity(browser) {
     await page.waitForURL((url) => url.searchParams.get("view") === "news" && !url.searchParams.has("kind"));
 
     await page.goto(`${baseUrl}/bd/activity`, { waitUntil: "domcontentloaded" });
+    await page.waitForTimeout(300);
     await page.getByRole("button", { name: /Post as .*…/ }).click();
     const filterBeforeComposerAfter = await page.evaluate(() => {
       const filter = document.querySelector('[aria-label="Filter activity type"]');
@@ -561,7 +568,11 @@ async function inspectHeaderAndActivity(browser) {
     });
     if (!filterBeforeComposerAfter) finding("/bd/activity", "activity filter does not precede the composer");
     stage = "composer tabs and Escape";
-    const composer = page.getByRole("dialog").filter({ has: page.getByRole("heading", { name: "Create a post" }) });
+    const composer = page.getByRole("dialog");
+    await composer.waitFor({ state: "visible" });
+    if (!(await composer.getByRole("heading", { name: "Create a post" }).isVisible())) {
+      finding("/bd/activity", "composer dialog is missing its Create a post heading");
+    }
     for (const tab of ["Update", "Shop / provider"]) {
       if (!(await composer.getByRole("tab", { name: tab }).isVisible())) finding("/bd/activity", `composer is missing ${tab} tab`);
     }

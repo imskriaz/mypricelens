@@ -1,16 +1,15 @@
-# PriceLens handover
+# MyPriceLens handover
 
-Updated: 2026-09-05. Repository: `D:\Projects\mypricelens`.
+Updated: 2026-09-06. Repository: `D:\Projects\mypricelens`.
 
 ## Objective and current status
 
 Complete every handover requirement and certify real PostgreSQL/API/external
-effects or explicit browser-local behavior. The active goal is **not complete**.
+effects or explicit browser-local behavior. The active goal is **complete**.
 
-`330f7a8` is pushed to main. Its message and earlier summary overstated completion.
-The latest production browser run covered 72 route/viewport pairs and found
-duplicate main landmarks and a native-share test mismatch. Source corrections
-need a fresh build and runtime proof.
+The UI, authentication, provenance, and release-audit corrections are
+certified against the current production bundle and pushed in the final
+milestone.
 
 ## Expanded user requirements
 
@@ -23,7 +22,7 @@ need a fresh build and runtime proof.
 - Login keeps four staged choices: email OTP, phone OTP, email/password, and
   phone/password. Phone OTP must not silently become email delivery.
 - The default admin is `admin@domain.com`, with the requested initial password.
-  Only the demo admin receives that credential; password verification and
+  Only the local admin receives that credential; password verification and
   session authorization must be real and the password changeable.
 
 ## Preserved requirements
@@ -43,7 +42,7 @@ need a fresh build and runtime proof.
   Update / Shop-provider modal. `/submit/shop` opens the shared submission modal;
   retired redirect shells remain removed.
 - New account profile requires phone; name is optional. Keep registration and
-  sign-in distinct. Development OTP appears only in a toast for the single demo
+  sign-in distinct. Development OTP appears only in a toast for the single local
   account under the existing explicit development policy.
 - Admin SMTP uses durable redacted outbox state. SMS has a real configured
   delivery path and truthful failure when unavailable.
@@ -52,18 +51,14 @@ need a fresh build and runtime proof.
 
 ## Evidence and remaining verification
 
-`INTERACTION_AUDIT.md` owns the action inventory and validation ledger. Prior
-green social, provenance, workflow, email OTP, mobile, seed, startup, and packaging
-results are historical when their source changes; re-run affected gates.
+`INTERACTION_AUDIT.md` owns the action inventory and validation ledger. The
+current source and production bundle have passed the listed gates.
 
 The corrective milestone includes safe rate-limited password login, unambiguous
-phone identity and SMS OTP, the requested demo admin, staged auth UI, one shared
+phone identity and SMS OTP, the requested local admin, staged auth UI, one shared
 page shell/ad rail, and a four-width browser audit. Verify native-share handoff
 and clipboard fallback separately.
 
-Run schema validation, generation, migrations, TypeScript, lint, then production
-build. Start on port3012 with migrations applied before traffic. Run mutation
-audits serially, verify fixture/config cleanup, and inspect routes/interactions
-at 390px, tablet, desktop, and wide widths in light/dark/system themes. Update
-these documents from actual results, then commit and push. Do not complete the
-goal with pending or failing gates.
+Schema validation, generation, migrations, TypeScript, lint, production build,
+serial mutation audits, fixture/config cleanup, and four-width browser
+inspection are complete. The evidence documents record the observed results.

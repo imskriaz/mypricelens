@@ -8,6 +8,7 @@ import { getCommunityDirectory } from "@/lib/social";
 import { getCurrentUser } from "@/lib/auth";
 import { CommunityTabs } from "@/components/site/section-nav";
 import { SubmitProviderButton } from "@/components/site/submit-provider-button";
+import { CountryFlag } from "@/components/site/country-flag";
 
 type Params = { params: Promise<{ country: string }> };
 
@@ -42,14 +43,14 @@ export default async function CommunityOverviewPage({ params }: Params) {
 
   return (
     <div className="w-full min-w-0 space-y-5">
-      <header className="relative overflow-hidden rounded-3xl border bg-card p-5 sm:p-7">
+      <div className="relative overflow-hidden rounded-3xl border bg-card p-5 sm:p-7">
         <div className="absolute -right-16 -top-20 size-56 rounded-full bg-primary/10 blur-3xl" aria-hidden />
         <div className="relative max-w-2xl">
           <p className="mb-2 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.18em] text-primary"><Network className="size-3.5" /> Supply network</p>
-          <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">{country.flag} {country.name} Community</h1>
+          <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight sm:text-3xl"><CountryFlag flag={country.flag} code={country.code} slug={country.slug} className="size-6" /> {country.name} Community</h1>
           <p className="mt-2 text-sm leading-relaxed text-muted-foreground">Meet the people and organizations behind local prices—from the shelf back through distribution, storage, transport, and production.</p>
         </div>
-      </header>
+      </div>
 
       <CommunityTabs countrySlug={country.slug} active="providers" action={<SubmitProviderButton type="shop" label="Add provider" />} />
 

@@ -15,6 +15,7 @@ import { ProductImage } from "./product-image";
 import { QuickViewButton } from "./quick-view";
 import { AddToCartButton } from "./cart";
 import { AdSlot } from "./ad-slot";
+import { CountryFlag } from "./country-flag";
 import { cn } from "@/lib/utils";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 
@@ -130,7 +131,7 @@ export function CartClient({
     return (
       <div className="space-y-4">
         <div>
-          <h1 className="text-lg font-bold tracking-tight sm:text-xl">{flag} {t("cart.title")}</h1>
+          <h1 className="flex items-center gap-2 text-lg font-bold tracking-tight sm:text-xl"><CountryFlag flag={flag} slug={countrySlug} /> {t("cart.title")}</h1>
           <p className="mt-0.5 text-xs text-muted-foreground sm:text-sm">
             {t("cart.livesNote")}
           </p>
@@ -156,7 +157,7 @@ export function CartClient({
     <div className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-2">
         <div>
-          <h1 className="text-lg font-bold tracking-tight sm:text-xl">{flag} {t("cart.title")}</h1>
+          <h1 className="flex items-center gap-2 text-lg font-bold tracking-tight sm:text-xl"><CountryFlag flag={flag} slug={countrySlug} /> {t("cart.title")}</h1>
           <p className="mt-0.5 text-xs text-muted-foreground sm:text-sm">
             {items.length} item{items.length === 1 ? "" : "s"} · country-level and account-free.
             {loading ? <span className="ml-1.5 inline-flex items-center gap-1"><Loader2 className="size-3 animate-spin" /> refreshing prices…</span> : null}

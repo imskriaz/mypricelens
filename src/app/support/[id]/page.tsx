@@ -32,7 +32,7 @@ export default async function TicketDetailPage({ params }: Params) {
     <SiteFrame><div className="w-full min-w-0 space-y-5">
       {/* breadcrumbs */}
       <nav aria-label="Breadcrumb" className="mb-4 flex items-center gap-1 text-xs text-muted-foreground">
-        <Link href="/" className="hover:text-foreground">PriceLens</Link>
+        <Link href="/" className="hover:text-foreground">MyPriceLens</Link>
         <ChevronRight className="size-3" />
         <Link href="/support" className="hover:text-foreground">Support</Link>
         <ChevronRight className="size-3" />

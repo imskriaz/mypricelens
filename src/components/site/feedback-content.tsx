@@ -14,7 +14,7 @@ export async function FeedbackContent({ user, page = "account support" }: { user
       <div className="mb-6">
         <h2 className="text-xl font-bold tracking-tight sm:text-2xl">Feedback &amp; ideas</h2>
         <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
-          PriceLens grows around what shoppers actually need. Spot a bug, wish for a feature,
+          MyPriceLens grows around what shoppers actually need. Spot a bug, wish for a feature,
           or want a shop tracked? This goes straight to the team — no account required.
         </p>
       </div>

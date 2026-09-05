@@ -93,7 +93,7 @@ export function ActivitySocialActions({ countrySlug, targetType, targetId, href,
   const share = async () => {
     const url = new URL(href, window.location.origin).toString();
     try {
-      if (navigator.share) await navigator.share({ title: "PriceLens activity", url });
+      if (navigator.share) await navigator.share({ title: "MyPriceLens activity", url });
       else { await navigator.clipboard.writeText(url); toast({ title: "Link copied" }); }
     } catch (error) {
       if ((error as DOMException).name !== "AbortError") toast({ title: "Could not share", variant: "destructive" });

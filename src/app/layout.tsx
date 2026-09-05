@@ -28,8 +28,8 @@ const notoSansBengali = Noto_Sans_Bengali({
 
 export const metadata: Metadata = {
   title: {
-    default: "PriceLens — Market intelligence & marketplace",
-    template: "%s · PriceLens",
+    default: "MyPriceLens — Market intelligence & marketplace",
+    template: "%s · MyPriceLens",
   },
   description:
     "Compare prices, follow market movements, discover providers, and connect through a marketplace for products and services — with provider snapshots and community reports kept distinct.",
@@ -42,7 +42,7 @@ export const metadata: Metadata = {
     "daily price history",
     "market trends",
   ],
-  authors: [{ name: "PriceLens" }],
+  authors: [{ name: "MyPriceLens" }],
   manifest: "/manifest.webmanifest",
   icons: {
     icon: [{ url: "/icon-192.png", sizes: "192x192", type: "image/png" }],
@@ -50,7 +50,7 @@ export const metadata: Metadata = {
   },
   appleWebApp: {
     capable: true,
-    title: "PriceLens",
+    title: "MyPriceLens",
     statusBarStyle: "black-translucent",
   },
 };

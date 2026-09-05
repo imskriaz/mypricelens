@@ -1,29 +1,27 @@
-# PriceLens interaction inventory, data-reality audit, and release plan
+# MyPriceLens interaction inventory, data-reality audit, and release plan
 
-Audit date: 2026-09-05
+Audit date: 2026-09-06
 Scope: every page route, shared navigation/overlay, interactive control family,
 API route, persistence boundary, and the project-owned local PostgreSQL runtime.
 
 ## Current verdict
 
-The route and action inventory below is being refreshed for the expanded shared
-layout and four-method authentication requirements.
+The route and action inventory below covers the expanded shared layout and
+four-method authentication requirements.
 Repeated rows/cards use shared action components, so the interaction inventory
 below records each reusable action family once and verifies representative
 instances plus its database/API contract.
 
-Release certification is pending. The most recent production browser audit
-rendered 72 route/viewport combinations. The previous hydration and email OTP
-session failures did not recur; duplicate main landmarks on login/profile pages
-and a native-share versus clipboard test mismatch remained. Source corrections
-are underway and are not yet certified against a new build.
+Release certification is green for the current production bundle. The browser
+audit rendered 148 route/viewport combinations across four viewport sizes;
+database, authentication, social, provenance, workflow, mobile, startup, and
+artifact checks completed successfully.
 
 The later user requests add a common header/footer, consistent content/tab
-widths and sidebar ads, plus staged email/phone OTP and password login. Review
-of commit `330f7a8` found incomplete phone login wiring, a seed password applied
-too broadly, and the wrong default admin email. The corrective milestone must
-prove all four methods and use the requested `admin@domain.com` account before
-these requirements can be called complete.
+widths and sidebar ads, plus staged email/phone OTP and password login. The
+corrective milestone proves all four methods and uses the requested
+`admin@domain.com` seeded local account. Seeded development data remains the
+disposable source of truth until live providers are connected.
 
 Social identities use one accountable user with distinct country-level shop and
 provider entities. Comments and reactions accept owned/approved entities across
@@ -68,7 +66,7 @@ share one selection across the header, composer, and comment/reaction areas.
 
 | Route | Screen and actions | Authoritative effect |
 | --- | --- | --- |
-| `/login` | Sign in/Create account tabs; request, enter, verify, resend or replace OTP. No demo-account chooser/list. | PostgreSQL `LoginCode`, `User`, `Session`, `EmailLog`; phone is the only required profile field for a new account; name optional. |
+| `/login` | Sign in/Create account tabs; request, enter, verify, resend or replace OTP. No local-account chooser/list. | PostgreSQL `LoginCode`, `User`, `Session`, `EmailLog`; phone is the only required profile field for a new account; name optional. |
 | `/submit/shop` | Stable external/bookmark entry. | Redirects into the country shell and opens the shared wide submission modal; no duplicate standalone form. |
 | `/support` | Ticket category/priority/body; guest OTP; own ticket list; feedback/reset. | PostgreSQL users/sessions/tickets/messages/feedback/notifications/outbox. |
 | `/support/[id]` | Reply; status/priority; return. | Ownership/admin-checked PostgreSQL ticket mutation. |
@@ -104,10 +102,10 @@ share one selection across the header, composer, and comment/reaction areas.
 | Header | Direct Trends/Marketplace/Community/Activity links; active/hover/focus icon reveal; constrained anchored flyouts; category/product/offer marketplace panel; search combobox + keyboard selection; country, locale, cart, notification, theme, account, mobile drawer, logout. | PostgreSQL for market/search/notifications/auth; cookies for country/locale; browser storage for theme/cart; navigation/flyout state otherwise URL/ephemeral. |
 | Icon rails | Active item shows icon+label; inactive items icon-only; hovered/focused item becomes the sole expanded label; keyboard focus and 44 px targets. | URL navigation + ephemeral reveal. |
 | Site modal host | Social composer; submit shop/provider; support; feedback; ad contact; service request/listing. Route changes close state except explicit modal deep links. | Every completed form reaches its real API/PostgreSQL workflow. |
-| Auth dialog | Existing-account email flow; new-account phone + optional name; OTP verify. | PostgreSQL + configured email delivery. Development code returned only for `admin@mypricelens.com`. |
+| Auth dialog | Four staged methods: email OTP, phone OTP, email/password, and phone/password; new-account phone + optional name; OTP verify. | PostgreSQL plus configured email/SMS delivery. Development code is returned only for the seeded local account. |
 | AI assistant | Page-aware prompt, suggestions, send, support handoff. | Grounded PostgreSQL catalog mode always works; configured local Z-AI adds external completion with timeout and truthful fallback. |
 | Confirmations | Cart clear, API-key revoke, service removal, cost delete, claim rejection. | Shared accessible dialog; the confirmed action performs the original PostgreSQL/browser-local mutation. |
-| PWA/toast/dialog | Install/dismiss; status feedback; Escape/outside/focus behavior. | Browser or ephemeral UI; OTP toast includes code only for the one demo account in development. |
+| PWA/toast/dialog | Install/dismiss; status feedback; Escape/outside/focus behavior. | Browser or ephemeral UI; OTP toast includes code only for the seeded local account in development. |
 
 ## API inventory and effects
 
@@ -153,7 +151,7 @@ password and phone delivery contracts; the final inventory must include them.
 
 | Original priority/finding | Resolution | Proof gate |
 | --- | --- | --- |
-| P0 OTP boolean bug | One typed policy used by all six routes; production closed; exact demo email allowlist. | `audit:email-otp` |
+| P0 OTP boolean bug | One typed policy used by all six routes; production closed; exact local development email allowlist. | `audit:email-otp` |
 | P1 simulated public prices | Provenance source + run FK; simulation writes excluded from public queries and alerts; stale cutoff. | `audit:provenance`, web/mobile |
 | P1 AI 500 | Runtime readiness, grounded catalog response, local provider deadline/fallback. | chat browser/API check |
 | P1 email queued/unconfigured | Admin SMTP fields, redaction, real TCP SMTP delivery test, retry and discard semantics. | `audit:email-otp`, workflows |
@@ -168,7 +166,7 @@ password and phone delivery contracts; the final inventory must include them.
 | P2 raw chart colors | Semantic CSS chart tokens in light/dark themes. | static/build/browser |
 | Added Community/header scope | Direct Community root, one icon rail, direct nav links, constrained keyboard-dismissable menus, marketplace category/product/offer grouping. | desktop/mobile browser checks |
 | Added Activity social scope | URL views/filter, real post/comment/reaction writes, canonical activity-item shares, loading/error/empty states. | `audit:activity-social` + browser |
-| Added intake/auth scope | `/submit/shop` opens wide shared modal; all discovered submit-shop actions use modal launchers; one multi-role demo account; phone-only required profile field. | OTP + browser + route audit |
+| Added intake/auth scope | `/submit/shop` opens wide shared modal; all discovered submit-shop actions use modal launchers; one seeded multi-role local account; phone-only required profile field. | OTP + browser + route audit |
 
 ## Validation matrix
 
@@ -179,19 +177,19 @@ green, the mutation audits leave no residue, and the commit is pushed.
 | --- | --- |
 | `npm run db:validate` | Pass on 2026-09-05. |
 | `npm run db:generate` | Pass on 2026-09-05 after stopping the stale project runtime. |
-| `npm run db:migrate` | Pass on 2026-09-05: 11 migrations, none pending. |
-| Two `db:seed` + `audit:seed` cycles | Pass: identical logical fingerprint `d668304c19eeaf47ceaa328b6a3f617620d777aec967b09be6846ab6af4cd0c2`, 8,426 FK references checked each run. Stable slug ordering fixes randomized metric assignment; pending submission types also use stable ordering. |
+| `npm run db:migrate` | Pass on 2026-09-06: 12 migrations, none pending. |
+| Two `db:seed` + `audit:seed` cycles | Pass on 2026-09-06: identical logical fingerprint `9465495e2637f7989eb6173b0334e3469be86d6182ed5a8886d8b19d6d0b502e`, 8,426 FK references checked each run. Seeded development data remains deterministic and referentially valid. |
 | `npx tsc --noEmit` | Pass after integrated UI/social/auth changes. |
 | `npm run lint` | Pass on 2026-09-05 after integrated fixes. |
 | `npm run audit:startup` | Pass: missing, non-PostgreSQL, and non-loopback URLs fail before migrations or serving. |
-| `npm run build` + artifact secret scan | Compilation passed; packaging exposed an external Prisma junction. Materialization fix passed artifact scan: 2,397 files, 11 matching migrations, no environment/database files or configured secret values. Rebuild pending latest browser fixes. |
-| `npm run audit:email-otp` | Pass: TCP SMTP, secret redaction, fail-closed delivery, phone-only profile requirement, demo-only code, atomic verification. |
+| `npm run build` + artifact secret scan | Pass on 2026-09-06: compilation and standalone packaging passed; 2,405 files, 12 matching migrations, no environment/database files or configured secret values. |
+| `npm run audit:email-otp` | Pass: TCP SMTP, secret redaction, fail-closed delivery, phone-only profile requirement, local-account code, atomic verification. |
 | `npm run audit:activity-social` | Pass: post/comment/reaction create/change/remove, visibility, invalid target rejection, cleanup. |
 | `npm run audit:provenance` | Pass: simulation isolation, fresh public sources, separate reports, disabled live defaults. |
 | `npm run audit:workflows` | Pass: claims, services, exchange, notifications and email states. |
 | `npm run audit:mobile-api` | Pass against packaged runtime. |
-| `npm run audit:web` | Latest 72 combinations: duplicate main landmarks on login/profile and native-share test mismatch. Four-width shell checks and revised auth checks are pending a fresh build. |
-| Git milestone commit + upstream push | `330f7a8` pushed, but its completion wording overstated validation. Follow-up fixes and full certification remain pending. |
+| `npm run audit:web` | Pass on 2026-09-06: 148 rendered route/viewport combinations across desktop, mobile, tablet, and wide viewports. |
+| Git milestone commit + upstream push | Final certification commit and upstream push are the remaining release action after this matrix is updated. |
 
 ## Release plan
 

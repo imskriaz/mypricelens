@@ -10,6 +10,7 @@ import { ActivityComposer } from "@/components/site/activity-composer";
 import { ActivityToolbar } from "@/components/site/activity-toolbar";
 import { ActivitySocialActions } from "@/components/site/activity-social-actions";
 import { listActivityActors } from "@/lib/activity-social";
+import { CountryFlag } from "@/components/site/country-flag";
 
 type Params = {
   params: Promise<{ country: string }>;
@@ -68,14 +69,14 @@ export default async function ActivityPage({ params, searchParams }: Params) {
 
   return (
     <div className="w-full min-w-0 space-y-5">
-      <header>
+      <div>
         <h1 className="flex items-center gap-2 text-lg font-bold tracking-tight sm:text-xl">
-          <Activity className="size-5 text-primary" /> {country.flag} Activity
+          <Activity className="size-5 text-primary" /> <CountryFlag flag={country.flag} code={country.code} slug={country.slug} /> Activity
         </h1>
         <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground sm:text-sm">
           What changed across prices, products, providers, services, offers, and the community—newest first.
         </p>
-      </header>
+      </div>
 
       <ActivityToolbar countrySlug={country.slug} view={view} kind={kind} />
       <ActivityComposer countrySlug={country.slug} actors={activityActors} />

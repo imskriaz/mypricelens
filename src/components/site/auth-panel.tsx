@@ -101,7 +101,7 @@ export function AuthPanel({ next, onDone, initialMode = "login", initialEmail, i
         setStep("code");
         toast({
           title: result.devCode ? "Development code ready" : "Code sent",
-          description: result.devCode ? `Demo account development code: ${result.devCode}`
+          description: result.devCode ? `Local development code: ${result.devCode}`
             : phoneMethod ? "Check your text messages for the 6-digit code." : "Check your email for the 6-digit code.",
         });
       }

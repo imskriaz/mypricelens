@@ -1,12 +1,12 @@
 import type { SVGProps } from "react";
 
-/** PriceLens brand mark: a market-price trace viewed through a lens. */
+/** MyPriceLens brand mark: a market-price trace viewed through a lens. */
 export function BrandMark(props: SVGProps<SVGSVGElement>) {
   return (
     <svg
       viewBox="0 0 48 48"
       role="img"
-      aria-label="PriceLens"
+      aria-label="MyPriceLens"
       focusable="false"
       {...props}
     >

@@ -13,6 +13,7 @@ import { DashRoleSwitch } from "@/components/site/dash-role-switch";
 import { AccountTabs, type AccountTab } from "@/components/site/account-tabs";
 import { DashboardContent } from "@/components/site/dashboard-content";
 import { ToolsContent } from "@/components/site/tools-content";
+import { CountryFlag } from "@/components/site/country-flag";
 import { MyServiceRequests } from "@/components/site/my-service-requests";
 import { SubmitProviderButton } from "@/components/site/submit-provider-button";
 
@@ -134,7 +135,7 @@ export default async function MePage({ params }: { params: Promise<{ section: st
                 href="/me/dashboard"
                 className="flex items-center gap-1.5 rounded-full bg-white px-3 py-1.5 text-xs font-semibold hover:shadow-sm dark:bg-card"
               >
-                <LayoutDashboard className="size-3 text-primary" /> {s.country.flag} {s.name} — open dashboard
+                <LayoutDashboard className="size-3 text-primary" /> <CountryFlag flag={s.country.flag} slug={s.country.slug} /> {s.name} — open dashboard
               </Link>
             ))}
           </div>
@@ -184,7 +185,7 @@ export default async function MePage({ params }: { params: Promise<{ section: st
                 <div className="min-w-0 flex-1">
                   <span className="block truncate text-[13px] font-semibold">{f.product.name}</span>
                   <span className="block truncate text-[11px] text-muted-foreground">
-                    {f.product.country.flag} {f.product.category.emoji} {f.product.category.name} · watching {timeAgo(f.createdAt)}
+                    <CountryFlag flag={f.product.country.flag} slug={f.product.country.slug} /> {f.product.category.emoji} {f.product.category.name} · watching {timeAgo(f.createdAt)}
                   </span>
                 </div>
                 <Heart className="size-4 shrink-0 fill-rose-500 text-rose-500" />
@@ -214,7 +215,7 @@ export default async function MePage({ params }: { params: Promise<{ section: st
                     {o.title}
                   </Link>
                   <span className="block truncate text-[11px] text-muted-foreground">
-                    {o.country.flag} {fmtMoney(o.askingPrice, { currencySymbol: o.country.currencySymbol })}/{o.unit} · {o.quantity.toLocaleString()} {o.unit} ·
+                    <CountryFlag flag={o.country.flag} slug={o.country.slug} /> {fmtMoney(o.askingPrice, { currencySymbol: o.country.currencySymbol })}/{o.unit} · {o.quantity.toLocaleString()} {o.unit} ·
                     {" "}{o.bids.length} bid{o.bids.length === 1 ? "" : "s"}{o.bids.length ? ` · best ${fmtMoney(Math.max(...o.bids.map((b) => b.price)), { currencySymbol: o.country.currencySymbol })}` : ""} · {timeAgo(o.createdAt)}
                   </span>
                 </div>
@@ -241,7 +242,7 @@ export default async function MePage({ params }: { params: Promise<{ section: st
                     {b.offer.title}
                   </Link>
                   <span className="block truncate text-[11px] text-muted-foreground">
-                    {b.offer.country.flag} {fmtMoney(b.price, { currencySymbol: b.offer.country.currencySymbol })}/{b.offer.unit} × {b.quantity} {b.offer.unit} · {timeAgo(b.createdAt)}
+                    <CountryFlag flag={b.offer.country.flag} slug={b.offer.country.slug} /> {fmtMoney(b.price, { currencySymbol: b.offer.country.currencySymbol })}/{b.offer.unit} × {b.quantity} {b.offer.unit} · {timeAgo(b.createdAt)}
                   </span>
                 </div>
                 <StatusBadge status={b.status === "PLACED" ? "PENDING" : b.status === "WON" ? "SUCCESS" : "REJECTED"} />
@@ -266,7 +267,7 @@ export default async function MePage({ params }: { params: Promise<{ section: st
                     {p.name}
                   </Link>
                   <span className="text-[11px] text-muted-foreground">
-                    {p.country.flag} {p.category.emoji} {p.category.name} · listed {timeAgo(p.createdAt)}
+                    <CountryFlag flag={p.country.flag} slug={p.country.slug} /> {p.category.emoji} {p.category.name} · listed {timeAgo(p.createdAt)}
                   </span>
                 </div>
                 <StatusBadge status={p.status} />
@@ -318,7 +319,7 @@ export default async function MePage({ params }: { params: Promise<{ section: st
                 <div className="min-w-0">
                   <span className="block truncate text-[13px] font-semibold">{s.siteName}</span>
                   <span className="block truncate text-[11px] text-muted-foreground">
-                    {s.country.flag} {s.siteUrl.replace(/^https?:\/\//, "")} · {timeAgo(s.createdAt)}
+                    <CountryFlag flag={s.country.flag} slug={s.country.slug} /> {s.siteUrl.replace(/^https?:\/\//, "")} · {timeAgo(s.createdAt)}
                     {s.reviewNote ? ` · ${s.reviewNote}` : ""}
                   </span>
                 </div>

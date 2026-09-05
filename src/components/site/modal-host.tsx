@@ -60,6 +60,8 @@ export function ModalHost({ countries, defaultCountry, signedIn, userEmail, acti
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
+  const modalParam = searchParams.get("modal");
+  const modalType = searchParams.get("type") ?? "shop";
   const providerType: ProviderType = resolveProviderType(payload.type);
   const [selectedProviderType, setSelectedProviderType] = useState<ProviderType>(providerType);
 
@@ -69,12 +71,12 @@ export function ModalHost({ countries, defaultCountry, signedIn, userEmail, acti
   const providerMeta = providerTypeMeta(selectedProviderType);
 
   useEffect(() => {
-    if (searchParams.get("modal") === "submit-source") {
-      useUiModal.getState().openUiModal("submit-source", { type: searchParams.get("type") ?? "shop", page: pathname });
+    if (modalParam === "submit-source") {
+      useUiModal.getState().openUiModal("submit-source", { type: modalType, page: pathname });
     } else {
-      closeUiModal();
+      useUiModal.getState().closeUiModal();
     }
-  }, [pathname, searchParams, closeUiModal]);
+  }, [pathname, modalParam, modalType]);
 
   return (
     <>

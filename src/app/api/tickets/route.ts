@@ -80,7 +80,7 @@ export async function POST(req: NextRequest) {
       const delivery = await sendEmail({
         to: ticket.email,
         subject: `We received your ticket — "${ticket.subject}"`,
-        body: `Hi ${ticket.name},\n\nWe got your ticket and the support team is on it. You'll get an email here every time we reply; the live thread is at /support/${ticket.id}.\n\n— PriceLens Support`,
+        body: `Hi ${ticket.name},\n\nWe got your ticket and the support team is on it. You'll get an email here every time we reply; the live thread is at /support/${ticket.id}.\n\n— MyPriceLens Support`,
         kind: "TICKET",
         relatedId: ticket.id,
       });

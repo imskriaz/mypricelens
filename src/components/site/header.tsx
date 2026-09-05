@@ -6,7 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import {
   Search, Globe, ChevronDown, Menu, X, Sun, Moon, Monitor, LogIn, LogOut,
-  User, TrendingUp, ShoppingCart, LayoutDashboard, Boxes, Wheat, Bell, Check, LifeBuoy, UserRoundPlus,
+  User, TrendingUp, ShoppingCart, Store, LayoutDashboard, Boxes, Wheat, Bell, Check, LifeBuoy, UserRoundPlus,
   LayoutGrid, Flame, ChevronRight, Calculator, Users, Megaphone, Sparkles, Plus, Activity,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -25,6 +25,7 @@ import { useUiModal } from "./modal-store";
 import { ProductImage } from "./product-image";
 import { DeltaBadge } from "./shared";
 import { BrandMark } from "./brand-mark";
+import { CountryFlag } from "./country-flag";
 import type { ActivityActor } from "@/lib/activity-social";
 import { activityActorKey, useSelectedActivityActor, useSocialIdentity } from "./social-identity-store";
 
@@ -313,13 +314,13 @@ function ProvidersPanel({ country, mega, t }: { country: string; mega: NonNullab
 
 function MarketplaceMegaPanel({ country, currencySymbol, mega }: { country: string; currencySymbol: string; mega: NonNullable<MegaMenu> }) {
   return (
-    <div className="grid max-h-[min(76vh,540px)] overflow-y-auto lg:grid-cols-[1.25fr_1fr_1.1fr]">
-      <section className="p-4">
+    <div className="grid h-[340px] max-h-[min(76vh,540px)] overflow-y-auto lg:grid-cols-[1.25fr_1fr_1.1fr]">
+      <section className="flex min-h-0 flex-col p-4">
         <div className="mb-2 flex items-center justify-between gap-2">
           <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-muted-foreground"><LayoutGrid className="size-3.5 text-primary" /> Browse categories</p>
           <Link href={`/${country}/marketplace/products`} className="text-[10px] font-semibold text-primary hover:underline">All products</Link>
         </div>
-        <div className="grid grid-cols-2 gap-1.5">
+        <div className="grid min-h-0 grid-cols-2 content-start gap-1.5 overflow-y-auto">
           {mega.tree.slice(0, 8).map((category) => (
             <Link key={category.slug} href={`/${country}/marketplace/products?category=${category.slug}`} className="group flex min-w-0 items-center gap-2 rounded-xl border bg-background px-2.5 py-2 hover:border-primary/25 hover:bg-accent/60">
               <span className="text-base" aria-hidden>{category.emoji}</span>
@@ -329,9 +330,9 @@ function MarketplaceMegaPanel({ country, currencySymbol, mega }: { country: stri
           ))}
         </div>
       </section>
-      <section className="border-t bg-muted/20 p-4 lg:border-l lg:border-t-0">
+      <section className="flex min-h-0 flex-col border-t bg-muted/20 p-4 lg:border-l lg:border-t-0">
         <p className="mb-2 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-muted-foreground"><Flame className="size-3.5 text-orange-500" /> Products moving now</p>
-        <ul className="space-y-1">
+        <ul className="min-h-0 space-y-1 overflow-y-auto">
           {mega.trending.slice(0, 5).map((product) => (
             <li key={product.slug}>
               <Link href={`/${country}/marketplace/products/${product.slug}`} className="flex items-center gap-2 rounded-xl p-1.5 hover:bg-accent">
@@ -343,12 +344,12 @@ function MarketplaceMegaPanel({ country, currencySymbol, mega }: { country: stri
           ))}
         </ul>
       </section>
-      <section className="flex flex-col border-t p-4 lg:border-l lg:border-t-0">
+      <section className="flex min-h-0 flex-col border-t p-4 lg:border-l lg:border-t-0">
         <div className="mb-2 flex items-center justify-between gap-2">
           <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-muted-foreground"><Wheat className="size-3.5 text-amber-600" /> Open offers</p>
           <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[9px] font-bold text-amber-800 dark:bg-amber-950/60 dark:text-amber-200">{mega.market.openOffers} live</span>
         </div>
-        <ul className="space-y-1">
+        <ul className="min-h-0 space-y-1 overflow-y-auto">
           {mega.market.latestOffers.slice(0, 4).map((offer) => (
             <li key={offer.id}>
               <Link href={`/${country}/marketplace/offers/${offer.id}`} className="block rounded-xl border bg-background px-2.5 py-2 hover:border-primary/25 hover:bg-accent/60">
@@ -521,7 +522,7 @@ export function Header({
 
   const nav: { panel: Panel | null; href: string; activePath: string; label: string; icon: typeof ShoppingCart }[] = [
     { panel: "trends", href: `/${c}/trends/overview`, activePath: `/${c}/trends`, label: t("nav.trends"), icon: TrendingUp },
-    { panel: "marketplace", href: `/${c}/marketplace/products`, activePath: `/${c}/marketplace`, label: t("nav.market"), icon: ShoppingCart },
+    { panel: "marketplace", href: `/${c}/marketplace/products`, activePath: `/${c}/marketplace`, label: t("nav.market"), icon: Store },
     { panel: "community", href: `/${c}/community`, activePath: `/${c}/community`, label: t("nav.community"), icon: Users },
     { panel: null, href: `/${c}/activity`, activePath: `/${c}/activity`, label: t("nav.activity"), icon: Activity },
   ];
@@ -555,7 +556,7 @@ export function Header({
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <button className="hidden size-9 items-center justify-center gap-1 rounded-full border bg-card text-sm font-medium hover:bg-accent lg:flex xl:w-auto xl:px-2" aria-label={t("nav.country")} title={t("nav.country")}>
-              <span className="text-base leading-none">{activeCountry.flag}</span>
+              <CountryFlag flag={activeCountry.flag} code={activeCountry.code} slug={activeCountry.slug} className="size-[18px]" />
               <span className="hidden xl:inline">{activeCountry.code}</span>
               <ChevronDown className="hidden size-3 text-muted-foreground sm:block" />
             </button>
@@ -564,7 +565,7 @@ export function Header({
             <DropdownMenuLabel className="text-xs">{t("nav.country")}</DropdownMenuLabel>
             {countries.map((ct) => (
               <DropdownMenuItem key={ct.slug} onClick={() => switchCountry(ct.slug)} className="gap-2">
-                <span>{ct.flag}</span> {ct.name}
+                <CountryFlag flag={ct.flag} code={ct.code} slug={ct.slug} /> {ct.name}
                 {ct.slug === c ? <span className="ml-auto text-[10px] font-bold text-primary">HERE</span> : null}
               </DropdownMenuItem>
             ))}
@@ -1012,7 +1013,7 @@ export function Header({
                     }}
                     className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium hover:bg-accent"
                   >
-                    <span>{ct.flag}</span> {ct.name}
+                    <CountryFlag flag={ct.flag} code={ct.code} slug={ct.slug} /> {ct.name}
                   </button>
                 ))}
               </div>

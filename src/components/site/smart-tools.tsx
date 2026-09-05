@@ -306,7 +306,7 @@ function BudgetCalculator({
               className="h-9 w-full rounded-lg border bg-card px-2 text-[13px] outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50"
             >
               {countries.map((c) => (
-                <option key={c.slug} value={c.slug}>{c.flag} {c.name}</option>
+                <option key={c.slug} value={c.slug}>{c.name}</option>
               ))}
             </select>
           </div>

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
+import { CountryFlag } from "./country-flag";
 
 type Snapshot = {
   country: { slug: string; name: string; flag: string; currencySymbol: string };
@@ -24,13 +25,13 @@ export function OfflineSnapshot() {
 
   if (loading) return <p className="text-xs text-muted-foreground" aria-live="polite">Loading saved prices…</p>;
   if (!snapshot?.items.length) {
-    return <p className="max-w-md text-xs text-muted-foreground" aria-live="polite">No public price snapshot is saved yet. Reconnect once, then PriceLens will keep a safe offline copy.</p>;
+    return <p className="max-w-md text-xs text-muted-foreground" aria-live="polite">No public price snapshot is saved yet. Reconnect once, then MyPriceLens will keep a safe offline copy.</p>;
   }
 
   return (
     <section className="w-full max-w-2xl rounded-2xl border bg-card p-4 text-left" aria-labelledby="saved-prices-title">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="saved-prices-title" className="font-bold">{snapshot.country.flag} Saved {snapshot.country.name} prices</h2>
+        <h2 id="saved-prices-title" className="flex items-center gap-2 font-bold"><CountryFlag flag={snapshot.country.flag} slug={snapshot.country.slug} /> Saved {snapshot.country.name} prices</h2>
         <span className="text-[11px] text-muted-foreground">
           Saved {new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(snapshot.fetchedAt))}
         </span>

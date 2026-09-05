@@ -7,6 +7,7 @@ import { getExchange } from "@/lib/exchange";
 import { ExchangeClient, SubmitSupplyButton } from "@/components/site/exchange-view";
 import { MarketplaceTabs } from "@/components/site/section-nav";
 import { AdSlot } from "@/components/site/ad-slot";
+import { CountryFlag } from "@/components/site/country-flag";
 
 type Params = { params: Promise<{ country: string }> };
 
@@ -31,14 +32,14 @@ export default async function MarketplaceOffersPage({ params }: Params) {
   return (
     <div className="space-y-4">
       <AdSlot placement="market-top" variant="banner" />
-      <header>
+      <div>
         <h1 className="flex items-center gap-2 text-lg font-bold tracking-tight sm:text-xl">
-          <Wheat className="size-5 text-amber-600" /> {country.flag} Marketplace · Offers
+          <Wheat className="size-5 text-amber-600" /> <CountryFlag flag={country.flag} code={country.code} slug={country.slug} /> Marketplace · Offers
         </h1>
         <p className="mt-0.5 max-w-xl text-xs leading-relaxed text-muted-foreground sm:text-sm">
           Producers list supply, buyers bid, and accepted offers become trackable orders.
         </p>
-      </header>
+      </div>
       <MarketplaceTabs
         countrySlug={country.slug}
         active="offers"

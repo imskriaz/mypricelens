@@ -43,7 +43,7 @@ async function timedFetch(url: string, init: RequestInit, timeoutMs: number): Pr
       ...init,
       signal: controller.signal,
       headers: {
-        "user-agent": "PriceLensBot/1.0 (+image-check)",
+        "user-agent": "MyPriceLensBot/1.0 (+image-check)",
         ...(init.headers ?? {}),
       },
       redirect: "follow",

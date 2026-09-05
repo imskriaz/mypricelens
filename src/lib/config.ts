@@ -1,6 +1,6 @@
 // Website-level configuration with typed defaults + DB overrides (see /admin/config)
 import { db } from "./db";
-import { isDemoAccountEmail } from "./demo-account";
+import { isLocalAccountEmail } from "./local-account";
 
 export type ConfigValue = string | number | boolean;
 
@@ -19,7 +19,7 @@ export const REDACTED_CONFIG_VALUE = "__PRICE_LENS_SECRET_CONFIGURED__";
 
 export const CONFIG_DEFS: ConfigDef[] = [
   // general
-  { key: "site.name", label: "Site name", type: "string", category: "general", default: "PriceLens" },
+  { key: "site.name", label: "Site name", type: "string", category: "general", default: "MyPriceLens" },
   { key: "site.tagline", label: "Tagline", type: "string", category: "general", default: "Market intelligence and marketplace across providers" },
   { key: "site.defaultCountry", label: "Default country slug", type: "string", category: "general", default: "bd" },
   { key: "site.maintenance", label: "Maintenance mode", hint: "Shows a banner on public pages", type: "boolean", category: "general", default: false },
@@ -29,7 +29,7 @@ export const CONFIG_DEFS: ConfigDef[] = [
   { key: "sms.httpToken", label: "SMS bearer token", hint: "Server-only authorization for the SMS adapter. Leave unchanged to keep the configured token.", type: "string", category: "general", default: "", secret: true },
   // outbound email
   { key: "email.transport", label: "Email transport", hint: "auto uses configured SMTP first, then the EMAIL_API_* environment provider. Choose smtp or http to require one transport.", type: "string", category: "email", default: "auto" },
-  { key: "email.from", label: "From address", hint: "Required for SMTP, for example PriceLens <no-reply@example.com>.", type: "string", category: "email", default: "" },
+  { key: "email.from", label: "From address", hint: "Required for SMTP, for example MyPriceLens <no-reply@example.com>.", type: "string", category: "email", default: "" },
   { key: "email.smtpHost", label: "SMTP host", hint: "Mail server hostname. Leave blank until SMTP is ready.", type: "string", category: "email", default: "" },
   { key: "email.smtpPort", label: "SMTP port", hint: "Usually 587 for STARTTLS or 465 for implicit TLS.", type: "number", category: "email", default: 587 },
   { key: "email.smtpSecure", label: "Use implicit TLS", hint: "Enable for port 465. Port 587 upgrades with STARTTLS when the server offers it.", type: "boolean", category: "email", default: false },
@@ -39,7 +39,7 @@ export const CONFIG_DEFS: ConfigDef[] = [
   // sync
   { key: "sync.defaultIntervalHours", label: "Default sync interval (hours)", type: "number", category: "sync", default: 24 },
   { key: "sync.maxRunsPerShopPerDay", label: "Max manual syncs per shop / day", type: "number", category: "sync", default: 4 },
-  { key: "sync.adapterMode", label: "Global adapter mode", hint: "Fallback when a shop has no override: live. Simulation is only for explicit demo runs.", type: "string", category: "sync", default: "live" },
+  { key: "sync.adapterMode", label: "Global adapter mode", hint: "Fallback when a shop has no override: live. Simulation must be enabled explicitly for fixture runs.", type: "string", category: "sync", default: "live" },
   { key: "sync.liveFetchTimeoutMs", label: "Live fetch timeout (ms)", type: "number", category: "sync", default: 8000 },
   { key: "sync.priceTolerancePct", label: "Price jump alert threshold (%)", hint: "Jumps beyond this are flagged as warnings in sync logs", type: "number", category: "sync", default: 25 },
   { key: "sync.imageValidationEnabled", label: "Validate fetched image URLs", hint: "Load-check provider image URLs at sync time (URL-only storage, never mirrored)", type: "boolean", category: "sync", default: true },
@@ -77,7 +77,7 @@ export function isOtpDevDisplayEnabled(
 ): boolean {
   return environment !== "production"
     && config["auth.otpDevDisplay"] === true
-    && isDemoAccountEmail(email);
+    && isLocalAccountEmail(email);
 }
 
 export function redactSecretConfig(config: SiteConfigMap): SiteConfigMap {

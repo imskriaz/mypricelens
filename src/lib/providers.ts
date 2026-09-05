@@ -91,7 +91,7 @@ export async function submitProviderClaim(
     });
   });
   if (!result) return { ok: false, error: "Another claim was submitted first", status: 409 };
-  await sendEmail({ to: user.email, subject: `Claim received — ${provider.name}`, body: `Hi ${user.name},\n\nWe received your claim for the "${provider.name}" listing. Our team checks the contact email against the provider's public records, then approves it in the directory. You'll get an email here when it's decided.\n\n— PriceLens`, kind: "CLAIM", relatedId: provider.id });
+  await sendEmail({ to: user.email, subject: `Claim received — ${provider.name}`, body: `Hi ${user.name},\n\nWe received your claim for the "${provider.name}" listing. Our team checks the contact email against the provider's public records, then approves it in the directory. You'll get an email here when it's decided.\n\n— MyPriceLens`, kind: "CLAIM", relatedId: provider.id });
   return { ok: true, ticketId: result.id };
 }
 
@@ -105,7 +105,7 @@ export async function reviewProviderClaim(providerId: string, action: "verify" |
   if (action === "approveClaim") {
     if (!provider.claimedById || provider.claimStatus !== "PENDING") return { ok: false as const, error: "No pending claim on this listing", status: 400 };
     await db.provider.update({ where: { id: providerId }, data: { claimStatus: "APPROVED", verifiedAt: provider.verifiedAt ?? new Date() } });
-    if (provider.claimedBy) await sendEmail({ to: provider.claimedBy.email, subject: `Claim approved — ${provider.name}`, body: `Hi ${provider.claimedBy.name},\n\nYour claim for "${provider.name}" is approved — the directory now shows it as claimed by you.\n\n— PriceLens`, kind: "CLAIM", relatedId: provider.id });
+    if (provider.claimedBy) await sendEmail({ to: provider.claimedBy.email, subject: `Claim approved — ${provider.name}`, body: `Hi ${provider.claimedBy.name},\n\nYour claim for "${provider.name}" is approved — the directory now shows it as claimed by you.\n\n— MyPriceLens`, kind: "CLAIM", relatedId: provider.id });
     return { ok: true as const, claimStatus: "APPROVED" };
   }
   await db.provider.update({ where: { id: providerId }, data: { claimStatus: "REJECTED", claimedById: null, claimedAt: null } });

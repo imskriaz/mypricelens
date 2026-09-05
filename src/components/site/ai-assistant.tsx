@@ -43,7 +43,7 @@ export function AiAssistant({
     {
       role: "assistant",
       content:
-        "Hi! I'm the PriceLens market assistant — ask me where something is cheapest, what's moving in the market, or how the data works. I use recorded PriceLens data and can see the page you're on.",
+        "Hi! I'm the MyPriceLens market assistant — ask me where something is cheapest, what's moving in the market, or how the data works. I use recorded MyPriceLens data and can see the page you're on.",
     },
   ]);
   const listRef = useRef<HTMLDivElement>(null);
@@ -136,7 +136,7 @@ export function AiAssistant({
               <Bot className="size-4" />
             </span>
             <div className="min-w-0 flex-1">
-              <p className="text-sm font-bold leading-none">PriceLens market assistant</p>
+              <p className="text-sm font-bold leading-none">MyPriceLens market assistant</p>
               <p className="mt-0.5 flex items-center gap-1 text-[10px] text-muted-foreground">
                 <Sparkles className="size-2.5 text-amber-500" /> recorded prices · {countrySlug.toUpperCase()} · no account needed
               </p>

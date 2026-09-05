@@ -54,10 +54,10 @@ function catalogReply({
     return "Provider snapshots and community reports are kept separate. Provider prices come from reviewed provider records, while community consensus summarizes recent user reports without overwriting those provider records.";
   }
   if (/support|ticket|problem|bug|dispute|account/.test(normalized)) {
-    return "For an account issue, data dispute, or bug, open Support & tickets at /support. Your ticket and replies are stored in PriceLens so the support team can follow the full thread.";
+    return "For an account issue, data dispute, or bug, open Support & tickets at /support. Your ticket and replies are stored in MyPriceLens so the support team can follow the full thread.";
   }
   if (/cart|basket/.test(normalized)) {
-    return `Open /${countrySlug}/cart to refresh your basket against the current recorded catalog prices. The basket stays on this device, while totals and shop suggestions are recalculated from PriceLens data.`;
+    return `Open /${countrySlug}/cart to refresh your basket against the current recorded catalog prices. The basket stays on this device, while totals and shop suggestions are recalculated from MyPriceLens data.`;
   }
 
   const candidates = pageProduct ? [pageProduct, ...matches.filter((item) => item.slug !== pageProduct.slug)] : matches;
@@ -71,7 +71,7 @@ function catalogReply({
   if (pageProduct) {
     return `I found ${pageProduct.name}, but there is no verified provider price available for it right now. Its product page still shows any separate community reports and price history.`;
   }
-  return `I could not match that question to a priced product. Browse /${countrySlug}/marketplace/products or name a product more specifically; I will only quote prices present in the PriceLens catalog.`;
+  return `I could not match that question to a priced product. Browse /${countrySlug}/marketplace/products or name a product more specifically; I will only quote prices present in the MyPriceLens catalog.`;
 }
 
 export async function POST(req: NextRequest) {
@@ -196,7 +196,7 @@ export async function POST(req: NextRequest) {
       : "Market snapshot unavailable.";
 
     const system = [
-      "You are the PriceLens assistant — a friendly market-intelligence and marketplace helper embedded in the website.",
+      "You are the MyPriceLens assistant — a friendly market-intelligence and marketplace helper embedded in the website.",
       "You help users: find where a product is cheapest, understand price history/trends, explain the data policy,",
       "and point them to the right page (Products, Trends, Exchange, Providers, Cart, Support).",
       "",

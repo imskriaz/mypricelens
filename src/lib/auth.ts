@@ -3,7 +3,7 @@ import { randomBytes, randomInt, createHash, createHmac, timingSafeEqual } from 
 import { cookies, headers } from "next/headers";
 import { db } from "./db";
 import { sendEmail } from "./email";
-import { isDemoAccountEmail } from "./demo-account";
+import { isLocalAccountEmail } from "./local-account";
 import { verifyPassword } from "./password";
 import { findPhoneUser, normalizePhone } from "./phone";
 import { sendLoginSms } from "./sms";
@@ -188,7 +188,7 @@ export async function issueLoginCode(input: {
   const phone = input.phone ? normalizePhone(input.phone) : null;
   const channel = input.channel ?? "EMAIL";
   const purpose = input.purpose ?? "LOGIN";
-  const devDisplay = process.env.NODE_ENV !== "production" && input.devDisplay === true && isDemoAccountEmail(email);
+  const devDisplay = process.env.NODE_ENV !== "production" && input.devDisplay === true && isLocalAccountEmail(email);
 
   if (!/^\S+@\S+\.\S+$/.test(email)) return { ok: false, error: "Enter a valid email", status: 400 };
   if (name && name.length < 2) return { ok: false, error: "Name is too short", status: 400 };
@@ -229,8 +229,8 @@ export async function issueLoginCode(input: {
 
   const delivery = channel === "SMS" ? { id: null, status: await sendLoginSms(phone!, code) ? "SENT" as const : "FAILED" as const } : await sendEmail({
     to: email,
-    subject: "Your PriceLens sign-in code",
-    body: `Your PriceLens sign-in code is ${code}. It expires in ${CODE_MINUTES} minutes. If you did not request it, ignore this message.`,
+    subject: "Your MyPriceLens sign-in code",
+    body: `Your MyPriceLens sign-in code is ${code}. It expires in ${CODE_MINUTES} minutes. If you did not request it, ignore this message.`,
     kind: "SYSTEM",
     sensitive: true,
   });

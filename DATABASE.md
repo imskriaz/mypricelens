@@ -28,7 +28,7 @@ Create schema changes locally with `npm run db:migrate:dev`. Commit both the
 schema and generated files under `prisma/migrations`. Deployments run
 `db:migrate` (`prisma migrate deploy`); they never use `db push`.
 
-`npm run db:seed` is destructive demo-data initialization: it clears application
+`npm run db:seed` is destructive seeded development data initialization: it clears application
 tables before loading the deterministic PriceLens data set. Run it only against
 a new or explicitly disposable database, never an existing production database.
 

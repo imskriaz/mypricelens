@@ -97,7 +97,7 @@ async function fetchPage(start: URL, headers: Record<string, string>): Promise<{
   for (let attempt = 0; attempt <= MAX_REDIRECTS; attempt++) {
     const response = await fetch(url, {
       redirect: "manual",
-      headers: { "user-agent": "PriceLensBot/1.0 (+https://pricelens.app)", accept: "text/html,application/xhtml+xml,application/json,text/plain;q=0.8", ...headers },
+      headers: { "user-agent": "MyPriceLensBot/1.0 (+https://pricelens.app)", accept: "text/html,application/xhtml+xml,application/json,text/plain;q=0.8", ...headers },
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     });
     if (response.status >= 300 && response.status < 400) {

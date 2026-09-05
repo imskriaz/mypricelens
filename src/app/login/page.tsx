@@ -10,7 +10,7 @@ import { BrandMark } from "@/components/site/brand-mark";
 
 export const metadata: Metadata = {
   title: "Sign in",
-  description: "Sign in with email or phone using a one-time code or password, or create a PriceLens account.",
+  description: "Sign in with email or phone using a one-time code or password, or create a MyPriceLens account.",
 };
 
 export default async function LoginPage() {
@@ -21,7 +21,7 @@ export default async function LoginPage() {
     <SiteFrame><div className="mx-auto flex min-h-[60vh] w-full max-w-md flex-col justify-center py-10">
       <Link href="/" className="mb-6 flex items-center justify-center gap-2 text-lg font-bold">
         <BrandMark className="size-9 shrink-0 drop-shadow-sm" />
-        PriceLens
+        MyPriceLens
       </Link>
       <div className="rounded-2xl border bg-card p-6 shadow-sm">
         <h1 className="flex items-center gap-2 text-lg font-bold">

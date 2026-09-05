@@ -95,7 +95,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
           const delivery = await sendEmail({
             to: ticket.email,
             subject: `Support replied — "${ticket.subject}"`,
-            body: `${reply.slice(0, 2000)}\n\n— PriceLens Support · reply or track this ticket at /support/${ticket.id}`,
+            body: `${reply.slice(0, 2000)}\n\n— MyPriceLens Support · reply or track this ticket at /support/${ticket.id}`,
             kind: "TICKET",
             relatedId: ticket.id,
           });

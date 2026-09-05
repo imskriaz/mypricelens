@@ -64,7 +64,7 @@ export function NewTicketForm({
       const json = await res.json();
       if (json.otpRequired) {
         setOtp({ email: json.email, devCode: json.devCode ?? null, code: "" });
-        toast({ title: "Confirm your email", description: json.devCode ? `Demo account development code: ${json.devCode}` : "Enter the emailed code to finish opening the ticket." });
+        toast({ title: "Confirm your email", description: json.devCode ? `Local development code: ${json.devCode}` : "Enter the emailed code to finish opening the ticket." });
         return;
       }
       if (!res.ok) throw new Error(json.error ?? "Failed");

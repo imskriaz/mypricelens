@@ -10,6 +10,7 @@ import { getLang } from "@/lib/i18n-server";
 import { getCurrentUser } from "@/lib/auth";
 import { CommunityTabs } from "@/components/site/section-nav";
 import { SubmitProviderButton } from "@/components/site/submit-provider-button";
+import { CountryFlag } from "@/components/site/country-flag";
 
 type Params = {
   params: Promise<{ country: string }>;
@@ -43,7 +44,7 @@ export default async function CommunityPage({ params, searchParams }: Params) {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="flex items-center gap-2 text-lg font-bold tracking-tight sm:text-xl">
-            <Users className="size-5 text-primary" /> {country.flag} Community · People
+            <Users className="size-5 text-primary" /> <CountryFlag flag={country.flag} code={country.code} slug={country.slug} /> Community · People
           </h1>
           <p className="mt-0.5 max-w-xl text-xs leading-relaxed text-muted-foreground sm:text-sm">
             The people behind the community prices — trust levels come from agreement with consensus, not just volume.

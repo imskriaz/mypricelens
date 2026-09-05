@@ -14,6 +14,7 @@ import { SectionHeader, DeltaBadge, EmojiTile, Sparkline, StatTile, ShopDot } fr
 import { ChangesFilters } from "@/components/site/changes-filters";
 import { cn } from "@/lib/utils";
 import { AdSlot } from "@/components/site/ad-slot";
+import { CountryFlag } from "@/components/site/country-flag";
 import { IconRail } from "@/components/site/icon-rail";
 
 // Tab switcher — Overview | Price changes (URL-driven so it's shareable + SEO-safe)
@@ -93,7 +94,7 @@ export default async function TrendsPage({ params, searchParams }: Params) {
         <AdSlot placement="trends-mid" variant="banner" />
         <div>
           <h1 className="flex flex-wrap items-center gap-x-2 text-lg font-bold tracking-tight sm:text-xl">
-            {country.flag} Price changes
+            <CountryFlag flag={country.flag} code={country.code} slug={country.slug} /> Price changes
           </h1>
           {/* ONE compact row: tabs left · comparing-the-latest right */}
           <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
@@ -224,7 +225,7 @@ export default async function TrendsPage({ params, searchParams }: Params) {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-lg font-bold tracking-tight sm:text-xl">{country.flag} Market trends</h1>
+        <h1 className="flex items-center gap-2 text-lg font-bold tracking-tight sm:text-xl"><CountryFlag flag={country.flag} code={country.code} slug={country.slug} /> Market trends</h1>
         {/* ONE compact row: tabs left · comparing-the-latest right */}
         <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
           <TrendTabs countrySlug={country.slug} tab="overview" />

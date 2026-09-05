@@ -95,7 +95,7 @@ async function main() {
   } = await import("../src/lib/config");
   const { getEmailReadiness, sendEmail, deliverQueuedEmails } = await import("../src/lib/email");
   const { issueLoginCode, verifyLoginCode } = await import("../src/lib/auth");
-  const { DEMO_ACCOUNT_EMAIL } = await import("../src/lib/demo-account");
+  const { LOCAL_ACCOUNT_EMAIL } = await import("../src/lib/local-account");
 
   const auditStartedAt = new Date();
   const tag = `email-otp-audit-${Date.now().toString(36)}`;
@@ -181,10 +181,10 @@ async function main() {
 
     const issued = await issueLoginCode({ email: otpAddress, phone: "+8801700000099", purpose: "LOGIN", devDisplay: true });
     assert(issued.ok, `Configured OTP request failed: ${"error" in issued ? issued.error : "unknown"}`);
-    assert(issued.devCode === null, "Non-demo OTP response exposed a development code");
+    assert(issued.devCode === null, "Non-local OTP response exposed a development code");
     assert(issued.deliveryStatus === "SENT", `Expected OTP email SENT, got ${issued.deliveryStatus}`);
     assert(await db.loginCode.count({ where: { email: otpAddress, usedAt: null } }) === 1, "Delivered OTP was not persisted");
-    assert(smtp.messages.some((message) => message.includes("Your PriceLens sign-in code")), "SMTP server did not receive the OTP email");
+    assert(smtp.messages.some((message) => message.includes("Your MyPriceLens sign-in code")), "SMTP server did not receive the OTP email");
     const deliveredCode = [...smtp.messages].reverse().map((message) => message.match(/sign-in code is (\d{6})/i)?.[1]).find(Boolean);
     assert(deliveredCode, "Could not recover the delivered audit code from the SMTP stub");
     const otpLogs = await db.emailLog.findMany({ where: { toEmail: otpAddress } });
@@ -206,18 +206,18 @@ async function main() {
     assert(lastSlot.filter((result) => !result.ok && result.status === 429).length === 2, "OTP replacements did not count toward the hourly limit");
     assert(await db.loginCode.count({ where: { email: rateAddress } }) === 5, "OTP limit persisted more than five hourly reservations");
 
-    assert(isOtpDevDisplayEnabled({ "auth.otpDevDisplay": true }, "development", DEMO_ACCOUNT_EMAIL), "Demo OTP display should honor typed true in development");
-    assert(!isOtpDevDisplayEnabled({ "auth.otpDevDisplay": true }, "development", "admin@pricelens.com"), "Former demo address can expose an OTP");
+    assert(isOtpDevDisplayEnabled({ "auth.otpDevDisplay": true }, "development", LOCAL_ACCOUNT_EMAIL), "Local OTP display should honor typed true in development");
+    assert(!isOtpDevDisplayEnabled({ "auth.otpDevDisplay": true }, "development", "admin@pricelens.com"), "Former local address can expose an OTP");
     assert(!isOtpDevDisplayEnabled({ "auth.otpDevDisplay": true }, "development", otpAddress), "Arbitrary account can expose an OTP");
-    assert(!isOtpDevDisplayEnabled({ "auth.otpDevDisplay": false }, "development", DEMO_ACCOUNT_EMAIL), "Development OTP display ignored typed false");
-    assert(!isOtpDevDisplayEnabled({ "auth.otpDevDisplay": true }, "production", DEMO_ACCOUNT_EMAIL), "Production OTP display did not fail closed");
+    assert(!isOtpDevDisplayEnabled({ "auth.otpDevDisplay": false }, "development", LOCAL_ACCOUNT_EMAIL), "Development OTP display ignored typed false");
+    assert(!isOtpDevDisplayEnabled({ "auth.otpDevDisplay": true }, "production", LOCAL_ACCOUNT_EMAIL), "Production OTP display did not fail closed");
 
-    const firstDemo = await issueLoginCode({ email: DEMO_ACCOUNT_EMAIL, purpose: "LOGIN", devDisplay: true });
-    const secondDemo = await issueLoginCode({ email: DEMO_ACCOUNT_EMAIL, purpose: "LOGIN", devDisplay: true });
-    assert(firstDemo.ok && /^\d{6}$/.test(firstDemo.devCode ?? ""), "Seeded demo account did not expose its development OTP");
-    assert(secondDemo.ok && /^\d{6}$/.test(secondDemo.devCode ?? ""), "Replacement demo OTP was not exposed");
-    const oldResult = await verifyLoginCode(DEMO_ACCOUNT_EMAIL, firstDemo.devCode ?? "", { createSession: false });
-    const newestResult = await verifyLoginCode(DEMO_ACCOUNT_EMAIL, secondDemo.devCode ?? "", { createSession: false });
+    const firstLocal = await issueLoginCode({ email: LOCAL_ACCOUNT_EMAIL, purpose: "LOGIN", devDisplay: true });
+    const secondLocal = await issueLoginCode({ email: LOCAL_ACCOUNT_EMAIL, purpose: "LOGIN", devDisplay: true });
+    assert(firstLocal.ok && /^\d{6}$/.test(firstLocal.devCode ?? ""), "Seeded local account did not expose its development OTP");
+    assert(secondLocal.ok && /^\d{6}$/.test(secondLocal.devCode ?? ""), "Replacement local OTP was not exposed");
+    const oldResult = await verifyLoginCode(LOCAL_ACCOUNT_EMAIL, firstLocal.devCode ?? "", { createSession: false });
+    const newestResult = await verifyLoginCode(LOCAL_ACCOUNT_EMAIL, secondLocal.devCode ?? "", { createSession: false });
     assert(!oldResult.ok && newestResult.ok, "Replacement OTP did not invalidate the older code");
 
     await applyAdminConfigUpdates({}, ["email.smtpPassword"]);
@@ -255,7 +255,7 @@ async function main() {
     console.log("PASS SMTP password stayed server-only and survived blank/redacted saves");
     console.log("PASS typed OTP policy covers all six routes and production is fail-closed");
     console.log("PASS phone is the sole required profile field for new accounts; name is optional");
-    console.log("PASS demo-only toast code, replacement invalidation, and atomic one-time verification");
+    console.log("PASS local development toast code, replacement invalidation, and atomic one-time verification");
     console.log("PASS replaced codes count toward the hourly OTP limit and concurrent reservations cannot exceed it");
     console.log("PASS undelivered OTP codes are removed and the redacted outbox attempt is marked DISCARDED");
   } finally {
@@ -263,8 +263,8 @@ async function main() {
     await db.loginCode.deleteMany({ where: { email: { in: addresses } } }).catch(() => {});
     await db.emailLog.deleteMany({ where: { toEmail: { in: addresses } } }).catch(() => {});
     await db.user.deleteMany({ where: { email: { in: addresses } } }).catch(() => {});
-    await db.loginCode.deleteMany({ where: { email: DEMO_ACCOUNT_EMAIL, createdAt: { gte: auditStartedAt } } }).catch(() => {});
-    await db.emailLog.deleteMany({ where: { toEmail: DEMO_ACCOUNT_EMAIL, createdAt: { gte: auditStartedAt } } }).catch(() => {});
+    await db.loginCode.deleteMany({ where: { email: LOCAL_ACCOUNT_EMAIL, createdAt: { gte: auditStartedAt } } }).catch(() => {});
+    await db.emailLog.deleteMany({ where: { toEmail: LOCAL_ACCOUNT_EMAIL, createdAt: { gte: auditStartedAt } } }).catch(() => {});
     for (const row of originalOutbox) {
       await db.emailLog.update({ where: { id: row.id }, data: { lastAttemptAt: row.lastAttemptAt } });
     }

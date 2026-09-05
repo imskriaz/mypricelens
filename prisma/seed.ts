@@ -1,5 +1,5 @@
 /**
- * PriceLens — International seed
+ * MyPriceLens — International seed
  * 3 countries (bd default, in, pk) · users · shops · canonical products ·
  * 30 days of provider price snapshots · community reports (with mode consensus) ·
  * public source submissions · 14 days of sync run history · site config.
@@ -7,7 +7,7 @@
  * Run: npm run db:seed
  */
 import { Prisma, PrismaClient } from "@prisma/client";
-import { DEMO_ACCOUNT_EMAIL } from "../src/lib/demo-account";
+import { LOCAL_ACCOUNT_EMAIL } from "../src/lib/local-account";
 import { readFileSync } from "fs";
 
 const rootDb = new PrismaClient();
@@ -343,9 +343,9 @@ const PK_PRODUCTS: Record<string, P[]> = {
 // Users
 // ---------------------------------------------------------------------------
 const USERS = [
-  // multi-role demo: the SAME user can be a customer, admin AND shop owner.
+  // Multi-role local account: the SAME user can be a customer, admin AND shop owner.
   // `role` = active role (switch in /me); `roles` = every granted role.
-  { email: DEMO_ACCOUNT_EMAIL, name: "Site Admin", phone: "+8801700000000", role: "ADMIN", roles: ["USER", "ADMIN", "SHOP_OWNER", "PRODUCER"], handle: "admin", avatarEmoji: "🛡️", bio: "Runs PriceLens — also shops for the family and tests every role tool." },
+  { email: LOCAL_ACCOUNT_EMAIL, name: "Site Admin", phone: "+8801700000000", role: "ADMIN", roles: ["USER", "ADMIN", "SHOP_OWNER", "PRODUCER"], handle: "admin", avatarEmoji: "🛡️", bio: "Runs MyPriceLens — also shops for the family and tests every role tool." },
   { email: "rahim@example.com", name: "Rahim Ahmed", phone: "+8801712345678", role: "USER", roles: ["USER"], handle: "rahim", avatarEmoji: "🧺", bio: "Weekly Karwan Bazar shopper. I report prices I actually pay." },
   { email: "nusrat@example.com", name: "Nusrat Jahan", phone: "+8801812345678", role: "USER", roles: ["USER"], handle: "nusrat", avatarEmoji: "🥬", bio: "Comparing vegetable prices across Dhaka wet markets." },
   { email: "tanvir@example.com", name: "Tanvir Hasan", phone: "+8801912345678", role: "USER", roles: ["USER"], handle: "tanvir", avatarEmoji: "🛒" },
@@ -402,7 +402,7 @@ function makeSeries(seed: P, shop: ShopSeed, days: Date[], shockIdx: number) {
 // Main
 // ---------------------------------------------------------------------------
 async function seedAll() {
-  console.log("🌱 Seeding PriceLens international ...");
+  console.log("🌱 Seeding MyPriceLens international ...");
 
   // wipe (FK order)
   await db.activityReaction.deleteMany();
@@ -462,8 +462,8 @@ async function seedAll() {
         bio: u.bio ?? null,
         avatarEmoji: u.avatarEmoji ?? "🙂",
         profilePublic: true,
-        // The explicitly disposable demo admin alone has a documented password.
-        passwordHash: u.email === DEMO_ACCOUNT_EMAIL ? "scrypt$pricelens-demo$78f50ed87059a526073e9ab9015862aa0b664e5cf650f2420597ee53ea23c98f5d49067eb08f5f466aaef0e1e4ad3c350500bf6fe98771a3b27c2e38a9ad2a5a" : "otp",
+        // The explicitly disposable local admin alone has a documented password.
+        passwordHash: u.email === LOCAL_ACCOUNT_EMAIL ? "scrypt$pricelens-default$78f50ed87059a526073e9ab9015862aa0b664e5cf650f2420597ee53ea23c98f5d49067eb08f5f466aaef0e1e4ad3c350500bf6fe98771a3b27c2e38a9ad2a5a" : "otp",
       },
     });
     users[u.email] = row.id;
@@ -488,7 +488,7 @@ async function seedAll() {
 
   const descriptionFor = (p: P, countryName: string, n: number) =>
     `Track the price of ${p.name}${p.brand ? ` (${p.brand})` : ""} ${p.unit ? "— " + p.unit : ""} across ${n} shops in ${countryName}. ` +
-    `PriceLens keeps reviewed provider snapshots and community-reported prices side by side (never mixed), ` +
+    `MyPriceLens keeps reviewed provider snapshots and community-reported prices side by side (never mixed), ` +
     `plus 30-day price history, best-price highlights and market trend signals so you can decide fast.`;
 
   // ---------------------------------------------------------------------------
@@ -535,11 +535,11 @@ async function seedAll() {
       const row = await db.shop.create({
         data: {
           countryId: country.id,
-          // The single all-role demo account owns one stable Bangladesh shop so
+          // The single all-role local account owns one stable Bangladesh shop so
           // every social actor-switch path can be exercised without changing
           // accounts. Other seeded owner stories (for example Meena Bazar)
           // remain intact.
-          ownerId: countrySlug === "bd" && s.key === "bd-chaldal" ? users[DEMO_ACCOUNT_EMAIL] : null,
+          ownerId: countrySlug === "bd" && s.key === "bd-chaldal" ? users[LOCAL_ACCOUNT_EMAIL] : null,
           key: s.key,
           slug: s.slug,
           name: s.name,
@@ -985,7 +985,7 @@ async function seedAll() {
   ) => {
     syncSeeds.push({
       shopKey,
-      run: { trigger: "SEED", status, adapter: "sim", mode: "simulation", startedAt: at, finishedAt: new Date(at.getTime() + durationMs), itemsFound, itemsMatched: matched, itemsUpdated: updated, itemsNew: newL, newProducts: newP, errorsCount: errors, durationMs, message: `Demo fixture — ${message}` },
+      run: { trigger: "SEED", status, adapter: "sim", mode: "simulation", startedAt: at, finishedAt: new Date(at.getTime() + durationMs), itemsFound, itemsMatched: matched, itemsUpdated: updated, itemsNew: newL, newProducts: newP, errorsCount: errors, durationMs, message: `Seed fixture — ${message}` },
       logs,
     });
   };
@@ -1291,22 +1291,22 @@ async function seedAll() {
         data: [
           {
             userId: users["rahim@example.com"], type: "PRICE_MOVE",
-            title: "Demo history: onion moved at Chaldal",
-            body: "Demo fixture only — historical simulation data is not a current provider price.",
+            title: "Seed history: onion moved at Chaldal",
+            body: "Seed fixture only — historical simulation data is not a current provider price.",
             link: "/bd/marketplace/products/onion", productId: onion.id,
             createdAt: daysAgoDate(0, 9),
           },
           {
             userId: users["nusrat@example.com"], type: "PRICE_MOVE",
-            title: "Demo history: onion price moved",
-            body: "Demo fixture only — historical simulation data is not a current provider price.",
+            title: "Seed history: onion price moved",
+            body: "Seed fixture only — historical simulation data is not a current provider price.",
             link: "/bd/marketplace/products/onion", productId: onion.id,
             createdAt: daysAgoDate(1, 14),
           },
           {
             userId: users["rahim@example.com"], type: "PRICE_MOVE",
-            title: "Demo history: onion spike",
-            body: "Demo fixture only — historical simulation data is not a current provider price.",
+            title: "Seed history: onion spike",
+            body: "Seed fixture only — historical simulation data is not a current provider price.",
             link: "/bd/marketplace/products/onion", productId: onion.id,
             createdAt: daysAgoDate(3, 10), readAt: daysAgoDate(2, 8),
           },
@@ -1434,8 +1434,8 @@ async function seedAll() {
         },
       });
     }
-    // claim & verification demo — PRAN is attached to the single all-role
-    // demo account so user, shop, and provider actor identities are all
+    // Claim and verification fixture — PRAN is attached to the single all-role
+    // local account so user, shop, and provider actor identities are all
     // testable from one login. Square stays verified (unclaimed), while BD
     // Foods retains its pending-claim story.
     // Square verified (unclaimed), BD Foods has a PENDING claim
@@ -1447,7 +1447,7 @@ async function seedAll() {
     if (pran) {
       await db.provider.update({
         where: { id: pran.id },
-        data: { claimedById: users[DEMO_ACCOUNT_EMAIL], claimStatus: "APPROVED", claimedAt: daysAgoDate(9), verifiedAt: daysAgoDate(9) },
+        data: { claimedById: users[LOCAL_ACCOUNT_EMAIL], claimStatus: "APPROVED", claimedAt: daysAgoDate(9), verifiedAt: daysAgoDate(9) },
       });
     }
     if (square) {
@@ -1462,10 +1462,10 @@ async function seedAll() {
     if (tata) {
       await db.provider.update({
         where: { id: tata.id },
-        data: { claimedById: users[DEMO_ACCOUNT_EMAIL], claimStatus: "APPROVED", claimedAt: daysAgoDate(7), verifiedAt: daysAgoDate(7) },
+        data: { claimedById: users[LOCAL_ACCOUNT_EMAIL], claimStatus: "APPROVED", claimedAt: daysAgoDate(7), verifiedAt: daysAgoDate(7) },
       });
     }
-    console.log(`🏭 Provider directory: ${providerSpecs.length} entries — one demo user controls separate approved BD and IN entities`);
+    console.log(`🏭 Provider directory: ${providerSpecs.length} entries — one local user controls separate approved BD and IN entities`);
 
     // a few PENDING typed submissions so the admin review queue shows all kinds
     const pendingSubs = await db.sourceSubmission.findMany({ where: { status: "PENDING" }, orderBy: [{ siteUrl: "asc" }, { siteName: "asc" }] });
@@ -1481,7 +1481,7 @@ async function seedAll() {
   }
 
   // -----------------------------------------------------------------------
-  // v5: Support tickets (AI handoff + human thread demo)
+  // v5: Support tickets (AI handoff + human thread fixture)
   // -----------------------------------------------------------------------
   const ticketCount = await db.supportTicket.count();
   if (ticketCount === 0) {
@@ -1495,14 +1495,14 @@ async function seedAll() {
         messages: {
           create: [
             { sender: "USER", senderName: "Rahim Ahmed", body: "The Chaldal row for onion (1kg) still shows ৳118 but I checked their site this morning and it's ৳132. Can you sync it again?", createdAt: daysAgoDate(2, 10) },
-            { sender: "STAFF", senderName: "PriceLens Support", body: "Thanks for the catch! We re-ran the Chaldal adapter — the listing now reflects ৳132. The price trail on the product page shows both steps so you can verify. Here's a notification copy too.", createdAt: daysAgoDate(2, 16) },
+            { sender: "STAFF", senderName: "MyPriceLens Support", body: "Thanks for the catch! We re-ran the Chaldal adapter — the listing now reflects ৳132. The price trail on the product page shows both steps so you can verify. Here's a notification copy too.", createdAt: daysAgoDate(2, 16) },
           ],
         },
       },
     });
-    // notify rahim of the staff reply (bell demo)
+    // Notify rahim of the staff reply (bell fixture)
     await db.notification.create({
-      data: { userId: rahim, type: "SYSTEM", title: "Demo support reply", body: "Demo fixture only — open the support center to inspect the example conversation.", link: "/support" },
+      data: { userId: rahim, type: "SYSTEM", title: "Seeded support reply", body: "Seed fixture only — open the support center to inspect the example conversation.", link: "/support" },
     });
     await db.supportTicket.create({
       data: {
@@ -1524,7 +1524,7 @@ async function seedAll() {
         messages: {
           create: [
             { sender: "USER", senderName: "Rahim Ahmed", body: "The bubble didn't know mustard oil prices — is it broken?", createdAt: daysAgoDate(5, 12) },
-            { sender: "STAFF", senderName: "PriceLens Support", body: "Not broken — mustard oil just had no published provider snapshot that day. The assistant only quotes verified catalog records, so it says so instead of guessing. Try again after a provider publishes a new snapshot.", createdAt: daysAgoDate(5, 15) },
+            { sender: "STAFF", senderName: "MyPriceLens Support", body: "Not broken — mustard oil just had no published provider snapshot that day. The assistant only quotes verified catalog records, so it says so instead of guessing. Try again after a provider publishes a new snapshot.", createdAt: daysAgoDate(5, 15) },
             { sender: "USER", senderName: "Rahim Ahmed", body: "Got it, thanks — it answers fine now.", createdAt: daysAgoDate(5, 18) },
           ],
         },
@@ -1534,7 +1534,7 @@ async function seedAll() {
   }
 
   // -----------------------------------------------------------------------
-  // v6: Email outbox demo — every "sent" notification email lands here
+  // v6: Email outbox fixture — every "sent" notification email lands here
   // -----------------------------------------------------------------------
   const emailCount = await db.emailLog.count();
   if (emailCount === 0) {
@@ -1542,27 +1542,27 @@ async function seedAll() {
       data: [
         {
           toEmail: "rahim@example.com", subject: "We received your ticket — \"Onion price at Chaldal looks stale\"",
-          body: "Hi Rahim,\n\nWe got your ticket and the support team is on it. You'll get an email here every time we reply; the live thread is at /support.\n\n— PriceLens Support",
-          kind: "TICKET", status: "DEMO", createdAt: daysAgoDate(2, 10),
+          body: "Hi Rahim,\n\nWe got your ticket and the support team is on it. You'll get an email here every time we reply; the live thread is at /support.\n\n— MyPriceLens Support",
+          kind: "TICKET", status: "SEEDED", createdAt: daysAgoDate(2, 10),
         },
         {
           toEmail: "rahim@example.com", subject: "Support replied — \"Onion price at Chaldal looks stale\"",
-          body: "We re-ran the Chaldal adapter — the listing now reflects ৳132. The price trail on the product page shows both steps so you can verify.\n\n— PriceLens Support",
-          kind: "TICKET", status: "DEMO", createdAt: daysAgoDate(2, 16),
+          body: "We re-ran the Chaldal adapter — the listing now reflects ৳132. The price trail on the product page shows both steps so you can verify.\n\n— MyPriceLens Support",
+          kind: "TICKET", status: "SEEDED", createdAt: daysAgoDate(2, 16),
         },
         {
           toEmail: "mim@example.com", subject: "Weekly watchlist digest — 3 prices moved",
-          body: "Your watched prices this week:\n• Onion (Local): ৳118 → ৳131\n• Beef (Local): ৳815 → ৳805\n• Farm Eggs: ৳146 → ৳143\n\nSee full history on your watchlist pages.\n\n— PriceLens",
-          kind: "DIGEST", status: "DEMO", createdAt: daysAgoDate(1, 8),
+          body: "Your watched prices this week:\n• Onion (Local): ৳118 → ৳131\n• Beef (Local): ৳815 → ৳805\n• Farm Eggs: ৳146 → ৳143\n\nSee full history on your watchlist pages.\n\n— MyPriceLens",
+          kind: "DIGEST", status: "SEEDED", createdAt: daysAgoDate(1, 8),
         },
         {
           toEmail: "tanvir@example.com", subject: "🎯 Potato (Local) hit your target ৳38",
-          body: "Best price is now ৳37 at Daraz Mart — at or below the ৳38 you asked for. Link: /bd/marketplace/products/potato\n\n— PriceLens",
-          kind: "TARGET", status: "DEMO", createdAt: daysAgoDate(0, 11),
+          body: "Best price is now ৳37 at Daraz Mart — at or below the ৳38 you asked for. Link: /bd/marketplace/products/potato\n\n— MyPriceLens",
+          kind: "TARGET", status: "SEEDED", createdAt: daysAgoDate(0, 11),
         },
       ],
     });
-    console.log("📧 Email outbox: 4 non-deliverable demo fixtures (never sent by the scheduler)");
+    console.log("📧 Email outbox: 4 non-deliverable seed fixtures (never sent by the scheduler)");
   }
 
   // -----------------------------------------------------------------------
@@ -1622,7 +1622,7 @@ async function seedAll() {
       serviceCount++;
     }
 
-    // a couple of incoming requests for the demo (one NEW, one ACCEPTED)
+    // A couple of incoming requests for the seed dataset (one NEW, one ACCEPTED)
     const reefer = await db.providerService.findFirst({ where: { title: { contains: "Reefer truck" } } });
     const coldStore = await db.providerService.findFirst({ where: { title: { contains: "Potato cold-storage" } } });
     if (reefer) {
@@ -1656,7 +1656,7 @@ async function seedAll() {
       data: [
         {
           placement: "cart-aside", title: "Meena Bazar — weekly bazar bundle",
-          body: "Demo fixture placement — provider snapshots are published only after a live mapping is reviewed.",
+          body: "Seed fixture placement — provider snapshots are published only after a live mapping is reviewed.",
           ctaLabel: "See the bundle", link: "https://www.meenabazar.com.bd/",
           contactName: "Meena Haque", contactEmail: "meena@example.com", contactPhone: "+8801711223344",
           note: "Happy to run a cart-page placement for the trial week.",
@@ -1684,7 +1684,7 @@ async function seedAll() {
   }
 
   // -----------------------------------------------------------------------
-  // v7: Personal cost tracker + budget plan (smart calculator demo)
+  // v7: Personal cost tracker + budget plan (smart calculator fixture)
   // -----------------------------------------------------------------------
   {
     const rahim = users["rahim@example.com"];
@@ -1746,7 +1746,7 @@ async function seedAll() {
     await db.follow.createMany({
       data: followSpecs.map(([a, b]) => ({ followerId: users[a], followingId: users[b] })),
     });
-    // one follower notification for the demo
+    // One follower notification for the local account
     await db.notification.create({
       data: {
         userId: users["rahim@example.com"], type: "SYSTEM",
@@ -1774,14 +1774,14 @@ async function seedAll() {
   }
   console.log("⚙️ Site config seeded");
 
-  console.log("\n✅ Done. Request an email code to sign in. Only the demo admin also has a demo password:");
-  console.log(`   ${DEMO_ACCOUNT_EMAIL} (ALL roles — customer + admin + shop owner + producer)`);
+  console.log("\n✅ Done. Request an email code to sign in. The local admin also has a password:");
+  console.log(`   ${LOCAL_ACCOUNT_EMAIL} (ALL roles — customer + admin + shop owner + producer)`);
   console.log("   New emails create an account after a delivered one-time code (local development may display it only when explicitly enabled).");
 }
 
 async function main() {
   const rawUrl = process.env.DATABASE_URL;
-  if (!rawUrl) throw new Error("DATABASE_URL is required for the demo seed");
+  if (!rawUrl) throw new Error("DATABASE_URL is required for the local seed");
   const url = new URL(rawUrl);
   const databaseName = decodeURIComponent(url.pathname.replace(/^\//, ""));
   if (url.hostname !== "127.0.0.1" && url.hostname !== "localhost" && url.hostname !== "::1") {

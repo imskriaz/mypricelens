@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
+import { CountryFlag } from "./country-flag";
 import { OtpInlineChallenge } from "./guest-fields";
 import { providerTypeMeta, type ProviderType } from "@/lib/provider-meta";
 import { useUiModal } from "./modal-store";
@@ -130,7 +131,7 @@ export function SubmitSourceForm({
       const json = await res.json();
       if (json.otpRequired) {
         setOtp({ email: json.email, devCode: json.devCode ?? null, code: "" });
-        toast({ title: "Confirm your email", description: json.devCode ? `Demo account development code: ${json.devCode}` : "We sent a one-time code — enter it to finish your submission." });
+        toast({ title: "Confirm your email", description: json.devCode ? `Local development code: ${json.devCode}` : "We sent a one-time code — enter it to finish your submission." });
         return;
       }
       if (!res.ok) throw new Error(json.error ?? "Failed");
@@ -275,7 +276,7 @@ export function SubmitSourceForm({
               <SelectTrigger id="ss-country" className="w-full"><SelectValue /></SelectTrigger>
               <SelectContent>
                 {countries.map((ct) => (
-                  <SelectItem key={ct.slug} value={ct.slug}>{ct.flag} {ct.name}</SelectItem>
+                  <SelectItem key={ct.slug} value={ct.slug}><CountryFlag flag={ct.flag} slug={ct.slug} /> {ct.name}</SelectItem>
                 ))}
               </SelectContent>
             </Select>

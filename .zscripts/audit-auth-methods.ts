@@ -38,7 +38,7 @@ async function main() {
     const hash = await hashPassword(password);
     assert(await verifyPassword(password, hash), "Valid password rejected");
     assert(!(await verifyPassword(password, "scrypt$bad$zz")), "Malformed hash accepted");
-    assert(!(await verifyPassword(password, "other$pricelens-demo$" + "0".repeat(128))), "Wrong hash algorithm accepted");
+    assert(!(await verifyPassword(password, "other$pricelens-seeded$" + "0".repeat(128))), "Wrong hash algorithm accepted");
     const user = await db.user.create({ data: { email, phone, name: "Auth audit fixture", passwordHash: hash } });
     userId = user.id;
     subject = createHash("sha256").update(`user:${user.id}`).digest("hex");
@@ -47,7 +47,7 @@ async function main() {
     assert((await signInWithPassword(email, password, { createSession: false })).ok, "Email password failed");
     assert((await signInWithPassword(phone, password, { createSession: false })).ok, "Phone password failed");
     const issued = await issueLoginCode({ email, phone, channel: "SMS", devDisplay: true });
-    assert(issued.ok && issued.devCode === null && issued.channel === "sms", "SMS response or demo policy failed");
+    assert(issued.ok && issued.devCode === null && issued.channel === "sms", "SMS response or local delivery policy failed");
     assert(messages.length === 1 && messages[0].to === phone, "SMS delivery did not reach correct phone");
     const code = messages[0].body.match(/\b\d{6}\b/)?.[0];
     assert(code, "SMS provider did not receive code");
@@ -56,7 +56,7 @@ async function main() {
     assert(concurrent.filter((r) => r.ok).length === 1, "SMS code was not single use");
     const rows = await db.loginCode.findMany({ where: { email } });
     assert(rows.every((r) => r.code !== code), "OTP plaintext persisted");
-    assert(await db.emailLog.count({ where: { to: email } }) === 0, "Phone OTP silently sent email");
+    assert(await db.emailLog.count({ where: { toEmail: email } }) === 0, "Phone OTP silently sent email");
     rejectDelivery = true;
     const failed = await issueLoginCode({ email, phone, channel: "SMS" });
     assert(!failed.ok && failed.status === 503, "Failed SMS provider reported success");

@@ -11,6 +11,7 @@ import { timeAgo } from "@/lib/format";
 import { StatusBadge } from "@/components/site/shared";
 import { ClaimButton, VerifiedBadge } from "@/components/site/claim-button";
 import { SubmitProviderButton } from "@/components/site/submit-provider-button";
+import { CountryFlag } from "@/components/site/country-flag";
 import { CommunityTabs } from "@/components/site/section-nav";
 import { ProviderProfile } from "@/components/site/provider-profile";
 import { getProviderPage } from "@/lib/services";
@@ -56,7 +57,7 @@ export default async function CommunitySectionPage({ params }: Params) {
     return (
       <div className="space-y-4">
         <div>
-          <h1 className="text-lg font-bold tracking-tight sm:text-xl">{country.flag} Community · Providers</h1>
+          <h1 className="flex items-center gap-2 text-lg font-bold tracking-tight sm:text-xl"><CountryFlag flag={country.flag} code={country.code} slug={country.slug} /> Community · Providers</h1>
           <p className="mt-0.5 text-xs text-muted-foreground sm:text-sm">Shops and supply partners behind local prices, services, and fulfillment.</p>
         </div>
         <CommunityTabs countrySlug={country.slug} active="shops" action={<SubmitProviderButton type="shop" label="Add provider" />} />
@@ -148,7 +149,7 @@ export default async function CommunitySectionPage({ params }: Params) {
   return (
     <div className="space-y-4">
       <div>
-        <h1 className="text-lg font-bold tracking-tight sm:text-xl">{country.flag} Community · Providers</h1>
+        <h1 className="flex items-center gap-2 text-lg font-bold tracking-tight sm:text-xl"><CountryFlag flag={country.flag} code={country.code} slug={country.slug} /> Community · Providers</h1>
         <p className="mt-0.5 text-xs text-muted-foreground sm:text-sm">Verified organizations and operators across the local supply network.</p>
       </div>
       <CommunityTabs countrySlug={country.slug} active={tab} action={<SubmitProviderButton type={tab} label="Add provider" />} />

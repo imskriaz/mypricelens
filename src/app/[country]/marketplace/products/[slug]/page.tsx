@@ -16,6 +16,7 @@ import { CommentSection, FlagButton } from "@/components/site/comment-section";
 import { ProductRow } from "@/components/site/product-row";
 import { DeltaBadge, ShopDot, SourceBadge, SectionHeader } from "@/components/site/shared";
 import { ProductImage } from "@/components/site/product-image";
+import { CountryFlag } from "@/components/site/country-flag";
 import { ShareButton } from "@/components/site/share-button";
 import { TrustBadge } from "@/components/site/shared";
 import { TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -116,7 +117,7 @@ export default async function ProductPage({ params }: Params) {
 
       {/* breadcrumbs */}
       <nav aria-label="Breadcrumb" className="flex items-center gap-1 text-xs text-muted-foreground">
-        <Link href={`/${c.slug}`} className="hover:text-foreground">{country.flag} {country.name}</Link>
+        <Link href={`/${c.slug}`} className="inline-flex items-center gap-1 hover:text-foreground"><CountryFlag flag={country.flag} code={country.code} slug={country.slug} /> {country.name}</Link>
         <ChevronRight className="size-3" />
         <Link href={`/${c.slug}/marketplace/products`} className="hover:text-foreground">Products</Link>
         <ChevronRight className="size-3" />
@@ -185,7 +186,7 @@ export default async function ProductPage({ params }: Params) {
           />
           <ShareButton
             title={p.name}
-            text={`${p.name} — best price ${best ? fmtMoney(best.price, c) : "—"} at ${best?.shop.name ?? "—"} · tracked on ${String(config["site.name"] ?? "PriceLens")}`}
+            text={`${p.name} — best price ${best ? fmtMoney(best.price, c) : "—"} at ${best?.shop.name ?? "—"} · tracked on ${String(config["site.name"] ?? "MyPriceLens")}`}
           />
         </div>
       </div>

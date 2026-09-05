@@ -1,4 +1,5 @@
 import { cookies } from "next/headers";
+import { Suspense } from "react";
 import { getCountries, getCountry, getDefaultCountry, getMegaMenuData, type CountryRow } from "@/lib/market";
 import { getCurrentUser } from "@/lib/auth";
 import { getSiteConfig } from "@/lib/config";
@@ -27,11 +28,13 @@ export async function SiteFrame({ children, country: selectedCountry, publicOnly
     <Header countries={countries.map((c) => ({ slug: c.slug, name: c.name, code: c.code, flag: c.flag, currencySymbol: c.currencySymbol }))}
       activeCountry={{ slug: country.slug, name: country.name, code: country.code, flag: country.flag, currencySymbol: country.currencySymbol }}
       user={user ? { name: user.name, role: user.role, roles: user.roles } : null} activityActors={actors}
-      siteName={String(config["site.name"] ?? "PriceLens")} maintenance={Boolean(config["site.maintenance"])} mega={mega} lang={lang} />
+      siteName={String(config["site.name"] ?? "MyPriceLens")} maintenance={Boolean(config["site.maintenance"])} mega={mega} lang={lang} />
     <main id="main-content" tabIndex={-1} data-site-container className="mx-auto w-full max-w-6xl flex-1 px-3 pb-12 pt-4 sm:px-4">
       <div data-site-content className="min-w-0 w-full">{children}</div>
     </main>
-    <Footer countries={countryItems} siteName={String(config["site.name"] ?? "PriceLens")} activeCountry={country.slug} lang={lang} />
-    <ModalHost countries={countryItems} defaultCountry={country.slug} signedIn={!!user} userEmail={user?.email ?? null} activityActors={actors} />
+    <Footer countries={countryItems} siteName={String(config["site.name"] ?? "MyPriceLens")} activeCountry={country.slug} lang={lang} />
+    <Suspense fallback={null}>
+      <ModalHost countries={countryItems} defaultCountry={country.slug} signedIn={!!user} userEmail={user?.email ?? null} activityActors={actors} />
+    </Suspense>
   </div>;
 }

@@ -6,7 +6,7 @@ import { resolveProviderType } from "@/lib/providers";
 
 export const metadata: Metadata = {
   title: "Submit a shop or provider",
-  description: "Open the PriceLens provider submission form.",
+  description: "Open the MyPriceLens provider submission form.",
 };
 
 /** Stable external deep link; the submission itself always opens in the site modal. */

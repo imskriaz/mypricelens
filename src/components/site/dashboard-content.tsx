@@ -12,6 +12,7 @@ import { DashClaimButton, DashRoleSwitch } from "@/components/site/dash-role-swi
 import { ApiKeyManager } from "@/components/site/api-key-manager";
 import { ServicesManager } from "@/components/site/services-manager";
 import { getCountry } from "@/lib/market";
+import { CountryFlag } from "./country-flag";
 
 type DashboardUser = NonNullable<Awaited<ReturnType<typeof getCurrentUser>>>;
 
@@ -80,7 +81,7 @@ export async function DashboardContent({ user }: { user: DashboardUser }) {
                       <ShopDot color={s.color} />
                       <span className="min-w-0">
                         <span className="block truncate text-[13px] font-semibold">{s.name}</span>
-                        <span className="block text-[11px] text-muted-foreground">{s.country.flag} {s.country.slug}</span>
+                        <span className="flex items-center gap-1 text-[11px] text-muted-foreground"><CountryFlag flag={s.country.flag} slug={s.country.slug} /> {s.country.slug}</span>
                       </span>
                     </span>
                     <ClaimButton shopId={s.id} />
@@ -94,7 +95,7 @@ export async function DashboardContent({ user }: { user: DashboardUser }) {
           <div className="rounded-2xl border bg-muted/30 p-4 text-[13px] leading-relaxed text-muted-foreground">
             <p className="font-semibold text-foreground">Why claim your shop?</p>
             <p className="mt-1">
-              PriceLens syncs your public prices daily alongside competitors. The dashboard shows your position —
+              MyPriceLens syncs your public prices daily alongside competitors. The dashboard shows your position —
               cheapest-on count, average gap vs the market best, out-of-stock flags and the money you could recover
               by matching the best price on each listing.
             </p>
@@ -250,7 +251,7 @@ export async function DashboardContent({ user }: { user: DashboardUser }) {
                       <ShopDot color={s.color} />
                       <span className="min-w-0">
                         <span className="block truncate text-[13px] font-semibold">{s.name}</span>
-                        <span className="block text-[11px] text-muted-foreground">{s.country.flag} {s.country.slug}</span>
+                        <span className="flex items-center gap-1 text-[11px] text-muted-foreground"><CountryFlag flag={s.country.flag} slug={s.country.slug} /> {s.country.slug}</span>
                       </span>
                     </span>
                     <ClaimButton shopId={s.id} />
