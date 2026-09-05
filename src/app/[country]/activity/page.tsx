@@ -96,7 +96,7 @@ export default async function ActivityPage({ params, searchParams }: Params) {
           <div className="grid gap-3 md:grid-cols-3">
             {articleItems.slice(0, 3).map((item) => (
               <Link key={item.id} id={item.id} href={item.href} className="group overflow-hidden rounded-xl border bg-card transition-shadow hover:shadow-md">
-                {item.imageUrl ? <img src={item.imageUrl} alt="" className="h-32 w-full object-cover" loading="lazy" /> : <div className="flex h-20 items-center justify-center bg-primary/5"><BookOpen className="size-6 text-primary/60" /></div>}
+                  {item.imageUrl ? <img src={item.imageUrl} alt="" width={400} height={128} className="h-32 w-full object-cover" loading="lazy" decoding="async" referrerPolicy="no-referrer" /> : <div className="flex h-20 items-center justify-center bg-primary/5"><BookOpen className="size-6 text-primary/60" /></div>}
                 <div className="p-3">
                   <p className="line-clamp-2 text-sm font-bold group-hover:text-primary">{item.title}</p>
                   <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-muted-foreground">{item.detail}</p>
