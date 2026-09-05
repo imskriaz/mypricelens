@@ -4,13 +4,15 @@ import { loadActivitySocial, publicActivityActor, visibleActivityActorWhere, typ
 
 export type PublicActivityItem = {
   id: string;
-  kind: "price" | "report" | "comment" | "product" | "provider" | "service" | "offer" | "post";
+  kind: "price" | "report" | "comment" | "product" | "provider" | "service" | "offer" | "post" | "article";
   targetType: ActivityTargetType;
   targetId: string;
   actor: string;
   actorHref: string | null;
   title: string;
   detail: string;
+  imageUrl?: string | null;
+  proofHref?: string | null;
   href: string;
   emoji: string;
   occurredAt: Date;
@@ -110,6 +112,7 @@ export async function getPublicActivity(
       title: `Updated ${row.listing.product.name}`,
       detail: `${currencySymbol}${row.price.toLocaleString()} per ${row.listing.product.unit}${row.inStock ? "" : " · out of stock"}`,
       href: `/${countrySlug}/marketplace/products/${row.listing.product.slug}`,
+      proofHref: row.listing.shop.website ? `https://web.archive.org/web/*/${row.listing.shop.website}` : null,
       emoji: row.listing.product.emoji,
       occurredAt: row.recordedAt,
       social: { comments: 0, reactions: { LIKE: 0, HELPFUL: 0, INSIGHTFUL: 0 }, viewerReactions: [] },
@@ -126,6 +129,7 @@ export async function getPublicActivity(
       title: `Reported a price for ${row.product.name}`,
       detail: `${currencySymbol}${row.price.toLocaleString()} per ${row.product.unit}${row.shop ? ` · ${row.shop.name}` : row.location ? ` · ${row.location}` : ""}`,
       href: `/${countrySlug}/marketplace/products/${row.product.slug}`,
+      proofHref: row.shop?.website ? `https://web.archive.org/web/*/${row.shop.website}` : null,
       emoji: row.user.avatarEmoji,
       occurredAt: row.createdAt,
       social: { comments: 0, reactions: { LIKE: 0, HELPFUL: 0, INSIGHTFUL: 0 }, viewerReactions: [] },
@@ -216,15 +220,17 @@ export async function getPublicActivity(
 
   for (const row of posts) {
     const actor = publicActivityActor(row, countrySlug);
+    const isArticle = row.kind === "ARTICLE";
     items.push({
       id: `post-${row.id}`,
-      kind: "post",
+      kind: isArticle ? "article" : "post",
       targetType: "POST",
       targetId: row.id,
       actor: actor.name,
       actorHref: actor.href,
-      title: "Shared a market update",
+      title: isArticle ? (row.title ?? "Community article") : "Shared a market update",
       detail: row.body,
+      imageUrl: isArticle ? row.imageUrl : null,
       href: `/${countrySlug}/activity?view=pulse#post-${row.id}`,
       emoji: actor.emoji,
       occurredAt: row.createdAt,

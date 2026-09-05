@@ -95,6 +95,7 @@ async function main() {
   } = await import("../src/lib/config");
   const { getEmailReadiness, sendEmail, deliverQueuedEmails } = await import("../src/lib/email");
   const { issueLoginCode, verifyLoginCode } = await import("../src/lib/auth");
+  const { verifyPassword } = await import("../src/lib/password");
   const { LOCAL_ACCOUNT_EMAIL } = await import("../src/lib/local-account");
 
   const auditStartedAt = new Date();
@@ -179,7 +180,27 @@ async function main() {
     const invalidPhone = await issueLoginCode({ email: otpAddress, phone: "12", purpose: "LOGIN", devDisplay: false });
     assert(!invalidPhone.ok && invalidPhone.status === 400, "Invalid new-account phone was accepted");
 
-    const issued = await issueLoginCode({ email: otpAddress, phone: "+8801700000099", purpose: "LOGIN", devDisplay: true });
+    const mismatchedPassword = await issueLoginCode({
+      email: otpAddress,
+      name: "OTP Audit User",
+      phone: "+8801700000099",
+      password: "audit-password",
+      passwordConfirmation: "different-password",
+      purpose: "LOGIN",
+      devDisplay: false,
+    });
+    assert(!mismatchedPassword.ok && mismatchedPassword.status === 400, "Mismatched registration passwords were accepted");
+    assert(await db.loginCode.count({ where: { email: otpAddress } }) === 0, "Invalid registration persisted an OTP");
+
+    const issued = await issueLoginCode({
+      email: otpAddress,
+      name: "OTP Audit User",
+      phone: "+8801700000099",
+      password: "audit-password",
+      passwordConfirmation: "audit-password",
+      purpose: "LOGIN",
+      devDisplay: true,
+    });
     assert(issued.ok, `Configured OTP request failed: ${"error" in issued ? issued.error : "unknown"}`);
     assert(issued.devCode === null, "Non-local OTP response exposed a development code");
     assert(issued.deliveryStatus === "SENT", `Expected OTP email SENT, got ${issued.deliveryStatus}`);
@@ -196,6 +217,8 @@ async function main() {
     assert(concurrent.filter((result) => result.ok).length === 1, "One-time code was accepted more than once concurrently");
     const createdUser = await db.user.findUnique({ where: { email: otpAddress } });
     assert(createdUser?.phone === "+8801700000099", "New account did not persist the required phone");
+    assert(createdUser?.name === "OTP Audit User", "New account did not persist the required name");
+    assert(await verifyPassword("audit-password", createdUser?.passwordHash ?? "otp"), "Verified registration did not persist its password hash");
 
     for (let index = 0; index < 4; index++) {
       const replacement = await issueLoginCode({ email: rateAddress, phone: "+8801700000077" });
@@ -254,7 +277,7 @@ async function main() {
     console.log("PASS concurrent outbox drains deliver once and failed messages retry after their delay");
     console.log("PASS SMTP password stayed server-only and survived blank/redacted saves");
     console.log("PASS typed OTP policy covers all six routes and production is fail-closed");
-    console.log("PASS phone is the sole required profile field for new accounts; name is optional");
+    console.log("PASS password-backed registration requires name, matching passwords, and persists only a password hash after verification");
     console.log("PASS local development toast code, replacement invalidation, and atomic one-time verification");
     console.log("PASS replaced codes count toward the hourly OTP limit and concurrent reservations cannot exceed it");
     console.log("PASS undelivered OTP codes are removed and the redacted outbox attempt is marked DISCARDED");

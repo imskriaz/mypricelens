@@ -6,7 +6,7 @@ import { IconRail } from "@/components/site/icon-rail";
 
 const ALL_FILTERS = [
   ["all", "All activity"], ["price", "Provider prices"], ["report", "Community reports"],
-  ["comment", "Comments"], ["post", "Status updates"], ["product", "Products"],
+  ["comment", "Comments"], ["post", "Status updates"], ["article", "Articles"], ["product", "Products"],
   ["provider", "Providers"], ["service", "Services"], ["offer", "Offers"],
 ] as const;
 

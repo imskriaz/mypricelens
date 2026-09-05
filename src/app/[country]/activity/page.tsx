@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
-import { Activity, Boxes, MessageCircle, PackageSearch, Radio, RefreshCw, Users, Wheat, Wrench } from "lucide-react";
+import { Activity, Boxes, BookOpen, MessageCircle, PackageSearch, Radio, RefreshCw, Users, Wheat, Wrench } from "lucide-react";
 import { getCountry } from "@/lib/market";
 import { getPublicActivity, type PublicActivityItem } from "@/lib/activity";
 import { timeAgo } from "@/lib/format";
@@ -26,6 +26,7 @@ const kindMeta: Record<PublicActivityItem["kind"], { label: string; icon: typeof
   service: { label: "Service", icon: Wrench },
   offer: { label: "Offer", icon: Wheat },
   post: { label: "Status update", icon: Radio },
+  article: { label: "Article", icon: BookOpen },
 };
 
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
@@ -50,7 +51,7 @@ export default async function ActivityPage({ params, searchParams }: Params) {
   const view = requestedView === "news" || requestedView === "reviews" ? requestedView : "pulse";
   const requestedKind = read(query.kind) ?? "all";
   const viewKinds: PublicActivityItem["kind"][] | undefined = view === "news"
-    ? ["price", "product", "provider", "service", "offer"]
+    ? ["price", "product", "provider", "service", "offer", "article"]
     : view === "reviews"
       ? ["report", "comment"]
       : undefined;
@@ -66,6 +67,8 @@ export default async function ActivityPage({ params, searchParams }: Params) {
     getPublicActivity(country.id, country.slug, country.currencySymbol, 100, viewer?.id, queryKinds, focus),
     viewer ? listActivityActors(viewer.id, country.id, country.slug) : Promise.resolve([]),
   ]);
+  const articleItems = items.filter((item) => item.kind === "article");
+  const feedItems = kind === "all" ? items.filter((item) => item.kind !== "article") : items;
 
   return (
     <div className="w-full min-w-0 space-y-5">
@@ -74,16 +77,40 @@ export default async function ActivityPage({ params, searchParams }: Params) {
           <Activity className="size-5 text-primary" /> <CountryFlag flag={country.flag} code={country.code} slug={country.slug} /> Activity
         </h1>
         <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground sm:text-sm">
-          What changed across prices, products, providers, services, offers, and the community—newest first.
+          What changed across prices, products, providers, services, offers, articles, and the community—newest first.
         </p>
       </div>
 
       <ActivityToolbar countrySlug={country.slug} view={view} kind={kind} />
       <ActivityComposer countrySlug={country.slug} actors={activityActors} />
 
-      {items.length ? (
+      {articleItems.length ? (
+        <section aria-labelledby="activity-articles-heading" className="space-y-3">
+          <div className="flex items-end justify-between gap-3">
+            <div>
+              <h2 id="activity-articles-heading" className="flex items-center gap-2 text-base font-bold"><BookOpen className="size-4 text-primary" /> Articles</h2>
+              <p className="mt-0.5 text-xs text-muted-foreground">Long-form notes and market context from the community.</p>
+            </div>
+            {kind === "all" ? <Link href={`/${country.slug}/activity?kind=article`} className="text-xs font-semibold text-primary hover:underline">See all</Link> : null}
+          </div>
+          <div className="grid gap-3 md:grid-cols-3">
+            {articleItems.slice(0, 3).map((item) => (
+              <Link key={item.id} id={item.id} href={item.href} className="group overflow-hidden rounded-xl border bg-card transition-shadow hover:shadow-md">
+                {item.imageUrl ? <img src={item.imageUrl} alt="" className="h-32 w-full object-cover" loading="lazy" /> : <div className="flex h-20 items-center justify-center bg-primary/5"><BookOpen className="size-6 text-primary/60" /></div>}
+                <div className="p-3">
+                  <p className="line-clamp-2 text-sm font-bold group-hover:text-primary">{item.title}</p>
+                  <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-muted-foreground">{item.detail}</p>
+                  <p className="mt-2 text-[10px] text-muted-foreground">{item.actor} · {timeAgo(item.occurredAt)}</p>
+                </div>
+              </Link>
+            ))}
+          </div>
+        </section>
+      ) : null}
+
+      {feedItems.length ? (
         <ol className="overflow-hidden rounded-xl border bg-card">
-          {items.map((item) => {
+          {feedItems.map((item) => {
             const meta = kindMeta[item.kind];
             const Icon = meta.icon;
             return (
@@ -115,6 +142,7 @@ export default async function ActivityPage({ params, searchParams }: Params) {
                       targetType={item.targetType}
                       targetId={item.targetId}
                       href={`/${country.slug}/activity?item=${item.targetType}:${encodeURIComponent(item.targetId)}#${item.id}`}
+                      proofHref={item.proofHref}
                       initial={item.social}
                       actors={activityActors}
                     />
@@ -125,7 +153,7 @@ export default async function ActivityPage({ params, searchParams }: Params) {
             );
           })}
         </ol>
-      ) : (
+      ) : !articleItems.length ? (
         <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed py-12 text-center">
           <Activity className="size-8 text-muted-foreground" />
           <p className="text-sm font-medium">Nothing matches this view</p>
@@ -134,7 +162,7 @@ export default async function ActivityPage({ params, searchParams }: Params) {
             Browse products
           </Link>
         </div>
-      )}
+      ) : null}
     </div>
   );
 }

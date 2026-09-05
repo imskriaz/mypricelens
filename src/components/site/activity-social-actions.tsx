@@ -2,7 +2,7 @@
 
 import { useId, useState } from "react";
 import Link from "next/link";
-import { BadgeCheck, Lightbulb, Loader2, MessageCircle, Send, Share2, ThumbsUp } from "lucide-react";
+import { Archive, BadgeCheck, Lightbulb, Loader2, MessageCircle, Send, Share2, ThumbsUp } from "lucide-react";
 import type { ActivityActor, ActivityReactionKind, ActivitySocialSummary, ActivityTargetType } from "@/lib/activity-social";
 import { useAuthModal } from "@/components/site/auth-store";
 import { useToast } from "@/hooks/use-toast";
@@ -17,15 +17,21 @@ const reactionMeta: Record<ActivityReactionKind, { label: string; icon: typeof T
   INSIGHTFUL: { label: "Insightful", icon: Lightbulb },
 };
 
-export function ActivitySocialActions({ countrySlug, targetType, targetId, href, initial, actors, depth = 0 }: {
+export function ActivitySocialActions({ countrySlug, targetType, targetId, href, proofHref, initial, actors, depth = 0 }: {
   countrySlug: string;
   targetType: ActivityTargetType;
   targetId: string;
   href: string;
+  proofHref?: string | null;
   initial: ActivitySocialSummary;
   actors: ActivityActor[];
   depth?: number;
 }) {
+  const request = (input: RequestInfo | URL, init?: RequestInit) => {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 12_000);
+    return fetch(input, { ...init, signal: controller.signal }).finally(() => window.clearTimeout(timer));
+  };
   const [summary, setSummary] = useState(initial);
   const [comments, setComments] = useState<FeedComment[] | null>(null);
   const [commentState, setCommentState] = useState<"idle" | "loading" | "ready" | "error">("idle");
@@ -44,7 +50,7 @@ export function ActivitySocialActions({ countrySlug, targetType, targetId, href,
   const loadComments = async () => {
     setCommentState("loading");
     try {
-      const response = await fetch(endpoint);
+      const response = await request(endpoint);
       const json = await response.json();
       if (!response.ok) throw new Error(json.error ?? "Could not load comments");
       setComments(json.comments ?? []);
@@ -64,7 +70,7 @@ export function ActivitySocialActions({ countrySlug, targetType, targetId, href,
   const react = async (kind: ActivityReactionKind) => {
     setBusy(true);
     try {
-      const response = await fetch("/api/activity/social", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "reaction", country: countrySlug, targetType, targetId, kind, actorType: actor?.type, actorId: actor?.id }) });
+      const response = await request("/api/activity/social", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "reaction", country: countrySlug, targetType, targetId, kind, actorType: actor?.type, actorId: actor?.id }) });
       const json = await response.json();
       if (response.status === 401) return openAuth({ mode: "login", intent: "to react to this update" });
       if (!response.ok) throw new Error(json.error ?? "Could not react");
@@ -78,7 +84,7 @@ export function ActivitySocialActions({ countrySlug, targetType, targetId, href,
     if (busy || !canReply || body.trim().length < 2) return;
     setBusy(true);
     try {
-      const response = await fetch("/api/activity/social", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "comment", country: countrySlug, targetType, targetId, body, actorType: actor?.type, actorId: actor?.id }) });
+      const response = await request("/api/activity/social", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "comment", country: countrySlug, targetType, targetId, body, actorType: actor?.type, actorId: actor?.id }) });
       const json = await response.json();
       if (response.status === 401) return openAuth({ mode: "login", intent: "to comment on this update" });
       if (!response.ok) throw new Error(json.error ?? "Could not comment");
@@ -116,6 +122,11 @@ export function ActivitySocialActions({ countrySlug, targetType, targetId, href,
         {canReply ? <button type="button" onClick={toggleComments} aria-expanded={open} aria-controls={commentsId} className="flex min-h-11 items-center gap-1 rounded-full px-2 text-[10px] font-semibold text-muted-foreground hover:bg-accent hover:text-foreground">
           <MessageCircle className="size-3.5" /> {isReply ? "Reply" : "Comment"} {summary.comments ? <span className="tabular-nums">{summary.comments}</span> : null}
         </button> : null}
+        {depth === 0 ? proofHref ? <a href={proofHref} target="_blank" rel="noreferrer" className="flex min-h-11 items-center gap-1 rounded-full px-2 text-[10px] font-semibold text-muted-foreground hover:bg-accent hover:text-foreground">
+          <Archive className="size-3.5" /> Proof
+        </a> : <span title="No archive snapshot or screenshot proof has been attached" className="flex min-h-11 cursor-not-allowed items-center gap-1 rounded-full px-2 text-[10px] font-semibold text-muted-foreground/50">
+          <Archive className="size-3.5" /> Proof
+        </span> : null}
         {depth === 0 ? <button type="button" onClick={share} className="ml-auto flex min-h-11 items-center gap-1 rounded-full px-2 text-[10px] font-semibold text-muted-foreground hover:bg-accent hover:text-foreground">
           <Share2 className="size-3.5" /> Share
         </button> : null}

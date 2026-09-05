@@ -186,10 +186,23 @@ export async function getActivitySocialSummary(targetType: ActivityTargetType, t
   return (await loadActivitySocial([{ targetType, targetId }], viewerId)).get(targetKey(targetType, targetId))!;
 }
 
-export async function createCommunityPost(userId: string, countryId: string, countrySlug: string, bodyValue: unknown, actorType?: unknown, actorId?: unknown) {
+export async function createCommunityPost(
+  userId: string,
+  countryId: string,
+  countrySlug: string,
+  bodyValue: unknown,
+  actorType?: unknown,
+  actorId?: unknown,
+  options?: { kind?: unknown; title?: unknown; imageUrl?: unknown },
+) {
   const body = String(bodyValue ?? "").trim();
-  if (body.length < 2) return { ok: false as const, error: "Write at least 2 characters", status: 400 };
-  if (body.length > 800) return { ok: false as const, error: "Updates can be at most 800 characters", status: 400 };
+  const kind = String(options?.kind ?? "POST").toUpperCase() === "ARTICLE" ? "ARTICLE" : "POST";
+  const title = String(options?.title ?? "").trim();
+  const imageUrl = String(options?.imageUrl ?? "").trim();
+  if (body.length < 2) return { ok: false as const, error: kind === "ARTICLE" ? "Write an article body" : "Write at least 2 characters", status: 400 };
+  if (body.length > (kind === "ARTICLE" ? 8000 : 800)) return { ok: false as const, error: kind === "ARTICLE" ? "Articles can be at most 8,000 characters" : "Updates can be at most 800 characters", status: 400 };
+  if (kind === "ARTICLE" && (title.length < 3 || title.length > 140)) return { ok: false as const, error: "Article title must be 3–140 characters", status: 400 };
+  if (imageUrl && (imageUrl.length > 1000 || !/^https?:\/\//i.test(imageUrl))) return { ok: false as const, error: "Image URL must start with http:// or https://", status: 400 };
   const actor = await resolveActivityActor(userId, countryId, actorType, actorId);
   if (!actor.ok) return { ok: false as const, error: "That posting identity is not available to your account", status: 403 };
   const since = new Date(Date.now() - 60_000);
@@ -197,14 +210,14 @@ export async function createCommunityPost(userId: string, countryId: string, cou
     return { ok: false as const, error: "You are posting quickly — wait a moment", status: 429 };
   }
   const post = await db.communityPost.create({
-    data: { userId, countryId, body, ...actor.data },
+    data: { userId, countryId, body, kind, title: kind === "ARTICLE" ? title : null, imageUrl: imageUrl || null, ...actor.data },
     include: {
       user: { select: { id: true, name: true, handle: true, avatarEmoji: true } },
       actorShop: { select: { id: true, name: true, slug: true, country: { select: { slug: true } } } },
       actorProvider: { select: { id: true, name: true, slug: true, emoji: true, country: { select: { slug: true } } } },
     },
   });
-  return { ok: true as const, post: { id: post.id, body: post.body, createdAt: post.createdAt, actor: publicActivityActor(post, countrySlug) } };
+  return { ok: true as const, post: { id: post.id, kind: post.kind, title: post.title, imageUrl: post.imageUrl, body: post.body, createdAt: post.createdAt, actor: publicActivityActor(post, countrySlug) } };
 }
 
 export async function addActivityComment(input: {

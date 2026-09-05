@@ -19,7 +19,7 @@ export type UiModalPayload = {
   service?: { id: string; title: string; providerName?: string; unit?: string };
   page?: string; // where the modal was opened from
   country?: string; // country context for status updates
-  tab?: "update" | "provider"; // initial social composer tab
+  tab?: "update" | "article"; // initial social composer tab
 };
 
 type UiModalState = {

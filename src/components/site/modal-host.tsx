@@ -80,25 +80,25 @@ export function ModalHost({ countries, defaultCountry, signedIn, userEmail, acti
 
   return (
     <>
-      {/* wide social composer: status update or provider/shop submission */}
+      {/* wide social composer: short update or long-form article */}
       <Dialog open={kind === "community-post"} onOpenChange={(v) => !v && closeUiModal()}>
         <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-3xl">
           <DialogHeader className="text-left">
             <DialogTitle className="flex items-center gap-2 text-base">
               <Radio className="size-4 text-primary" /> Create a post
             </DialogTitle>
-            <DialogDescription>Share a market update or add a provider to the network.</DialogDescription>
+            <DialogDescription>Share a market update or publish a useful article for the community.</DialogDescription>
           </DialogHeader>
           <Tabs key={payload.tab ?? "update"} defaultValue={payload.tab ?? "update"}>
             <TabsList className="grid h-10 w-full grid-cols-2 rounded-full p-1">
               <TabsTrigger value="update" className="rounded-full"><MessageSquarePlus className="size-3.5" /> Update</TabsTrigger>
-              <TabsTrigger value="provider" className="rounded-full"><Store className="size-3.5" /> Shop / provider</TabsTrigger>
+              <TabsTrigger value="article" className="rounded-full"><Radio className="size-3.5" /> Article</TabsTrigger>
             </TabsList>
             <TabsContent value="update" className="mt-4">
-              <CommunityPostForm country={payload.country ?? defaultCountry} signedIn={signedIn} actors={activityActors} onDone={() => { closeUiModal(); router.refresh(); }} />
+              <CommunityPostForm country={payload.country ?? defaultCountry} signedIn={signedIn} actors={activityActors} kind="POST" onDone={() => { closeUiModal(); router.refresh(); }} />
             </TabsContent>
-            <TabsContent value="provider" className="mt-4">
-              <SubmitSourceForm key={providerType} countries={countries} defaultCountry={payload.country ?? defaultCountry} signedIn={signedIn} providerType={providerType} />
+            <TabsContent value="article" className="mt-4">
+              <CommunityPostForm country={payload.country ?? defaultCountry} signedIn={signedIn} actors={activityActors} kind="ARTICLE" onDone={() => { closeUiModal(); router.refresh(); }} />
             </TabsContent>
           </Tabs>
         </DialogContent>

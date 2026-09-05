@@ -53,7 +53,6 @@ export function Footer({
               <li><Link href={`/${c}/marketplace/products`} className="hover:text-primary">Marketplace</Link></li>
               <li><Link href={`/${c}/community`} className="hover:text-primary">Community</Link></li>
               <li><Link href={`/${c}/activity`} className="hover:text-primary">Activity</Link></li>
-              <li><Link href="/me/tools/budget" className="hover:text-primary">Smart tools</Link></li>
             </ul>
           </div>
           <div>

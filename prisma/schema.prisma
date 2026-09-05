@@ -824,6 +824,9 @@ model CommunityPost {
   actorShop Shop? @relation("CommunityPostShopActor", fields: [actorShopId], references: [id], onDelete: Restrict)
   actorProviderId String?
   actorProvider Provider? @relation("CommunityPostProviderActor", fields: [actorProviderId], references: [id], onDelete: Restrict)
+  kind      String   @default("POST") // POST | ARTICLE
+  title     String?
+  imageUrl  String?
   body      String
   status    String   @default("VISIBLE") // VISIBLE | HIDDEN
   createdAt DateTime @default(now())

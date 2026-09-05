@@ -10,7 +10,11 @@ export async function POST(request: Request) {
     const body = await request.json();
     const country = await getCountry(String(body.country ?? ""));
     if (!country) return NextResponse.json({ error: "Country not found" }, { status: 404 });
-    const result = await createCommunityPost(user.id, country.id, country.slug, body.body, body.actorType, body.actorId);
+    const result = await createCommunityPost(user.id, country.id, country.slug, body.body, body.actorType, body.actorId, {
+      kind: body.kind,
+      title: body.title,
+      imageUrl: body.imageUrl,
+    });
     if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
     return NextResponse.json({ post: result.post }, { status: 201 });
   } catch (error) {
