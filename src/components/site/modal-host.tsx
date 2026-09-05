@@ -6,7 +6,23 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Megaphone, Loader2, Send, Boxes, LifeBuoy, MessageSquarePlus, Wrench, ArrowRight, Radio, Store } from "lucide-react";
+import {
+  ArrowRight,
+  Boxes,
+  Building2,
+  Factory,
+  LifeBuoy,
+  Loader2,
+  Megaphone,
+  MessageSquarePlus,
+  Radio,
+  Send,
+  Snowflake,
+  Store,
+  Truck,
+  Warehouse,
+  Wrench,
+} from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -19,7 +35,7 @@ import { FeedbackForm } from "./feedback-form";
 import { useUiModal } from "./modal-store";
 import { CommunityPostForm } from "./community-post-form";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { resolveProviderType, type ProviderType } from "@/lib/provider-meta";
+import { providerTypeMeta, resolveProviderType, type ProviderType } from "@/lib/provider-meta";
 import type { ActivityActor } from "@/lib/activity-social";
 
 type Props = {
@@ -30,12 +46,27 @@ type Props = {
   activityActors: ActivityActor[];
 };
 
+const providerSubmissionTabs: { value: ProviderType; label: string; icon: typeof Store }[] = [
+  { value: "SHOP", label: "Shops", icon: Store },
+  { value: "MANUFACTURER", label: "Manufacturers", icon: Factory },
+  { value: "DISTRIBUTOR", label: "Distributors", icon: Building2 },
+  { value: "WHOLESALE", label: "Wholesale & farms", icon: Warehouse },
+  { value: "COLD_STORAGE", label: "Cold storage", icon: Snowflake },
+  { value: "TRANSPORT", label: "Transport", icon: Truck },
+];
+
 export function ModalHost({ countries, defaultCountry, signedIn, userEmail, activityActors }: Props) {
   const { kind, payload, closeUiModal } = useUiModal();
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const providerType: ProviderType = resolveProviderType(payload.type);
+  const [selectedProviderType, setSelectedProviderType] = useState<ProviderType>(providerType);
+
+  useEffect(() => {
+    if (kind === "submit-source") setSelectedProviderType(providerType);
+  }, [kind, providerType]);
+  const providerMeta = providerTypeMeta(selectedProviderType);
 
   useEffect(() => {
     if (searchParams.get("modal") === "submit-source") {
@@ -76,19 +107,45 @@ export function ModalHost({ countries, defaultCountry, signedIn, userEmail, acti
         <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-3xl">
           <DialogHeader className="text-left">
             <DialogTitle className="flex items-center gap-2 text-base">
-              <Boxes className="size-4 text-primary" /> Submit a provider
+              <Boxes className="size-4 text-primary" /> {providerMeta.submitTitle}
             </DialogTitle>
             <DialogDescription>
               Reviewed by our team — shops become tracked price sources, others list in the provider directory.
             </DialogDescription>
           </DialogHeader>
-          <SubmitSourceForm
-            key={providerType}
-            countries={countries}
-            defaultCountry={payload.page?.startsWith("/") && /^\/[a-z]{2}\//.test(payload.page ?? "") ? payload.page.slice(1, 3) : defaultCountry}
-            signedIn={signedIn}
-            providerType={providerType}
-          />
+          <Tabs
+            value={selectedProviderType}
+            onValueChange={(value) => setSelectedProviderType(value as ProviderType)}
+            className="min-w-0"
+          >
+            <div className="pl-scroll overflow-x-auto pb-1" data-page-tabs>
+              <TabsList
+                className="flex h-11 w-max min-w-full justify-start rounded-full border bg-card/95 p-1 shadow-sm"
+                aria-label="Provider type"
+              >
+                {providerSubmissionTabs.map(({ value, label, icon: Icon }) => (
+                  <TabsTrigger
+                    key={value}
+                    value={value}
+                    className="min-h-9 shrink-0 gap-1.5 rounded-full px-3 text-xs"
+                  >
+                    <Icon className="size-3.5" aria-hidden />
+                    {label}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+            </div>
+            {providerSubmissionTabs.map(({ value }) => (
+              <TabsContent key={value} value={value} className="mt-4">
+                <SubmitSourceForm
+                  countries={countries}
+                  defaultCountry={payload.page?.startsWith("/") && /^\/[a-z]{2}\//.test(payload.page ?? "") ? payload.page.slice(1, 3) : defaultCountry}
+                  signedIn={signedIn}
+                  providerType={value}
+                />
+              </TabsContent>
+            ))}
+          </Tabs>
         </DialogContent>
       </Dialog>
 

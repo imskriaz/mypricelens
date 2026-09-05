@@ -1,12 +1,11 @@
 "use client";
 
-// AdSlot — renders one ad placement. When an ACTIVE ad exists it shows the
-// sponsored card (clicks go through /api/ads/click for counting + redirect);
-// otherwise a subtle "Advertise here" placeholder opens the contact modal.
+// AdSlot — renders an active sponsored placement when one exists. Empty
+// placements stay collapsed so public pages keep their content rhythm without
+// showing a placeholder or an extra "advertise here" band.
 import { useEffect, useState } from "react";
 import { Megaphone, ExternalLink } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { useUiModal } from "./modal-store";
 
 type Ad = {
   id: string;
@@ -29,7 +28,6 @@ export function AdSlot({
 }) {
   const [ad, setAd] = useState<Ad | null>(null);
   const [loaded, setLoaded] = useState(false);
-  const { openUiModal } = useUiModal();
 
   useEffect(() => {
     let alive = true;
@@ -46,7 +44,9 @@ export function AdSlot({
     };
   }, [placement]);
 
-  if (!loaded) return <div data-ad-placement={placement} aria-label="Loading sponsored space" className="h-20 rounded-xl border bg-muted/30" />;
+  // Keep empty/loading placements out of the document. This avoids layout
+  // shifts and removes the empty ad-space treatment from every page.
+  if (!loaded) return null;
 
   if (ad) {
     return (
@@ -86,22 +86,5 @@ export function AdSlot({
     );
   }
 
-  // empty placement — subtle "advertise here" affordance
-  return (
-    <button
-      data-ad-placement={placement}
-      onClick={() => openUiModal("ad-contact", { placement })}
-      className={cn(
-        "group flex w-full items-center gap-2.5 rounded-xl border border-dashed text-left text-muted-foreground transition-colors hover:border-primary/40 hover:bg-accent/50 hover:text-foreground",
-        variant === "aside" ? "px-3 py-2.5" : "px-4 py-3",
-        className
-      )}
-      aria-label="Advertise here"
-    >
-      <Megaphone className="size-4 shrink-0 opacity-60 group-hover:opacity-100" />
-      <span className={cn("text-[11px] leading-snug", variant === "aside" && "line-clamp-2")}>
-        <span className="font-semibold">Advertise here</span> — your brand where shoppers decide.
-      </span>
-    </button>
-  );
+  return null;
 }
