@@ -418,8 +418,10 @@ export async function runShopSync(shopId: string, trigger: "MANUAL" | "SCHEDULED
         }
         const unit = item.unit?.trim() || classification?.unit || "";
         const brand = item.brand?.trim() || classification?.brand || null;
+        const canonicalProduct = await db.productIdentity.create({ data: { canonicalKey: `country:${shop.countryId}:${item.matchKey}`, canonicalName: item.shopProductName, canonicalBrand: brand, canonicalUnit: unit, countryId: shop.countryId } });
         const product = await db.product.create({
           data: {
+            canonicalProductId: canonicalProduct.id,
             countryId: shop.countryId,
             categoryId: category.id,
             slug: slugify(item.shopProductName) || `item-${Date.now()}`,

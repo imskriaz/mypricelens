@@ -111,8 +111,10 @@ export async function POST(req: NextRequest) {
     // category pending → product also starts PENDING so it stays private until approved
     const status = categoryStatus === "PENDING" ? "PENDING" : "ACTIVE";
 
+    const canonicalProduct = await db.productIdentity.create({ data: { canonicalKey: `country:${country.id}:${matchKey}`, canonicalName: name, canonicalBrand: brand, canonicalUnit: unit, countryId: country.id } });
     const product = await db.product.create({
       data: {
+        canonicalProductId: canonicalProduct.id,
         countryId: country.id,
         categoryId,
         slug,

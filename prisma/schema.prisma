@@ -31,6 +31,7 @@ model Country {
   sortOrder      Int                @default(0)
   shops          Shop[]
   products       Product[]
+  canonicalProducts ProductIdentity[]
   categories     Category[]
   submissions    SourceSubmission[]
   offers         ProducerOffer[]
@@ -39,6 +40,28 @@ model Country {
   articleSources ArticleSource[]
   createdAt      DateTime           @default(now())
 }
+
+model ProductIdentity {
+  id              String    @id @default(cuid())
+  canonicalKey    String    @unique
+  canonicalName   String
+  canonicalBrand  String?
+  canonicalUnit   String?
+  mergeStatus     String    @default("UNREVIEWED") // UNREVIEWED | CONFIRMED | REJECTED
+  mergeMethod     String    @default("RULE") // RULE | MANUAL | LLM
+  confidence      Float?
+  reviewedById    String?
+  reviewedAt      DateTime?
+  countryId       String?
+  country         Country?  @relation(fields: [countryId], references: [id], onDelete: SetNull)
+  products        Product[]
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([canonicalName, canonicalBrand, canonicalUnit])
+  @@index([mergeStatus, confidence])
+}
+
 
 // External article feeds are kept separate from user-authored CommunityPost
 // rows so publisher provenance and harvest state remain durable and auditable.
@@ -561,6 +584,8 @@ model CategoryMeta {
 
 model Product {
   id             String          @id @default(cuid())
+  canonicalProductId String?
+  canonicalProduct ProductIdentity? @relation(fields: [canonicalProductId], references: [id], onDelete: SetNull)
   countryId      String
   country        Country         @relation(fields: [countryId], references: [id])
   categoryId     String
@@ -598,6 +623,7 @@ model Product {
   @@index([countryId, status, categoryId])
   @@index([categoryId])
   @@index([submittedById, createdAt])
+  @@index([canonicalProductId, countryId, status])
 }
 
 // ---------------------------------------------------------------------------
