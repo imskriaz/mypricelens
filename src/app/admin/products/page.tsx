@@ -5,6 +5,7 @@ import { CategoriesTable } from "@/components/admin/categories-table";
 import { TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { UrlTabs } from "@/components/ui/url-tabs";
 import { Package, Shapes } from "lucide-react";
+import { requireAdmin, getAdminCountryIds } from "@/lib/auth";
 
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 
@@ -16,10 +17,15 @@ export default async function AdminProductsPage({
   const sp = await searchParams;
   const origin = one(sp.origin) ?? "";
   const status = one(sp.status) ?? "";
+  const admin = await requireAdmin();
+  if (!admin) return null;
+  const countryIds = await getAdminCountryIds(admin);
+  const countryFilter = countryIds ? { countryId: { in: countryIds } } : {};
 
   const [products, categories] = await Promise.all([
     db.product.findMany({
       where: {
+        ...countryFilter,
         ...(origin ? { origin } : {}),
         ...(status ? { status } : {}),
       },
@@ -34,6 +40,7 @@ export default async function AdminProductsPage({
       take: 100,
     }),
     db.category.findMany({
+      where: countryFilter,
       include: {
         country: { select: { flag: true } },
         _count: { select: { products: true } },
@@ -49,8 +56,7 @@ export default async function AdminProductsPage({
       <div>
         <h1 className="text-lg font-bold tracking-tight">Catalog &amp; community submissions</h1>
         <p className="text-xs text-muted-foreground">
-          Canonical products and community-expandable categories across all countries. matchKey shows the
-          deterministic identity used by the sync engine.
+          Manage products and categories across all countries, and review community submissions.
         </p>
       </div>
 

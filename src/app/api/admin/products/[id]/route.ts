@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { requireAdmin } from "@/lib/auth";
+import { requireAdmin, canManageCountry } from "@/lib/auth";
 import { invalidateMarketCache } from "@/lib/market";
 
 // POST — moderate a canonical product (community submissions, hidden items, etc.)
@@ -14,6 +14,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
 
   const product = await db.product.findUnique({ where: { id } });
   if (!product) return NextResponse.json({ error: "Product not found" }, { status: 404 });
+  if (!await canManageCountry(admin, product.countryId)) return NextResponse.json({ error: "This product is outside your country scope" }, { status: 403 });
 
   const map: Record<string, string> = {
     activate: "ACTIVE",

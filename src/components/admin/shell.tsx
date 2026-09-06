@@ -13,23 +13,25 @@ import { BrandMark } from "@/components/site/brand-mark";
 const NAV = [
   { href: "/admin", label: "Dashboard", icon: LayoutDashboard, exact: true },
   { href: "/admin/support", label: "Support", icon: LifeBuoy },
-  { href: "/admin/sync", label: "Sync runs", icon: RefreshCw },
+  { href: "/admin/sync", label: "Price updates", icon: RefreshCw },
   { href: "/admin/sources", label: "Sources", icon: Inbox },
   { href: "/admin/shops", label: "Shops", icon: Store },
   { href: "/admin/products", label: "Products", icon: Package },
   { href: "/admin/ads", label: "Ads", icon: Megaphone },
   { href: "/admin/feedback", label: "Feedback", icon: MessageSquareHeart },
-  { href: "/admin/config", label: "Config", icon: Settings2 },
+  { href: "/admin/config", label: "Settings", icon: Settings2 },
   { href: "/admin/users", label: "Users", icon: Users },
 ];
 
 export function AdminShell({
   children,
   adminName,
+  scopeLabel = "all countries",
   badges = {},
 }: {
   children: React.ReactNode;
   adminName: string;
+  scopeLabel?: string;
   badges?: Record<string, number>;
 }) {
   const pathname = usePathname();
@@ -43,7 +45,7 @@ export function AdminShell({
             <BrandMark className="size-7 shrink-0" />
             MyPriceLens <span className="rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-bold uppercase text-primary">admin</span>
           </Link>
-          <span className="hidden text-[11px] text-muted-foreground sm:inline">global console — all countries</span>
+          <span className="hidden text-[11px] text-muted-foreground sm:inline">manage {scopeLabel}</span>
           <div className="ml-auto flex items-center gap-2">
             <Button asChild variant="ghost" size="sm" className="rounded-full text-[13px]">
               <Link href="/bd"><ExternalLink className="mr-1 size-3.5" /> View site</Link>
@@ -109,10 +111,9 @@ export function AdminShell({
             })}
           </nav>
           <div className="mt-6 rounded-xl border bg-card p-3">
-            <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Engine status</p>
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Price updates</p>
             <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
-              Sync runs daily per shop interval. Simulation adapters generate provider snapshots;
-              live adapters activate once site parsers are registered.
+              Each shop has its own update schedule. Review shop settings before publishing prices. Private tests stay unpublished.
             </p>
           </div>
           <div className="mt-3 rounded-xl border bg-card p-3">
@@ -120,7 +121,7 @@ export function AdminShell({
               <Shapes className="size-3" /> Data policy
             </p>
             <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
-              Provider snapshots and community reports are stored in separate tables and never blended.
+              Shop prices and community reports are shown separately so their sources stay clear.
             </p>
           </div>
         </aside>

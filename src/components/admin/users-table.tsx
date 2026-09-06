@@ -17,6 +17,7 @@ export type UserRow = {
   createdAt: string;
   reports: number;
   products: number;
+  countries: string[];
 };
 
 export function UsersTable({ users, meId }: { users: UserRow[]; meId: string }) {
@@ -50,6 +51,7 @@ export function UsersTable({ users, meId }: { users: UserRow[]; meId: string }) 
           <tr className="border-b bg-muted/50 text-left text-[11px] uppercase tracking-wide text-muted-foreground">
             <th className="px-3 py-2 font-medium">User</th>
             <th className="px-3 py-2 font-medium">Role</th>
+            <th className="px-3 py-2 font-medium">Country scope</th>
             <th className="px-3 py-2 font-medium text-right">Reports</th>
             <th className="px-3 py-2 font-medium text-right">Listings</th>
             <th className="px-3 py-2 font-medium">Joined</th>
@@ -61,7 +63,7 @@ export function UsersTable({ users, meId }: { users: UserRow[]; meId: string }) 
             <tr key={u.id} className="border-b last:border-0 hover:bg-accent/40">
               <td className="px-3 py-2.5">
                 <span className="flex items-center gap-2.5">
-                  <span className={`flex size-8 items-center justify-center rounded-full text-xs font-bold ${u.role === "ADMIN" ? "bg-primary text-primary-foreground" : "bg-muted"}`}>
+                  <span className={`flex size-8 items-center justify-center rounded-full text-xs font-bold ${u.role === "ADMIN" || u.role === "SUPER_ADMIN" || u.role === "MODERATOR" ? "bg-primary text-primary-foreground" : "bg-muted"}`}>
                     {u.name.slice(0, 1).toUpperCase()}
                   </span>
                   <span className="min-w-0">
@@ -74,8 +76,9 @@ export function UsersTable({ users, meId }: { users: UserRow[]; meId: string }) 
                   </span>
                 </span>
               </td>
+              <td className="px-3 py-2.5 text-[11px] text-muted-foreground">{u.role === "SUPER_ADMIN" ? "All countries" : u.countries.length ? u.countries.join(", ") : "Unassigned"}</td>
               <td className="px-3 py-2.5">
-                <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${u.role === "ADMIN" ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground"}`}>
+                <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${u.role !== "USER" ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground"}`}>
                   {u.role}
                 </span>
               </td>

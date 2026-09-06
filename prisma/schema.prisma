@@ -32,6 +32,7 @@ model Country {
   shops          Shop[]
   products       Product[]
   canonicalProducts ProductIdentity[]
+  adminAssignments AdminCountry[]
   categories     Category[]
   submissions    SourceSubmission[]
   offers         ProducerOffer[]
@@ -117,7 +118,7 @@ model User {
   name               String
   phone              String?
   passwordHash       String             @default("otp") // "otp" means no password has been set
-  role               String             @default("USER") // ACTIVE role — what the user operates as right now
+  role               String             @default("USER") // USER | MODERATOR | ADMIN | SUPER_ADMIN
   roles              String             @default("[\"USER\"]") // JSON array — every granted role (same user can be customer + admin + shopowner + producer)
   handle             String?            @unique // public profile handle, e.g. /u/rahim
   bio                String?
@@ -133,6 +134,7 @@ model User {
   sessions           Session[]
   comments           Comment[]
   feedback           Feedback[]
+  adminCountries     AdminCountry[]
   contentReports     ContentReport[]
   favorites          Favorite[]
   notifications      Notification[]
@@ -191,6 +193,19 @@ model LoginCode {
   createdAt DateTime  @default(now())
 
   @@index([email, createdAt])
+}
+
+model AdminCountry {
+  id        String   @id @default(cuid())
+  userId    String
+  countryId String
+  role      String   @default("ADMIN") // ADMIN | MODERATOR
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  country   Country  @relation(fields: [countryId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([userId, countryId])
+  @@index([countryId])
 }
 
 // Durable password reservations: account email and phone share one budget.
