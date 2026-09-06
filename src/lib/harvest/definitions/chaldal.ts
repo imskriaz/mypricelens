@@ -27,21 +27,20 @@ export const chaldalDriver: HarvestDriver = {
   async harvest(input) {
     const discoveryUrl = "https://chaldal.com/sitemap.xml";
     const urls = await sitemapUrls(discoveryUrl);
-    const selected = input.targets.slice(0, 80).map((target) => ({
-      target,
-      candidates: selectTargetUrls(target, urls, ["chaldal.com", "www.chaldal.com"]),
-    }));
+    const selected = input.targets.length
+      ? input.targets.slice(0, input.maxItems).map((target) => ({ target, candidates: selectTargetUrls(target, urls, ["chaldal.com", "www.chaldal.com"]) }))
+      : urls.filter((url) => /chaldal\.com\//i.test(url) && !/\/((category|brand|search|sitemap|cart|login|account))(\/|$)/i.test(url)).slice(0, input.maxItems).map((url) => ({ target: undefined, candidates: [url] }));
     const mapped = selected.filter((entry) => entry.candidates.length > 0);
     const failures: string[] = [];
     const found = await mapConcurrent(mapped, 4, async ({ target, candidates }) => {
       for (const url of candidates.slice(0, 4)) {
         try {
           const page = await scrapePage(url, DETAIL_MAPPING);
-          const item = normalizeItem(page.items[0] ?? {}, page.url, target.matchKey);
-          if (item && unitsCompatible(target.unit, item.unit)) return item;
-          failures.push(`${target.matchKey}: rejected mismatched product at ${url}`);
+          const item = normalizeItem(page.items[0] ?? {}, page.url, target?.matchKey);
+          if (item && (!target || unitsCompatible(target.unit, item.unit))) return item;
+          failures.push(`${target?.matchKey ?? url}: rejected mismatched product at ${url}`);
         } catch (error) {
-          failures.push(`${target.matchKey}: ${error instanceof Error ? error.message : "fetch failed"}`);
+          failures.push(`${target?.matchKey ?? url}: ${error instanceof Error ? error.message : "fetch failed"}`);
         }
       }
       return null;

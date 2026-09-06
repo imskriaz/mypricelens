@@ -136,6 +136,9 @@ export function ScheduleManager({ shops }: { shops: ScheduleShop[] }) {
             <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
               Choose a safe update window for each shop. Expand one shop at a time to keep the controls quick to scan.
             </p>
+            <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
+              The scheduler checks every 5 minutes. Each shop is due after its interval (24 hours by default), then runs only inside this window. Failed runs retry with exponential backoff; jitter spreads starts. The shared handler runs discover → parse → match → persist → change-proof, while each shop definition supplies only its site-specific extraction logic.
+            </p>
           </div>
         </div>
       </div>
