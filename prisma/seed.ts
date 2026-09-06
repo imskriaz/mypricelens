@@ -8,6 +8,7 @@
  */
 import { Prisma, PrismaClient } from "@prisma/client";
 import { LOCAL_ACCOUNT_EMAIL } from "../src/lib/local-account";
+import { hashPassword } from "../src/lib/password";
 import { readFileSync } from "fs";
 
 const rootDb = new PrismaClient();
@@ -361,6 +362,16 @@ const USERS = [
   { email: "roshni@example.com", name: "Roshni Devi (grower)", phone: "+919855667788", role: "PRODUCER", roles: ["USER", "PRODUCER"], handle: "roshni", avatarEmoji: "🍅" },
 ];
 
+// These stable fixture identities cover the main account roles. Their shared
+// password is supplied only through the ignored .env.local file and is hashed
+// before any user row is created.
+const PASSWORD_USER_EMAILS = new Set([
+  LOCAL_ACCOUNT_EMAIL,
+  "rahim@example.com",
+  "meena@example.com",
+  "karim@example.com",
+]);
+
 // ---------------------------------------------------------------------------
 // Price series generator
 // ---------------------------------------------------------------------------
@@ -401,7 +412,7 @@ function makeSeries(seed: P, shop: ShopSeed, days: Date[], shockIdx: number) {
 // ---------------------------------------------------------------------------
 // Main
 // ---------------------------------------------------------------------------
-async function seedAll() {
+async function seedAll(passwordHash: string) {
   console.log("🌱 Seeding MyPriceLens international ...");
 
   // wipe (FK order)
@@ -462,8 +473,7 @@ async function seedAll() {
         bio: u.bio ?? null,
         avatarEmoji: u.avatarEmoji ?? "🙂",
         profilePublic: true,
-        // The explicitly disposable local admin alone has a documented password.
-        passwordHash: u.email === LOCAL_ACCOUNT_EMAIL ? "scrypt$pricelens-default$78f50ed87059a526073e9ab9015862aa0b664e5cf650f2420597ee53ea23c98f5d49067eb08f5f466aaef0e1e4ad3c350500bf6fe98771a3b27c2e38a9ad2a5a" : "otp",
+        passwordHash: PASSWORD_USER_EMAILS.has(u.email) ? passwordHash : "otp",
       },
     });
     users[u.email] = row.id;
@@ -1774,14 +1784,22 @@ async function seedAll() {
   }
   console.log("⚙️ Site config seeded");
 
-  console.log("\n✅ Done. Request an email code to sign in. The local admin also has a password:");
-  console.log(`   ${LOCAL_ACCOUNT_EMAIL} (ALL roles — customer + admin + shop owner + producer)`);
+  console.log("\n✅ Done. Password-enabled local fixture accounts:");
+  console.log(`   ${LOCAL_ACCOUNT_EMAIL} (customer + admin + shop owner + producer)`);
+  console.log("   rahim@example.com (customer)");
+  console.log("   meena@example.com (customer + shop owner)");
+  console.log("   karim@example.com (customer + producer)");
+  console.log("   Their shared password comes from DEV_SEED_PASSWORD in the ignored .env.local file and is never printed.");
   console.log("   New emails create an account after a delivered one-time code (local development may display it only when explicitly enabled).");
 }
 
 async function main() {
   const rawUrl = process.env.DATABASE_URL;
   if (!rawUrl) throw new Error("DATABASE_URL is required for the local seed");
+  const seedPassword = process.env.DEV_SEED_PASSWORD?.trim() ?? "";
+  if (seedPassword.length < 8 || seedPassword.length > 256) {
+    throw new Error("DEV_SEED_PASSWORD must contain 8 to 256 characters in the ignored .env.local file");
+  }
   const url = new URL(rawUrl);
   const databaseName = decodeURIComponent(url.pathname.replace(/^\//, ""));
   if (url.hostname !== "127.0.0.1" && url.hostname !== "localhost" && url.hostname !== "::1") {
@@ -1790,9 +1808,10 @@ async function main() {
   if (databaseName !== "mypricelens_local" && process.env.PRICE_LENS_ALLOW_DESTRUCTIVE_SEED !== "true") {
     throw new Error("Refusing destructive seed outside mypricelens_local; set PRICE_LENS_ALLOW_DESTRUCTIVE_SEED=true only for an explicitly disposable database");
   }
+  const passwordHash = await hashPassword(seedPassword);
   await rootDb.$transaction(async (transaction) => {
     db = transaction;
-    await seedAll();
+    await seedAll(passwordHash);
   }, { maxWait: 15_000, timeout: 10 * 60_000 });
 }
 

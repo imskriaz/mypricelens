@@ -35,17 +35,19 @@ export async function signInWithPassword(identifier: string, password: string, o
 }
 
 /** Create a password account when one-time-code delivery is unavailable. */
-export async function registerWithPassword(identifier: string, password: string) {
-  const raw = identifier.trim();
-  const phone = normalizePhone(raw);
-  const email = raw.includes("@") ? raw.toLowerCase() : phone ? `phone-${phone.slice(1)}@accounts.mypricelens.invalid` : "";
-  if ((!phone && !/^\S+@\S+\.\S+$/.test(email)) || password.length < 6 || password.length > 256) {
-    return { ok: false as const, error: "Enter a valid email or international phone number and a password of at least 6 characters", status: 400 };
+export async function registerWithPassword(input: { email: string; phone: string; name: string; password: string }) {
+  const email = input.email.trim().toLowerCase();
+  const phone = normalizePhone(input.phone);
+  const name = input.name.trim();
+  if (!/^\S+@\S+\.\S+$/.test(email) || !phone || name.length < 2 || name.length > 100 || input.password.length < 6 || input.password.length > 256) {
+    return { ok: false as const, error: "Enter your full name, a valid email and phone number, and a password of at least 6 characters", status: 400 };
   }
-  const existing = phone ? await findPhoneUser(phone) : await db.user.findUnique({ where: { email } });
-  if (existing) return { ok: false as const, error: "An account already exists for these details. Sign in instead.", status: 409 };
-  const name = phone ? "MyPriceLens member" : email.split("@")[0].replace(/[._-]+/g, " ").replace(/\b\w/g, (ch) => ch.toUpperCase());
-  const user = await db.user.create({ data: { email, phone: phone ?? null, name, role: "USER", roles: JSON.stringify(["USER"]), handle: await uniqueHandle(name), passwordHash: await hashPassword(password) } });
+  const [emailUser, phoneUser] = await Promise.all([
+    db.user.findUnique({ where: { email } }),
+    findPhoneUser(phone),
+  ]);
+  if (emailUser || phoneUser) return { ok: false as const, error: "An account already exists for this email or phone. Sign in instead.", status: 409 };
+  const user = await db.user.create({ data: { email, phone, name, role: "USER", roles: JSON.stringify(["USER"]), handle: await uniqueHandle(name), passwordHash: await hashPassword(input.password) } });
   await createSession(user.id);
   return { ok: true as const, user: toSessionUser(user), created: true };
 }
@@ -165,8 +167,24 @@ export async function getCurrentUser(): Promise<SessionUser | null> {
 
 export async function requireAdmin(): Promise<SessionUser | null> {
   const user = await getCurrentUser();
-  if (!user || !user.roles.includes("ADMIN")) return null;
+  if (!user || !user.roles.some((r) => ["MODERATOR", "ADMIN", "SUPER_ADMIN"].includes(r))) return null;
   return user;
+}
+
+export function isSuperAdmin(user: SessionUser): boolean {
+  return user.roles.includes("SUPER_ADMIN") || user.role === "SUPER_ADMIN";
+}
+
+/** Country scope for admin and moderator users. Super admins are global. */
+export async function getAdminCountryIds(user: SessionUser): Promise<string[] | null> {
+  if (isSuperAdmin(user)) return null;
+  const rows = await db.adminCountry.findMany({ where: { userId: user.id }, select: { countryId: true } });
+  return rows.map((r) => r.countryId);
+}
+
+export async function canManageCountry(user: SessionUser, countryId: string): Promise<boolean> {
+  if (isSuperAdmin(user)) return true;
+  return Boolean(await db.adminCountry.findFirst({ where: { userId: user.id, countryId } }));
 }
 
 // any-of role guard — a user with several granted roles passes for each of them
@@ -211,7 +229,7 @@ export async function issueLoginCode(input: {
   const devDisplay = process.env.NODE_ENV !== "production" && input.devDisplay === true && isLocalAccountEmail(email);
 
   if (!/^\S+@\S+\.\S+$/.test(email)) return { ok: false, error: "Enter a valid email", status: 400 };
-  if (name && name.length < 2) return { ok: false, error: "Name is too short", status: 400 };
+  if (name && (name.length < 2 || name.length > 100)) return { ok: false, error: "Enter your name (2–100 characters)", status: 400 };
   if (password && !name) return { ok: false, error: "Name is required to create an account", status: 400 };
   if (password && (password.length < 6 || password.length > 256)) return { ok: false, error: "Password must be at least 6 characters", status: 400 };
   if (password || passwordConfirmation) {
@@ -219,6 +237,7 @@ export async function issueLoginCode(input: {
   }
 
   const existing = await db.user.findUnique({ where: { email } });
+  if (!existing && !name) return { ok: false, error: "Enter your name", status: 400 };
   if (existing && !existing.active) return { ok: false, error: "This account is disabled", status: 403 };
   if (!existing && !phone) return { ok: false, error: "Phone is required to create an account", status: 400 };
   if (!existing && input.phone && !phone) {
@@ -367,7 +386,7 @@ export async function resolveGuestUser(
   const email = String(guest.email ?? "").trim().toLowerCase();
   const phone = String(guest.phone ?? "").trim() || null;
 
-  if (name && name.length < 2) return { ok: false, error: "Name is too short", status: 400 };
+  if (name.length < 2 || name.length > 100) return { ok: false, error: "Enter your name (2–100 characters)", status: 400 };
   if (!/^\S+@\S+\.\S+$/.test(email)) return { ok: false, error: "Enter a valid email", status: 400 };
 
   const issued = await issueLoginCode({ email, name, phone: phone ?? undefined, purpose: "GUEST_CONFIRM", devDisplay: devDisplay });
@@ -379,7 +398,7 @@ export async function resolveGuestUser(
     devCode: issued.devCode,
     error: issued.deliveryStatus === "SENT"
       ? `Enter the code we sent to ${email} to confirm your email.`
-      : `Enter the local development code shown to confirm ${email}.`,
+      : `Enter the test code shown to confirm ${email}.`,
     status: 200,
   };
 }

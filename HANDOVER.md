@@ -21,9 +21,12 @@ milestone.
   the user objected to the home page being narrowed by a sidebar.
 - Login keeps four staged choices: email OTP, phone OTP, email/password, and
   phone/password. Phone OTP must not silently become email delivery.
-- The default admin is `admin@domain.com`, with the requested initial password.
-  Only the local admin receives that credential; password verification and
-  session authorization must be real and the password changeable.
+- The default admin is `admin@domain.com`. It and the documented customer,
+  shop-owner, and producer fixtures receive the password supplied through
+  `DEV_SEED_PASSWORD` in the ignored `.env.local`. The documented disposable
+  fixture password is listed in `README.md`; seed logs never print it. Password
+  verification and session authorization must be real and the password
+  changeable.
 
 ## Preserved requirements
 
