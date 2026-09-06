@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { requireAdmin } from "@/lib/auth";
+import { requireAdmin, canManageCountry } from "@/lib/auth";
 import { getSiteConfig } from "@/lib/config";
 import { slugify } from "@/lib/matching";
 import { invalidateMarketCache } from "@/lib/market";
@@ -21,6 +21,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
 
   const submission = await db.sourceSubmission.findUnique({ where: { id }, include: { country: true } });
   if (!submission) return NextResponse.json({ error: "Submission not found" }, { status: 404 });
+  if (!await canManageCountry(admin, submission.countryId)) return NextResponse.json({ error: "This submission is outside your country scope" }, { status: 403 });
   if (submission.status !== "PENDING") {
     return NextResponse.json({ error: `Submission already ${submission.status}` }, { status: 409 });
   }

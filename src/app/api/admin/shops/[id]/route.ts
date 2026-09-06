@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { requireAdmin } from "@/lib/auth";
+import { requireAdmin, canManageCountry } from "@/lib/auth";
 import { invalidateMarketCache } from "@/lib/market";
 import { reviewShopClaim } from "@/lib/dash";
 
@@ -24,6 +24,9 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 
   const { id } = await params;
   const body = await req.json().catch(() => ({}));
+  const scopeShop = await db.shop.findUnique({ where: { id }, select: { countryId: true } });
+  if (!scopeShop) return NextResponse.json({ error: "Shop not found" }, { status: 404 });
+  if (!await canManageCountry(admin, scopeShop.countryId)) return NextResponse.json({ error: "This shop is outside your country scope" }, { status: 403 });
 
   if (body.action === "approveClaim" || body.action === "rejectClaim") {
     const result = await reviewShopClaim(id, body.action);

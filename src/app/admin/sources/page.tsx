@@ -1,14 +1,21 @@
 import { db } from "@/lib/db";
 import { SourcesTable } from "@/components/admin/sources-table";
 import { ProviderDirectory, SourcesTabs } from "@/components/admin/provider-directory";
+import { requireAdmin, getAdminCountryIds } from "@/lib/auth";
 
 export default async function AdminSourcesPage() {
+  const admin = await requireAdmin();
+  if (!admin) return null;
+  const countryIds = await getAdminCountryIds(admin);
+  const countryFilter = countryIds ? { countryId: { in: countryIds } } : {};
   const [submissions, providers] = await Promise.all([
     db.sourceSubmission.findMany({
+      where: countryFilter,
       orderBy: [{ status: "asc" }, { createdAt: "desc" }],
       include: { country: { select: { flag: true, name: true } } },
     }),
     db.provider.findMany({
+      where: countryFilter,
       orderBy: [{ claimStatus: "asc" }, { name: "asc" }],
       include: {
         country: { select: { flag: true } },
@@ -22,11 +29,9 @@ export default async function AdminSourcesPage() {
   return (
     <div className="space-y-4">
       <div>
-        <h1 className="text-lg font-bold tracking-tight">Provider intake &amp; directory</h1>
+        <h1 className="text-lg font-bold tracking-tight">Provider submissions &amp; directory</h1>
         <p className="text-xs text-muted-foreground">
-          Providers submitted via the public form. Shops get a disabled live adapter that requires a reviewed page mapping;
-          manufacturers / cold storage / distributors / transport / wholesale approve into the provider directory —
-          where listings get verified and owner claims decided.
+          Review new providers, verify listings, and decide ownership claims. Approved shops need a reviewed setup before price updates begin.
         </p>
       </div>
 

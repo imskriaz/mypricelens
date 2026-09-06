@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { requireAdmin } from "@/lib/auth";
+import { requireAdmin, canManageCountry } from "@/lib/auth";
 import { invalidateMarketCache } from "@/lib/market";
 
 // PATCH — moderate a category: { status: ACTIVE | HIDDEN } (approve pending,
@@ -19,6 +19,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 
   const category = await db.category.findUnique({ where: { id } });
   if (!category) return NextResponse.json({ error: "Category not found" }, { status: 404 });
+  if (!await canManageCountry(admin, category.countryId)) return NextResponse.json({ error: "This category is outside your country scope" }, { status: 403 });
 
   await db.category.update({ where: { id }, data: { status } });
 

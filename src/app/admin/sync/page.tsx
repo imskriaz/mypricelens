@@ -5,6 +5,7 @@ import { TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { UrlTabs } from "@/components/ui/url-tabs";
 import { timeAgo } from "@/lib/format";
 import { RefreshCw, Workflow } from "lucide-react";
+import { requireAdmin, getAdminCountryIds } from "@/lib/auth";
 
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 
@@ -15,9 +16,13 @@ export default async function AdminSyncPage({
 }) {
   const sp = await searchParams;
   const requestedShopId = one(sp.shopId) ?? "";
+  const admin = await requireAdmin();
+  if (!admin) return null;
+  const countryIds = await getAdminCountryIds(admin);
+  const countryFilter = countryIds ? { countryId: { in: countryIds } } : {};
 
   const shops = await db.shop.findMany({
-    where: { status: { in: ["ACTIVE", "PENDING"] } },
+    where: { status: { in: ["ACTIVE", "PENDING"] }, ...countryFilter },
     include: {
       country: { select: { flag: true, slug: true } },
       _count: { select: { listings: { where: { status: "ACTIVE" } } } },
@@ -26,30 +31,29 @@ export default async function AdminSyncPage({
   });
 
   const [totalRuns, failed7, updates7] = await Promise.all([
-    db.syncRun.count(),
-    db.syncRun.count({ where: { status: "FAILED", startedAt: { gte: new Date(Date.now() - 7 * 86400_000) } } }),
-    db.syncRun.aggregate({ where: { mode: "live", startedAt: { gte: new Date(Date.now() - 7 * 86400_000) } }, _sum: { itemsUpdated: true } }),
+    db.syncRun.count({ where: { shop: countryFilter } }),
+    db.syncRun.count({ where: { status: "FAILED", startedAt: { gte: new Date(Date.now() - 7 * 86400_000) }, shop: countryFilter } }),
+    db.syncRun.aggregate({ where: { mode: "live", startedAt: { gte: new Date(Date.now() - 7 * 86400_000) }, shop: countryFilter }, _sum: { itemsUpdated: true } }),
   ]);
-  const lastScheduled = await db.syncRun.findFirst({ where: { trigger: "SCHEDULED" }, orderBy: { startedAt: "desc" } });
-  const totalShops = await db.shop.count();
+  const lastScheduled = await db.syncRun.findFirst({ where: { trigger: "SCHEDULED", shop: countryFilter }, orderBy: { startedAt: "desc" } });
+  const totalShops = await db.shop.count({ where: countryFilter });
   const initialShopId = shops.some((shop) => shop.id === requestedShopId) ? requestedShopId : "";
   const internalScheduler = process.env.INTERNAL_SCHEDULER_ENABLED?.toLowerCase() === "true";
   const internalSchedulerRuntime = process.env.INTERNAL_SCHEDULER_RUNTIME === "true";
   const cronSecret = process.env.CRON_SECRET?.trim();
   const externalEndpointReady = Boolean(cronSecret && cronSecret !== "replace-with-a-long-random-secret");
-  const schedulerStatus = internalSchedulerRuntime ? "Internal running" : internalScheduler ? "Configured for packaged start" : externalEndpointReady ? "Endpoint ready" : "Not configured";
+  const schedulerStatus = internalSchedulerRuntime ? "Running" : internalScheduler ? "Ready for next start" : externalEndpointReady ? "Waiting for schedule" : "Not configured";
 
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="text-lg font-bold tracking-tight">Sync engine</h1>
+        <h1 className="text-lg font-bold tracking-tight">Price updates</h1>
         <p className="text-xs text-muted-foreground">
-          Every provider run with history, stats, and per-line logs. Only successful live mappings publish prices;
-          simulations remain private administrator tests.
+          Review shop update history and results. Only successful live updates publish prices; private tests stay unpublished.
         </p>
         <p className="mt-1 text-[11px] text-muted-foreground">
-          Scheduler: <span className="font-semibold text-foreground">{schedulerStatus}</span>
-          {internalSchedulerRuntime ? " · process-local authentication" : internalScheduler ? " · starts with npm run start" : externalEndpointReady ? " · waiting for the external platform schedule" : " · manual runs only"}
+          Automatic updates: <span className="font-semibold text-foreground">{schedulerStatus}</span>
+          {internalSchedulerRuntime ? " · automatic updates active" : internalScheduler ? " · begins when the service starts" : externalEndpointReady ? " · waiting for the next scheduled update" : " · manual updates only"}
         </p>
       </div>
 
@@ -76,10 +80,10 @@ export default async function AdminSyncPage({
       >
         <TabsList className="h-10 rounded-full p-1">
           <TabsTrigger value="runs" className="rounded-full px-4 text-[13px] font-medium">
-            <RefreshCw className="mr-1.5 size-3.5" /> Runs &amp; logs
+            <RefreshCw className="mr-1.5 size-3.5" /> History &amp; details
           </TabsTrigger>
           <TabsTrigger value="adapters" className="rounded-full px-4 text-[13px] font-medium">
-            <Workflow className="mr-1.5 size-3.5" /> Provider adapters
+            <Workflow className="mr-1.5 size-3.5" /> Shop connections
           </TabsTrigger>
         </TabsList>
 
