@@ -94,10 +94,10 @@ export function UsersTable({ users, meId }: { users: UserRow[]; meId: string }) 
                         variant="outline"
                         className="rounded-full"
                         disabled={busy === u.id}
-                        onClick={() => act(u.id, u.role === "ADMIN" ? "demote" : "promote")}
+                        onClick={() => act(u.id, u.role === "ADMIN" ? "demote" : u.role === "MODERATOR" ? "promote" : "promote_moderator")}
                       >
                         {busy === u.id ? <Loader2 className="size-3.5 animate-spin" /> : u.role === "ADMIN" ? <ShieldOff className="size-3.5" /> : <ShieldCheck className="size-3.5" />}
-                        {u.role === "ADMIN" ? "Demote" : "Make admin"}
+                        {u.role === "ADMIN" ? "Demote" : u.role === "MODERATOR" ? "Make admin" : "Make moderator"}
                       </Button>
                       <Button
                         size="sm"
