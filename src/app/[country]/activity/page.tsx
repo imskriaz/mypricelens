@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import type { Metadata } from "next";
 import { Activity, Boxes, BookOpen, MessageCircle, PackageSearch, Radio, RefreshCw, Users, Wheat, Wrench } from "lucide-react";
 import { getCountry } from "@/lib/market";
@@ -48,6 +48,8 @@ export default async function ActivityPage({ params, searchParams }: Params) {
   if (!country) notFound();
   const viewer = await getCurrentUser();
   const requestedView = read(query.view);
+  if (requestedView === "news") redirect(`/${slug}/activity?view=articles`);
+  if (requestedView === "reviews") redirect(`/${slug}/activity`);
   const view = requestedView === "articles" ? "articles" : "pulse";
   const requestedKind = read(query.kind) ?? "all";
   const viewKinds: PublicActivityItem["kind"][] | undefined = view === "articles" ? ["article"] : undefined;
