@@ -51,7 +51,7 @@ function catalogReply({
 }): string {
   const normalized = question.toLowerCase();
   if (/community|report|consensus/.test(normalized)) {
-    return "Provider snapshots and community reports are kept separate. Provider prices come from reviewed provider records, while community consensus summarizes recent user reports without overwriting those provider records.";
+    return "Shop prices and community reports are shown separately. Shop prices come from the seller, while community prices reflect recent reports from people using MyPriceLens.";
   }
   if (/support|ticket|problem|bug|dispute|account/.test(normalized)) {
     return "For an account issue, data dispute, or bug, open Support & tickets at /support. Your ticket and replies are stored in MyPriceLens so the support team can follow the full thread.";
@@ -186,7 +186,7 @@ export async function POST(req: NextRequest) {
     const marketCtx = home
       ? [
           `Country: ${country.name} (${country.flag}), currency ${country.currency} (${country.currencySymbol}).`,
-          `Tracked products: ${home.stats.products}; configured shops: ${home.stats.shops}; community reports (30d): ${home.stats.reports30}.`,
+          `Products: ${home.stats.products}; shops: ${home.stats.shops}; recent community reports: ${home.stats.reports30}.`,
           home.marketIndex.length > 1
             ? `Market index (day1=100): latest ${(home.marketIndex[home.marketIndex.length - 1].v).toFixed(1)} vs ${(home.marketIndex[0].v).toFixed(1)} at the start of the window.`
             : "",
@@ -200,8 +200,8 @@ export async function POST(req: NextRequest) {
       "You help users: find where a product is cheapest, understand price history/trends, explain the data policy,",
       "and point them to the right page (Products, Trends, Exchange, Providers, Cart, Support).",
       "",
-      "DATA POLICY (mention when relevant): provider prices are reviewed provider snapshots with provenance and timestamps;",
-      "community prices are user-submitted reports labelled 'Community'. The two are stored and shown separately, never blended.",
+      "PRICE INFORMATION (mention when relevant): shop prices and community reports are shown separately with their dates and sources;",
+      "community prices are reports shared by users and labelled 'Community'. Do not describe them as shop prices.",
       "Community consensus = most frequently reported value. The Price Trail on each product page shows exactly how its price evolved.",
       "",
       "CONTEXT:",
@@ -216,7 +216,7 @@ export async function POST(req: NextRequest) {
       `- Money format: ${country.currencySymbol} with the number (e.g. ${country.currencySymbol}120).`,
       "- Only use the product prices from the context above. If nothing matched, say what the site can do and suggest the Products page.",
       "- If the user asks about the page they're viewing, use the PAGE context first.",
-      "- For account/sign-in questions: signing in is passwordless (one-time email code) — no passwords exist.",
+      "- For account or sign-in questions, direct the user to the sign-in form and describe only the options shown there.",
       "- For bugs, disputes, partnerships or anything you can't solve: recommend the Support & tickets page (/support).",
       "- Never invent prices or shops. If unsure, say so.",
     ].join("\n");

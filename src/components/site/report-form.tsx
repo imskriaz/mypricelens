@@ -80,7 +80,7 @@ export function ReportPriceForm({
       return;
     }
     if (tab === "online" && shops.length === 0) {
-      toast({ title: "No tracked shops yet", description: "Use the In-store tab to report a local price.", variant: "destructive" });
+      toast({ title: "No shop prices yet", description: "Use the In-store tab to report a local price.", variant: "destructive" });
       return;
     }
     setBusy(true);
@@ -95,16 +95,16 @@ export function ReportPriceForm({
       // passwordless email challenge, then retry as the verified user
       if (json.otpRequired) {
         setOtp({ email: json.email, devCode: json.devCode ?? null, code: "" });
-        toast({ title: "Confirm your email", description: json.devCode ? `Local development code: ${json.devCode}` : "We sent a one-time code — enter it to finish your report." });
+        toast({ title: "Confirm your email", description: json.devCode ? `Test code: ${json.devCode}` : "Enter the code we sent to finish your report." });
         return;
       }
       if (!res.ok) throw new Error(json.error ?? "Failed");
 
       toast({
-        title: json.accountCreated ? "Price reported — account confirmed!" : "Price reported — thank you!",
+        title: "Price reported — thank you!",
         description: json.accountCreated
-          ? `We signed you in as ${guest.email}. ${fmtMoney(value, { currencySymbol })} joined the community pool (kept separate from provider snapshots).`
-          : `${fmtMoney(value, { currencySymbol })} added to the community pool (kept separate from provider snapshots).`,
+          ? `We signed you in as ${guest.email}. ${fmtMoney(value, { currencySymbol })} was added to community prices, separate from shop prices.`
+          : `${fmtMoney(value, { currencySymbol })} was added to community prices, separate from shop prices.`,
       });
       setPrice("");
       setNote("");
@@ -214,7 +214,7 @@ export function ReportPriceForm({
               </SelectContent>
             </Select>
             <p className="text-[10px] text-muted-foreground">
-              Verified provider mappings can publish snapshots — your report still lives in the separate community pool.
+              Your report appears with community prices, separate from prices listed by shops.
             </p>
           </div>
         </TabsContent>
@@ -270,8 +270,8 @@ export function ReportPriceForm({
         {busy ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />} Submit community price
       </Button>
       <p className="text-[11px] leading-relaxed text-muted-foreground">
-        Your report joins the community pool only. The consensus (most frequent value) is computed from
-        user reports — it never blends with provider snapshots.
+        Your report helps others compare prices. Community prices show the most commonly reported price
+        and stay separate from shop prices.
       </p>
     </form>
   );

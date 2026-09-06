@@ -25,7 +25,7 @@ export function OfflineSnapshot() {
 
   if (loading) return <p className="text-xs text-muted-foreground" aria-live="polite">Loading saved prices…</p>;
   if (!snapshot?.items.length) {
-    return <p className="max-w-md text-xs text-muted-foreground" aria-live="polite">No public price snapshot is saved yet. Reconnect once, then MyPriceLens will keep a safe offline copy.</p>;
+    return <p className="max-w-md text-xs text-muted-foreground" aria-live="polite">No prices are saved yet. Connect to the internet to save prices for later.</p>;
   }
 
   return (

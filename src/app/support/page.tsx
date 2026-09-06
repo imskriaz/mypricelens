@@ -12,7 +12,7 @@ import { FeedbackContent } from "@/components/site/feedback-content";
 export const metadata: Metadata = {
   title: "Support & tickets",
   description:
-    "Ask the AI assistant for instant price answers, or open a human support ticket — price disputes, bugs, account trouble and partnerships. Passwordless, no account required to start.",
+    "Get help with prices, account questions, website issues, or partnerships. Ask the assistant or contact our support team. No account needed to get started.",
 };
 
 type SupportUser = Awaited<ReturnType<typeof getCurrentUser>>;
@@ -44,7 +44,7 @@ export async function SupportContent({ user, page = "account support" }: { user:
       <div className="mb-6 grid gap-2.5 sm:grid-cols-3">
         {[
           { icon: <Bot className="size-4 text-violet-600" />, title: "AI — instant", text: "Where is X cheapest? Is Y rising? Ask the bubble, bottom-right on any page.", href: null },
-          { icon: <Headset className="size-4 text-primary" />, title: "Humans — tickets", text: "Wrong price, bug or account trouble? Open a tracked ticket below.", href: null },
+          { icon: <Headset className="size-4 text-primary" />, title: "Our team — tickets", text: "Wrong price or account trouble? Open a ticket below.", href: null },
           { icon: <Bell className="size-4 text-amber-600" />, title: "Replies notify you", text: "When the team answers, the bell (notifications) lights up with the thread link.", href: null },
         ].map((x) => (
           <div key={x.title} className="rounded-xl border p-3">
@@ -60,7 +60,7 @@ export async function SupportContent({ user, page = "account support" }: { user:
         <div className="flex flex-col items-center gap-2 rounded-2xl border border-dashed p-10 text-center">
           <LifeBuoy className="size-8 text-muted-foreground" />
           <p className="text-sm font-medium">Tickets are currently closed</p>
-          <p className="text-xs text-muted-foreground">The site admin can re-open them from /admin/config.</p>
+          <p className="text-xs text-muted-foreground">Please try again later. You can still use the assistant for price questions.</p>
         </div>
       )}
 
@@ -75,8 +75,8 @@ export async function SupportContent({ user, page = "account support" }: { user:
           </h2>
           {user ? null : (
             <p className="text-[11px] text-muted-foreground">
-              Filed a ticket as a guest? It was linked to the account we created —{" "}
-              <Link href="/login" className="font-semibold text-primary hover:underline">sign in</Link> to see it.
+              Already contacted us?{" "}
+              <Link href="/login" className="font-semibold text-primary hover:underline">Sign in</Link> to see your messages.
             </p>
           )}
         </div>

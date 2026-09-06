@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { FooterModalLink } from "./footer-modal-link";
-import { makeT, type Lang } from "@/lib/i18n";
+import { type Lang } from "@/lib/i18n";
 import { BrandMark } from "./brand-mark";
 import { CountryFlag } from "./country-flag";
 
@@ -19,7 +19,7 @@ export function Footer({
   lang?: Lang;
 }) {
   const c = activeCountry ?? countries[0]?.slug ?? "bd";
-  const t = makeT(lang);
+  const bn = lang === "bn";
   return (
     <footer className="mt-auto border-t bg-muted/30">
       <div data-site-container className="mx-auto w-full max-w-6xl px-3 py-8 sm:px-4">
@@ -30,8 +30,7 @@ export function Footer({
               {siteName}
             </div>
             <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-              Market intelligence and marketplace — provider snapshots and community
-              reports stay separate, so every price has a clear source.
+              Compare prices, discover local businesses, and share what you find.
             </p>
           </div>
           <div>
@@ -65,10 +64,14 @@ export function Footer({
             </ul>
           </div>
         </div>
-        <div className="mt-6 border-t pt-4 text-[11px] leading-relaxed text-muted-foreground">
-          {t("footer.dataPolicy")}{" "}
-          Prices are informational — confirm on the shop page before buying.
-          Product images hotlink the shops&apos; own CDNs (never stored here). Data is stored in PostgreSQL.
+        <div className="mt-6 flex flex-col gap-3 border-t pt-4 text-xs leading-relaxed text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
+          <p>© {new Date().getFullYear()} {siteName}. {bn ? "সর্বস্বত্ব সংরক্ষিত।" : "All rights reserved."}</p>
+          <nav aria-label={bn ? "তথ্য ও যোগাযোগ" : "Information and contact"} className="flex flex-wrap items-center gap-x-5 gap-y-2">
+            <Link href="/privacy" className="hover:text-primary hover:underline">{bn ? "গোপনীয়তা" : "Privacy"}</Link>
+            <Link href="/terms" className="hover:text-primary hover:underline">{bn ? "ব্যবহারের শর্ত" : "Terms"}</Link>
+            <Link href="/donate" className="hover:text-primary hover:underline">{bn ? "সহায়তা করুন" : "Donate"}</Link>
+            <FooterModalLink kind="support" label={bn ? "যোগাযোগ" : "Contact"} />
+          </nav>
         </div>
       </div>
     </footer>

@@ -32,7 +32,7 @@ export type SubmissionRow = {
 };
 
 const TYPE_CHIP: Record<string, { label: string; cls: string }> = {
-  SHOP: { label: "shop · sync", cls: "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300" },
+  SHOP: { label: "shop · price updates", cls: "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300" },
   MANUFACTURER: { label: "manufacturer", cls: "bg-violet-100 text-violet-700 dark:bg-violet-950/60 dark:text-violet-300" },
   TRANSPORT: { label: "transport", cls: "bg-sky-100 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300" },
   WHOLESALE: { label: "wholesale", cls: "bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300" },
@@ -59,10 +59,10 @@ export function SourcesTable({ submissions }: { submissions: SubmissionRow[] }) 
       let description: string;
       if (action === "approve") {
         if (json.providerId) {
-          description = "Listed in the provider directory (Providers page).";
+          description = "Listed in the provider directory.";
         } else {
           description = `Shop ${json.shopStatus}`;
-          description += " · sync stays off until a reviewed live mapping is saved";
+          description += " · price updates stay off until the shop setup is reviewed";
         }
       } else {
         description = reviewNote.trim() || "Submission rejected.";
@@ -81,7 +81,7 @@ export function SourcesTable({ submissions }: { submissions: SubmissionRow[] }) 
   };
 
   if (!submissions.length) {
-    return <p className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">No submissions yet — the public form feeds this queue.</p>;
+    return <p className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">New provider submissions will appear here.</p>;
   }
 
   return (
@@ -165,7 +165,7 @@ export function SourcesTable({ submissions }: { submissions: SubmissionRow[] }) 
                     />
                     {isShop ? (
                       <p className="text-xs text-muted-foreground">
-                        Approval creates a disabled live adapter. Save and review its page mapping before the first sync.
+                        After approval, review and save the shop setup before enabling price updates.
                       </p>
                     ) : null}
                     <div className="flex gap-2">

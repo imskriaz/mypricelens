@@ -30,7 +30,7 @@ export function RootLanding({ country, stats, priceIndex }: Props) {
       <section className="rounded-3xl border bg-card p-6 shadow-sm sm:p-8" aria-live="polite">
         <p className="text-xs font-semibold uppercase tracking-[0.18em] text-primary">MyPriceLens</p>
         <h1 className="mt-3 text-2xl font-bold tracking-tight sm:text-3xl">
-          Redirecting to {country.name} <CountryFlag flag={country.flag} slug={country.slug} className="size-6" />
+          Opening {country.name} <CountryFlag flag={country.flag} slug={country.slug} className="size-6" />
         </h1>
         <p className="mt-2 text-sm text-muted-foreground">
           Taking you to the market view for your location in {seconds} second{seconds === 1 ? "" : "s"}.
@@ -39,7 +39,7 @@ export function RootLanding({ country, stats, priceIndex }: Props) {
           <div data-root-summary-card className="rounded-2xl border bg-background p-4">
             <Database className="size-4 text-primary" aria-hidden />
             <p className="mt-3 text-2xl font-bold tabular-nums">{stats.products.toLocaleString()}</p>
-            <p className="text-xs text-muted-foreground">tracked products</p>
+            <p className="text-xs text-muted-foreground">listed products</p>
           </div>
           <div data-root-summary-card className="rounded-2xl border bg-background p-4">
             <BarChart3 className="size-4 text-primary" aria-hidden />
@@ -49,7 +49,7 @@ export function RootLanding({ country, stats, priceIndex }: Props) {
           <div data-root-summary-card className="rounded-2xl border bg-background p-4">
             <Gauge className="size-4 text-primary" aria-hidden />
             <p className="mt-3 text-2xl font-bold tabular-nums">{priceIndex == null ? "—" : priceIndex.toFixed(1)}</p>
-            <p className="text-xs text-muted-foreground">live market price index</p>
+            <p className="text-xs text-muted-foreground">market price index</p>
           </div>
           <div data-root-summary-card className="rounded-2xl border bg-background p-4">
             <Users className="size-4 text-primary" aria-hidden />

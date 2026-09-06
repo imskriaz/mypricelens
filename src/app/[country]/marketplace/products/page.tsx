@@ -25,7 +25,7 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   if (!country) return {};
   return {
     title: `All products — ${country.name}`,
-    description: `Browse every tracked product in ${country.name} with best prices, provider coverage, community consensus and 30-day trends.`,
+    description: `Browse products in ${country.name} with best prices, provider coverage, community reports and 30-day trends.`,
   };
 }
 
@@ -124,7 +124,7 @@ export default async function ProductsPage({ params, searchParams }: Params) {
               ? `Sold in ${activeSub.units.slice(0, 3).join(", ")}${activeSub.brands.length ? ` · common brands: ${activeSub.brands.slice(0, 3).join(", ")}` : ""}`
               : activeCat?.units.length
                 ? `Sold in ${activeCat.units.slice(0, 3).join(", ")} — best current provider price first, community consensus as its own signal.`
-                : "Compact, product-first: best current published provider price first, community consensus as its own signal."}
+                : "Compare the latest shop prices and see what community members have paid."}
           </p>
         </div>
       </div>

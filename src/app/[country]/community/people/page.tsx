@@ -47,8 +47,8 @@ export default async function CommunityPage({ params, searchParams }: Params) {
             <Users className="size-5 text-primary" /> <CountryFlag flag={country.flag} code={country.code} slug={country.slug} /> Community · People
           </h1>
           <p className="mt-0.5 max-w-xl text-xs leading-relaxed text-muted-foreground sm:text-sm">
-            The people behind the community prices — trust levels come from agreement with consensus, not just volume.
-            Follow the reporters you find useful.
+            Meet the people sharing local prices. Reporter badges reflect how often they contribute and how closely
+            their prices match other reports. Follow members you find helpful.
           </p>
         </div>
         {/* search */}
@@ -75,7 +75,7 @@ export default async function CommunityPage({ params, searchParams }: Params) {
       {/* how trust works */}
       <div className="grid gap-2 sm:grid-cols-3">
         {[
-          { icon: <ShieldCheck className="size-4 text-emerald-600" />, title: "Trust is earned", body: "NEW → ACTIVE → TRUSTED → TOP: reports volume plus agreement with the all-time consensus price." },
+          { icon: <ShieldCheck className="size-4 text-emerald-600" />, title: "Trust is earned", body: "Reporter badges grow with regular contributions and prices that match what others report." },
           { icon: <BadgeCheck className="size-4 text-primary" />, title: "Public profiles", body: "Only public activity — report counts, listed products, followers. Never emails or phones." },
           { icon: <Users className="size-4 text-amber-600" />, title: "Follow who helps", body: "Following a member makes their reports easier to find — they get a notification, not your data." },
         ].map((s) => (

@@ -48,7 +48,7 @@ export default async function TicketDetailPage({ params }: Params) {
             <p className="mt-1 text-xs text-muted-foreground">
               #{ticket.id.slice(-8).toUpperCase()} · {ticket.category.toLowerCase()} · {ticket.priority.toLowerCase()} priority ·
               opened {fmtDateFull(ticket.createdAt.toISOString())} · {ticket.name} ({ticket.email})
-              {ticket.source === "CHATBOT" ? " · via chat handoff" : ""}
+              {ticket.source === "CHATBOT" ? " · from support chat" : ""}
             </p>
           </div>
         </div>
@@ -94,7 +94,7 @@ export default async function TicketDetailPage({ params }: Params) {
           <LifeBuoy className="size-7 text-muted-foreground" />
           <p className="text-sm font-medium">This ticket is closed</p>
           <p className="text-xs text-muted-foreground">
-            {isStaff ? "Re-open it from the admin console if needed." : "Still need help? Open a new ticket from the support page."}
+            {isStaff ? "Reopen the ticket in support management if more help is needed." : "Still need help? Open a new ticket from the support page."}
           </p>
         </div>
       )}

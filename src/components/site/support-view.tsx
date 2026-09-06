@@ -64,7 +64,7 @@ export function NewTicketForm({
       const json = await res.json();
       if (json.otpRequired) {
         setOtp({ email: json.email, devCode: json.devCode ?? null, code: "" });
-        toast({ title: "Confirm your email", description: json.devCode ? `Local development code: ${json.devCode}` : "Enter the emailed code to finish opening the ticket." });
+        toast({ title: "Confirm your email", description: json.devCode ? `Test code: ${json.devCode}` : "Enter the emailed code to finish opening the ticket." });
         return;
       }
       if (!res.ok) throw new Error(json.error ?? "Failed");
@@ -109,8 +109,8 @@ export function NewTicketForm({
         <h2 className="text-lg font-bold">Ticket #{done.id.slice(-8).toUpperCase()} is open</h2>
         <p className="max-w-md text-sm leading-relaxed text-muted-foreground">
           You&apos;ll get an in-site notification when our team replies. {done.accountCreated
-            ? "Your account was created and you're signed in, so the thread is tracked for you. "
-            : "The thread is tracked under your account. "}
+            ? "You're signed in and can follow the conversation here. "
+            : "You can follow the conversation here. "}
           <Link href={`/support/${done.id}`} className="font-semibold text-primary hover:underline">View the ticket →</Link>
         </p>
       </div>
@@ -123,7 +123,7 @@ export function NewTicketForm({
         <h2 className="flex items-center gap-2 text-sm font-bold uppercase tracking-wide">
           <LifeBuoy className="size-4 text-primary" /> Open a ticket
         </h2>
-        <span className="text-[11px] text-muted-foreground">humans answer · usually within a day</span>
+          <span className="text-[11px] text-muted-foreground">Our team usually replies within a day</span>
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2">
@@ -182,7 +182,7 @@ export function NewTicketForm({
         <p className="max-w-sm text-[11px] leading-relaxed text-muted-foreground">
           {signedIn
             ? "Filed under your account — replies arrive in your notifications."
-            : "Filing under your email — an account is created (one code, no password) so you can track replies."}
+            : "We’ll send a code to confirm your email before sending."}
         </p>
         <Button type="submit" disabled={busy} className="rounded-full">
           {busy ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />} Open ticket

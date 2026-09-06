@@ -78,6 +78,11 @@ export function SubmitProductButton({
       toast({ title: "Give the new subcategory a name", variant: "destructive" });
       return;
     }
+    if (!signedIn && guest.name.trim().length < 2) {
+      setSection("account");
+      toast({ title: "Enter your name", variant: "destructive" });
+      return;
+    }
     if (!signedIn && !/^\S+@\S+\.\S+$/.test(guest.email.trim())) {
       setSection("account");
       toast({ title: "Enter a valid email", description: "We use it to confirm ownership of this listing.", variant: "destructive" });
@@ -106,16 +111,15 @@ export function SubmitProductButton({
       if (json.otpRequired) {
         setSection("account");
         setOtp({ email: json.email, devCode: json.devCode ?? null, code: "" });
-        toast({ title: "Confirm your email", description: json.devCode ? `Local development code: ${json.devCode}` : "We sent a one-time code — enter it to finish your listing." });
+        toast({ title: "Confirm your email", description: json.devCode ? `Test code: ${json.devCode}` : "Enter the code we sent to finish your listing." });
         return;
       }
       if (!res.ok) throw new Error(json.error ?? "Failed");
       toast({
-        title: json.accountCreated ? "Product listed — account confirmed!" : "Product listed!",
+        title: "Product listed!",
         description:
-          (json.accountCreated ? `Your verified account is ${guest.email}. ` : "") +
           (json.status === "PENDING"
-            ? "It's queued for admin review — visible to you under My activity."
+            ? "It's waiting for a quick team review — visible to you under My activity."
             : "It's live in the catalog with a Community badge."),
       });
       setOpen(false);
@@ -175,9 +179,9 @@ export function SubmitProductButton({
         <DialogHeader>
           <DialogTitle className="text-base">List your own product</DialogTitle>
           <DialogDescription className="text-xs leading-relaxed">
-            Add an item the shops don&apos;t sync yet — local market items, homemade goods, anything with a price.
+            Add an item you haven&apos;t found here yet — local market items, homemade goods, anything with a price.
             It gets a <span className="font-semibold text-amber-600">Community</span> origin badge, and users can report prices on it.
-            {!signedIn ? " Confirm your email with a one-time code to submit." : ""}
+            {!signedIn ? " Confirm your email to submit." : ""}
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={onSubmit} className="space-y-3">
@@ -251,7 +255,7 @@ export function SubmitProductButton({
                     <Input placeholder={`e.g. Leafy greens (inside ${cat?.name ?? "category"})`} value={newSub.name} onChange={(e) => setNewSub({ ...newSub, name: e.target.value })} maxLength={40} aria-label="New subcategory name" />
                     <div className="flex flex-wrap gap-1">{["🥬", "🌶️", "🐟", "🧴", "🧺", "🥤"].map((em) => <button key={em} type="button" onClick={() => setNewSub({ ...newSub, emoji: em })} className={`flex size-8 items-center justify-center rounded-lg border text-sm ${newSub.emoji === em ? "border-primary bg-accent" : "bg-card hover:bg-accent"}`} aria-label={`Icon ${em}`}>{em}</button>)}</div>
                   </div>
-                  <p className="text-[10px] text-muted-foreground">Subcategories keep the directory tidy — new ones appear after a quick admin review.</p>
+                  <p className="text-[10px] text-muted-foreground">Subcategories keep the directory tidy — new ones appear after a quick team review.</p>
                 </div>
               ) : null}
               {isNewCategory ? (
@@ -261,14 +265,14 @@ export function SubmitProductButton({
                     <Input placeholder="e.g. Poultry & Meat" value={newCat.name} onChange={(e) => setNewCat({ ...newCat, name: e.target.value })} maxLength={40} aria-label="New category name" />
                     <div className="flex flex-wrap gap-1">{["📦", "🍗", "🥬", "🍎", "🧴", "🧺"].map((em) => <button key={em} type="button" onClick={() => setNewCat({ ...newCat, emoji: em })} className={`flex size-8 items-center justify-center rounded-lg border text-sm ${newCat.emoji === em ? "border-primary bg-accent" : "bg-card hover:bg-accent"}`} aria-label={`Icon ${em}`}>{em}</button>)}</div>
                   </div>
-                  <p className="text-[10px] text-muted-foreground">Community categories expand the catalog for everyone. New ones appear after a quick admin review.</p>
+                  <p className="text-[10px] text-muted-foreground">Community categories expand the catalog for everyone. New ones appear after a quick team review.</p>
                 </div>
               ) : null}
             </TabsContent>
 
             <TabsContent value="price" className="pt-1">
               <div className="space-y-2 rounded-xl border bg-muted/20 p-3">
-                <p className="text-xs font-semibold">First price <span className="font-normal text-muted-foreground">(optional — starts the community pool)</span></p>
+                <p className="text-xs font-semibold">First price <span className="font-normal text-muted-foreground">(optional — share the first community price)</span></p>
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                   <Input type="number" min="1" step="0.5" inputMode="decimal" placeholder={`Price (${currencySymbol})`} value={firstPrice} onChange={(e) => setFirstPrice(e.target.value)} aria-label="First price" />
                   <Input placeholder="Store name" value={storeName} onChange={(e) => setStoreName(e.target.value)} maxLength={80} aria-label="Store name" />

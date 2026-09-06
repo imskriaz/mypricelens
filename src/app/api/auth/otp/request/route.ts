@@ -5,7 +5,7 @@ import { findPhoneUser, normalizePhone } from "@/lib/phone";
 
 // POST /api/auth/otp/request — passwordless "email me a sign-in code".
 // Body: { email, name?, phone? } — phone is required only for new accounts;
-// name is optional and falls back to a readable value derived from the email.
+// name is required for new accounts.
 export async function POST(req: Request) {
   try {
     const body = await req.json();

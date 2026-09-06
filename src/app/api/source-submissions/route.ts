@@ -19,12 +19,11 @@ export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
     // signed-in users: identity comes from the session (contact fields are
-    // hidden in the form); guests provide an email and may add a display name.
+    // hidden in the form); guests provide their name and email.
     const sessionUser = await getCurrentUser();
     const submitterEmail =
       String(body.submitterEmail ?? "").trim().toLowerCase() || sessionUser?.email || "";
-    const submitterName = String(body.submitterName ?? "").trim() || sessionUser?.name
-      || submitterEmail.split("@")[0].replace(/[._-]+/g, " ").replace(/\b\w/g, (character) => character.toUpperCase());
+    const submitterName = String(body.submitterName ?? "").trim() || sessionUser?.name || "";
     const submitterPhone = String(body.submitterPhone ?? "").trim();
     const siteName = String(body.siteName ?? "").trim();
     const siteUrl = String(body.siteUrl ?? "").trim();
@@ -39,6 +38,9 @@ export async function POST(req: NextRequest) {
       : "SHOP";
     const isShop = providerType === "SHOP";
 
+    if (submitterName.length < 2 || submitterName.length > 100) {
+      return NextResponse.json({ error: "Enter your name (2–100 characters)" }, { status: 400 });
+    }
     if (!submitterEmail) {
       return NextResponse.json({ error: "Email is required" }, { status: 400 });
     }

@@ -33,10 +33,10 @@ type EmailStatus = {
 
 const CATEGORY_META: Record<string, { title: string; emoji: string; blurb: string }> = {
   general: { title: "General", emoji: "🌐", blurb: "Site identity and default behaviour" },
-  email: { title: "Email delivery", emoji: "✉️", blurb: "SMTP credentials, sender identity and durable outbox status" },
-  sync: { title: "Sync engine", emoji: "🔄", blurb: "How provider snapshots are fetched" },
+  email: { title: "Email delivery", emoji: "✉️", blurb: "Sender details and message delivery status" },
+  sync: { title: "Price updates", emoji: "🔄", blurb: "Shop prices and update schedules" },
   community: { title: "Community", emoji: "👥", blurb: "User price reports & product listings" },
-  intake: { title: "Public intake", emoji: "📥", blurb: "'Submit a website' pipeline" },
+  intake: { title: "Public intake", emoji: "📥", blurb: "Provider submissions and review" },
   display: { title: "Display", emoji: "🎛️", blurb: "What the public pages show" },
 };
 
@@ -69,7 +69,7 @@ export function ConfigForm({
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error);
-      toast({ title: "Configuration saved", description: `${json.applied.length} settings applied` });
+      toast({ title: "Settings saved", description: `${json.applied.length} settings applied` });
       setClearSecrets([]);
       router.refresh();
     } catch (e) {
@@ -167,7 +167,7 @@ export function ConfigForm({
                         <Input
                           type="password"
                           value={String(values[r.key])}
-                          placeholder={r.configured && !clearSecrets.includes(r.key) ? "Stored — enter a replacement" : "Enter SMTP password"}
+                          placeholder={r.configured && !clearSecrets.includes(r.key) ? "Stored — enter a replacement" : "Enter password"}
                           onChange={(event) => {
                             setValues((prev) => ({ ...prev, [r.key]: event.target.value }));
                             setClearSecrets((current) => current.filter((key) => key !== r.key));

@@ -124,7 +124,7 @@ export function ActivitySocialActions({ countrySlug, targetType, targetId, href,
         </button> : null}
         {depth === 0 ? proofHref ? <a href={proofHref} target="_blank" rel="noreferrer" className="flex min-h-11 items-center gap-1 rounded-full px-2 text-[10px] font-semibold text-muted-foreground hover:bg-accent hover:text-foreground">
           <Archive className="size-3.5" /> Proof
-        </a> : <span title="No archive snapshot or screenshot proof has been attached" className="flex min-h-11 cursor-not-allowed items-center gap-1 rounded-full px-2 text-[10px] font-semibold text-muted-foreground/50">
+        </a> : <span title="No supporting page or image has been added" className="flex min-h-11 cursor-not-allowed items-center gap-1 rounded-full px-2 text-[10px] font-semibold text-muted-foreground/50">
           <Archive className="size-3.5" /> Proof
         </span> : null}
         {depth === 0 ? <button type="button" onClick={share} className="ml-auto flex min-h-11 items-center gap-1 rounded-full px-2 text-[10px] font-semibold text-muted-foreground hover:bg-accent hover:text-foreground">

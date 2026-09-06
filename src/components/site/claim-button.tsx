@@ -55,7 +55,7 @@ export function ClaimButton({
       openAuth({ mode: "login", intent: `claim ${providerName}` });
       toast({
         title: "Sign in to claim a listing",
-        description: "One email code — no password. Your claim is then reviewed by staff.",
+        description: "Sign in to continue. Our team will review your request.",
       });
       return;
     }

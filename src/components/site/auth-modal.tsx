@@ -47,7 +47,7 @@ export function AuthModal() {
           <DialogDescription className="text-xs leading-relaxed">
             {mode === "register"
               ? "Create your account with your name, email, phone, and a password. We’ll email a code to verify your address."
-              : "Use your email or phone, with a one-time code or password."}
+              : "Use your email or phone and follow the sign-in steps."}
           </DialogDescription>
         </DialogHeader>
         <AuthPanel

@@ -325,7 +325,7 @@ export function OfferRow({
               variant="outline"
               className="h-8 rounded-full px-3 text-xs"
               onClick={() => requireAccount?.("to place your bid")}
-              title="Requires an account — one email code, no password"
+              title="Sign in to continue"
             >
               <KeyRound className="mr-1 size-3" /> Bid
             </Button>
@@ -489,7 +489,7 @@ function ListSupplyDialog({
       const json = await res.json();
       if (!res.ok) {
         if (json.needAuth) {
-          toast({ title: "Sign in to list supply", description: "One email code — no password." });
+          toast({ title: "Sign in to list supply", description: "Sign in to continue." });
           setOpen(false);
           requireAccount("to list your supply", "register");
           return;

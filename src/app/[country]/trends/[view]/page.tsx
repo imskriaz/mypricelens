@@ -153,7 +153,7 @@ export default async function TrendsPage({ params, searchParams }: Params) {
         <p className="text-[11px] text-muted-foreground">
           {data.ups + data.downs > 0
             ? `${downPct}% of changed listings moved down ${mode === "range" ? "over this range" : "today"}.`
-            : "No changes recorded between these two snapshots."}
+            : "No price changes recorded for these dates."}
         </p>
 
         {data.rows.length ? (
@@ -230,7 +230,7 @@ export default async function TrendsPage({ params, searchParams }: Params) {
         {/* ONE compact row: tabs left · comparing-the-latest right */}
         <div className="mt-2 flex min-w-0 flex-nowrap items-center gap-2">
           <TrendTabs countrySlug={country.slug} tab="overview" />
-          <span className="ml-auto flex min-w-0 items-center gap-1.5 overflow-hidden rounded-full bg-muted/60 px-2.5 py-1 text-[11px] font-medium text-muted-foreground" title="Indexes are computed from daily best prices across every synced shop (first day = 100)">
+          <span className="ml-auto flex min-w-0 items-center gap-1.5 overflow-hidden rounded-full bg-muted/60 px-2.5 py-1 text-[11px] font-medium text-muted-foreground" title="Compare daily price changes at the shops we follow. The first day starts at 100.">
             <Activity className="size-3 shrink-0 text-primary" />
             <span className="truncate">Comparing the latest · indexes (day 1 = 100)</span>
           </span>
@@ -239,7 +239,7 @@ export default async function TrendsPage({ params, searchParams }: Params) {
 
       {/* stat row */}
       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-        <StatTile label="Tracked products" value={data.stats.products} icon={<Activity className="size-3.5" />} />
+        <StatTile label="Listed products" value={data.stats.products} icon={<Activity className="size-3.5" />} />
         <StatTile label="Dropping today" value={data.stats.dropping} icon={<TrendingDown className="size-3.5" />} className="border-emerald-200 dark:border-emerald-900" />
         <StatTile label="Rising today" value={data.stats.rising} icon={<TrendingUp className="size-3.5" />} className="border-rose-200 dark:border-rose-900" />
         <StatTile
@@ -253,7 +253,7 @@ export default async function TrendsPage({ params, searchParams }: Params) {
       <section>
         <SectionHeader
           title="Market index"
-          subtitle="Average of normalized daily best prices — the one number for “is the bazar getting pricier?”"
+          subtitle="See how overall prices have changed since the first day shown"
           icon={<LineChart className="size-4.5 text-primary" />}
         />
         <div className="rounded-xl border p-3">
@@ -316,7 +316,7 @@ export default async function TrendsPage({ params, searchParams }: Params) {
       <section>
         <SectionHeader
           title="Category trends"
-          subtitle="Normalized category indexes — which aisles are moving"
+          subtitle="See which categories are getting more or less expensive"
           icon={<span className="text-base">🗂️</span>}
         />
         <div className="grid min-w-0 gap-3 lg:grid-cols-[2fr_1fr]">
@@ -343,7 +343,7 @@ export default async function TrendsPage({ params, searchParams }: Params) {
       <section>
         <SectionHeader
           title="Shop pricing trends"
-          subtitle="Each shop's average price level vs its own day-1 (100 = unchanged) — who is drifting pricier"
+          subtitle="Compare price changes at each shop since the first day shown; 100 means unchanged"
           icon={<Store className="size-4.5 text-primary" />}
         />
         <div className="rounded-xl border p-3">
@@ -369,7 +369,7 @@ export default async function TrendsPage({ params, searchParams }: Params) {
       <section>
         <SectionHeader
           title="Most volatile products"
-          subtitle="Standard deviation of daily returns — the rollercoaster list"
+          subtitle="Products with the largest day-to-day price swings"
           icon={<Flame className="size-4.5 text-orange-500" />}
         />
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">

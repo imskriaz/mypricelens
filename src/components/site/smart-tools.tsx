@@ -335,7 +335,7 @@ function BudgetCalculator({
         </h2>
         <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
           Add what you regularly buy. Qty = units per trip · Trips/month = how often.
-          {costSummary ? ` Your tracked grocery average: ${fmtMoney(costSummary.avgGroceriesPerMonth, { currencySymbol })}/month.` : ""}
+          {costSummary ? ` Your grocery average: ${fmtMoney(costSummary.avgGroceriesPerMonth, { currencySymbol })}/month.` : ""}
         </p>
 
         {/* add item search */}
@@ -541,7 +541,7 @@ function CostTracker({
   const add = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!signedIn) {
-      openAuth({ mode: "login", intent: "to track your costs" });
+      openAuth({ mode: "login", intent: "to record your costs" });
       return;
     }
     setBusy(true);
@@ -724,7 +724,7 @@ function CostTracker({
         <div className="flex flex-col items-center gap-2.5 rounded-xl border border-dashed py-12 text-center">
           <Wallet className="size-8 text-muted-foreground" />
           <p className="text-sm font-medium">
-            {signedIn ? "No entries yet — log your first purchase above" : "Sign in to track your costs"}
+            {signedIn ? "No entries yet — log your first purchase above" : "Sign in to record your costs"}
           </p>
           <p className="max-w-sm text-xs leading-relaxed text-muted-foreground">
             Log what you actually spend each week; we compare it against the live-price budget so you can see

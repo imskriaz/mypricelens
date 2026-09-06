@@ -25,22 +25,22 @@ type KeyRow = {
 
 const SCOPE_INFO: Record<string, { label: string; desc: string; example: string }> = {
   "prices.push": {
-    label: "prices.push",
-    desc: "Update your shop's prices (and stock + product image URLs) from your own system.",
+    label: "Update prices",
+    desc: "Update your shop’s prices, stock, and product images from your connected software.",
     example: `curl -X POST /api/partner/prices \\
   -H "x-api-key: pl_…" -H "content-type: application/json" \\
   -d '{"shop":"bd-meena","items":[{"slug":"onion","price":96,"inStock":true}]}'`,
   },
   "offers.push": {
-    label: "offers.push",
-    desc: "List supply offers in the Market from your ERP / farm software.",
+    label: "List offers",
+    desc: "Share supply offers from your connected business software.",
     example: `curl -X POST /api/partner/offers \\
   -H "x-api-key: pl_…" -H "content-type: application/json" \\
   -d '{"title":"Onion harvest — 3 acres","unit":"kg","quantity":4000,"askingPrice":78}'`,
   },
   "sync.trigger": {
-    label: "sync.trigger",
-    desc: "Trigger a data sync for shops you own.",
+    label: "Refresh prices",
+    desc: "Refresh the latest prices for your shops.",
     example: `curl -X POST /api/admin/sync \\
   -H "x-api-key: pl_…" -H "content-type: application/json" \\
   -d '{"shop":"bd-meena"}'`,
@@ -102,13 +102,13 @@ export function ApiKeyManager({ shopKeys }: { shopKeys: string[] }) {
     try {
       const res = await fetch(`/api/partner/keys?id=${pendingRevoke.id}`, { method: "DELETE" });
       const json = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(json.error ?? "Could not revoke the API key.");
-      toast({ title: "Key revoked", description: "Machine access using it stops immediately." });
+      if (!res.ok) throw new Error(json.error ?? "Could not remove the access key.");
+      toast({ title: "Access key removed", description: "Connected software can no longer use this key." });
       setPendingRevoke(null);
       await load();
     } catch (error) {
       toast({
-        title: "Could not revoke key",
+        title: "Could not remove access key",
         description: error instanceof Error ? error.message : "Try again.",
         variant: "destructive",
       });
@@ -131,24 +131,24 @@ export function ApiKeyManager({ shopKeys }: { shopKeys: string[] }) {
     <section className="rounded-2xl border p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="flex items-center gap-2 text-sm font-bold uppercase tracking-wide">
-          <KeyRound className="size-4 text-primary" /> API access — update your store from anywhere
+          <KeyRound className="size-4 text-primary" /> Connections — update your shop from anywhere
         </h2>
         <span className="flex items-center gap-1 text-[10px] text-muted-foreground">
-          <ShieldCheck className="size-3" /> keys are hashed · shown once
+          <ShieldCheck className="size-3" /> Keep your access keys private
         </span>
       </div>
       <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
-        Push prices, stock and product images for your shop straight from your POS or ERP. The same key pattern
-        works for every role — producers list supply offers, admins trigger syncs.
+        Connect your business software to update prices, stock, product images, and supply offers.
+        Your account determines which actions are available.
       </p>
 
       {/* create */}
       <div className="mt-3 flex flex-wrap items-end gap-2">
         <div className="min-w-48 flex-1 space-y-1">
-          <Label htmlFor="api-label" className="text-[11px]">Key label</Label>
+          <Label htmlFor="api-label" className="text-[11px]">Connection name</Label>
           <Input
             id="api-label"
-            placeholder="e.g. POS integration · shop-server"
+            placeholder="e.g. My shop software"
             value={label}
             onChange={(e) => setLabel(e.target.value)}
             className="h-9"
@@ -156,7 +156,7 @@ export function ApiKeyManager({ shopKeys }: { shopKeys: string[] }) {
         </div>
         <Button size="sm" className="rounded-full" onClick={create} disabled={creating || !allowed.length || label.length < 2}>
           {creating ? <Loader2 className="mr-1 size-3.5 animate-spin" /> : <Plus className="mr-1 size-3.5" />}
-          Create key {allowed.length ? `(${allowed.length} scope${allowed.length === 1 ? "" : "s"})` : ""}
+          Create access key {allowed.length ? `(${allowed.length} permission${allowed.length === 1 ? "" : "s"})` : ""}
         </Button>
       </div>
 
@@ -190,7 +190,7 @@ export function ApiKeyManager({ shopKeys }: { shopKeys: string[] }) {
               </span>
               <span className="flex flex-wrap items-center gap-1.5">
                 {k.scopes.map((s) => (
-                  <span key={s} className="rounded-full bg-muted px-1.5 py-0.5 font-mono text-[9px] font-semibold">{s}</span>
+                  <span key={s} className="rounded-full bg-muted px-1.5 py-0.5 font-mono text-[9px] font-semibold">{SCOPE_INFO[s]?.label ?? "Other permission"}</span>
                 ))}
                 <span className="text-[10px] text-muted-foreground">
                   {k.lastUsedAt ? `used ${new Date(k.lastUsedAt).toLocaleDateString()}` : "never used"}
@@ -198,7 +198,7 @@ export function ApiKeyManager({ shopKeys }: { shopKeys: string[] }) {
                 <button
                   onClick={() => setPendingRevoke(k)}
                   className="flex size-7 items-center justify-center rounded-lg text-muted-foreground hover:bg-rose-100 hover:text-rose-600 dark:hover:bg-rose-950/60"
-                  aria-label={`Revoke ${k.label}`}
+                  aria-label={`Remove ${k.label}`}
                 >
                   <Trash2 className="size-3.5" />
                 </button>
@@ -208,7 +208,7 @@ export function ApiKeyManager({ shopKeys }: { shopKeys: string[] }) {
         </ul>
       ) : (
         <p className="mt-3 rounded-xl border border-dashed px-3 py-4 text-center text-[12px] text-muted-foreground">
-          No live keys yet — create one above to connect your system.
+          No access keys yet. Create one above to connect your business software.
         </p>
       )}
 
@@ -216,12 +216,12 @@ export function ApiKeyManager({ shopKeys }: { shopKeys: string[] }) {
       {allowed.length ? (
         <details className="mt-3 rounded-xl border bg-muted/20 px-3 py-2">
           <summary className="flex cursor-pointer list-none items-center gap-1.5 text-[12px] font-semibold">
-            <Terminal className="size-3.5 text-primary" /> Endpoint reference for your scopes
+            <Terminal className="size-3.5 text-primary" /> Connection setup guide
           </summary>
           <div className="mt-2 space-y-2.5">
             {allowed.map((s) => (
               <div key={s}>
-                <p className="text-[11px] font-bold font-mono">{SCOPE_INFO[s]?.label ?? s}</p>
+                <p className="text-[11px] font-bold font-mono">{SCOPE_INFO[s]?.label ?? "Other permission"}</p>
                 <p className="text-[11px] leading-relaxed text-muted-foreground">{SCOPE_INFO[s]?.desc}</p>
                 <pre className="mt-1 overflow-x-auto rounded-lg bg-card px-2.5 py-1.5 font-mono text-[10px] leading-relaxed">
                   {SCOPE_INFO[s]?.example}
@@ -230,7 +230,7 @@ export function ApiKeyManager({ shopKeys }: { shopKeys: string[] }) {
             ))}
             {shopKeys.length ? (
               <p className="text-[11px] text-muted-foreground">
-                Your shop keys: <code className="font-mono">{shopKeys.join(", ")}</code> — pass as the{" "}
+                Your shop references: <code className="font-mono">{shopKeys.join(", ")}</code> — pass as the{" "}
                 <code className="font-mono">&quot;shop&quot;</code> field.
               </p>
             ) : null}
@@ -241,9 +241,9 @@ export function ApiKeyManager({ shopKeys }: { shopKeys: string[] }) {
       <ConfirmDialog
         open={pendingRevoke !== null}
         onOpenChange={(open) => !open && setPendingRevoke(null)}
-        title="Revoke API key?"
-        description={`Any integration using ${pendingRevoke?.label ?? "this key"} will stop immediately.`}
-        confirmLabel="Revoke key"
+        title="Remove access key?"
+        description={`Any connected software using ${pendingRevoke?.label ?? "this key"} will lose access immediately.`}
+        confirmLabel="Remove key"
         onConfirm={revoke}
         busy={revoking}
       />

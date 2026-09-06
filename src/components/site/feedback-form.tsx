@@ -10,7 +10,7 @@ import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 
 const KINDS = [
-  { value: "IDEA", label: "💡 Idea", hint: "Suggest a feature or a shop to track" },
+  { value: "IDEA", label: "💡 Idea", hint: "Suggest a feature or a shop to add" },
   { value: "BUG", label: "🐞 Bug", hint: "Something looks wrong or broken" },
   { value: "PRAISE", label: "💚 Praise", hint: "Tell us what's working well" },
   { value: "OTHER", label: "💬 Other", hint: "Anything else" },
@@ -54,7 +54,7 @@ export function FeedbackForm({ page, signedIn, userEmail }: { page: string; sign
         <CheckCircle2 className="size-10 text-emerald-600" />
         <p className="text-base font-bold">Feedback received</p>
         <p className="max-w-sm text-sm leading-relaxed text-muted-foreground">
-          Thanks for helping MyPriceLens get better. Every message lands in the admin console and is read by a human.
+          Thanks for helping MyPriceLens get better. Our team will read your message.
         </p>
         <Button variant="outline" className="mt-2 rounded-full" onClick={() => { setDone(false); setMessage(""); setEmail(""); }}>
           Send another

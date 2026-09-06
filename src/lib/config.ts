@@ -30,54 +30,54 @@ export const DEFAULT_ARTICLE_FEEDS = [
 export const CONFIG_DEFS: ConfigDef[] = [
   // general
   { key: "site.name", label: "Site name", type: "string", category: "general", default: "MyPriceLens" },
-  { key: "site.tagline", label: "Tagline", type: "string", category: "general", default: "Market intelligence and marketplace across providers" },
-  { key: "site.defaultCountry", label: "Default country slug", type: "string", category: "general", default: "bd" },
+  { key: "site.tagline", label: "Tagline", type: "string", category: "general", default: "Compare prices and explore your local market" },
+  { key: "site.defaultCountry", label: "Default country code", type: "string", category: "general", default: "bd" },
   { key: "site.maintenance", label: "Maintenance mode", hint: "Shows a banner on public pages", type: "boolean", category: "general", default: false },
   // authentication
-  { key: "auth.otpDevDisplay", label: "Show OTP code on screen (development only)", hint: "Local development can show sign-in codes when delivery is unavailable. Production never exposes codes.", type: "boolean", category: "general", default: true },
-  { key: "sms.httpUrl", label: "SMS HTTP endpoint", hint: "HTTPS adapter accepting POST JSON {to, body}; 2xx means accepted. HTTP is allowed only for loopback testing.", type: "string", category: "general", default: "" },
-  { key: "sms.httpToken", label: "SMS bearer token", hint: "Server-only authorization for the SMS adapter. Leave unchanged to keep the configured token.", type: "string", category: "general", default: "", secret: true },
+  { key: "auth.otpDevDisplay", label: "Show test sign-in codes", hint: "Show sign-in codes in a test environment when delivery is unavailable. Codes are never shown on the public site.", type: "boolean", category: "general", default: true },
+  { key: "sms.httpUrl", label: "Text message service address", hint: "Use a secure service address accepting POST JSON {to, body}. A 2xx response confirms acceptance. HTTP is available only for local tests.", type: "string", category: "general", default: "" },
+  { key: "sms.httpToken", label: "Text message access key", hint: "Private access key for the text message service. Leave unchanged to keep the current key.", type: "string", category: "general", default: "", secret: true },
   // outbound email
-  { key: "email.transport", label: "Email transport", hint: "auto uses configured SMTP first, then the EMAIL_API_* environment provider. Choose smtp or http to require one transport.", type: "string", category: "email", default: "auto" },
-  { key: "email.from", label: "From address", hint: "Required for SMTP, for example MyPriceLens <no-reply@example.com>.", type: "string", category: "email", default: "" },
-  { key: "email.smtpHost", label: "SMTP host", hint: "Mail server hostname. Leave blank until SMTP is ready.", type: "string", category: "email", default: "" },
-  { key: "email.smtpPort", label: "SMTP port", hint: "Usually 587 for STARTTLS or 465 for implicit TLS.", type: "number", category: "email", default: 587 },
-  { key: "email.smtpSecure", label: "Use implicit TLS", hint: "Enable for port 465. Port 587 upgrades with STARTTLS when the server offers it.", type: "boolean", category: "email", default: false },
-  { key: "email.smtpUser", label: "SMTP username", hint: "Optional for trusted local relays; username and password must otherwise both be set.", type: "string", category: "email", default: "" },
-  { key: "email.smtpPassword", label: "SMTP password", hint: "Stored server-side. Leave the field unchanged or blank to keep the current password.", type: "string", category: "email", default: "", secret: true },
+  { key: "email.transport", label: "Email delivery method", hint: "Automatic uses the mail server first, then the email service. Choose a specific method to use it exclusively.", type: "string", category: "email", default: "auto" },
+  { key: "email.from", label: "From address", hint: "Sender name and email, for example MyPriceLens <no-reply@example.com>.", type: "string", category: "email", default: "" },
+  { key: "email.smtpHost", label: "Mail server address", hint: "Use the mail server address from your email provider. Leave blank until ready.", type: "string", category: "email", default: "" },
+  { key: "email.smtpPort", label: "Mail server port", hint: "Usually 587 or 465. Use the value supplied by your email provider.", type: "number", category: "email", default: 587 },
+  { key: "email.smtpSecure", label: "Secure connection from the start", hint: "Usually enabled for port 465. Use the connection settings from your email provider.", type: "boolean", category: "email", default: false },
+  { key: "email.smtpUser", label: "Mail username", hint: "Enter the username and password supplied by your email provider. Both are needed unless your provider allows access without them.", type: "string", category: "email", default: "" },
+  { key: "email.smtpPassword", label: "Mail password", hint: "Kept private. Leave unchanged or blank to keep the current password.", type: "string", category: "email", default: "", secret: true },
   { key: "email.smtpReplyTo", label: "Reply-to address", hint: "Optional address for replies to outbound messages.", type: "string", category: "email", default: "" },
   // sync
-  { key: "sync.defaultIntervalHours", label: "Default sync interval (hours)", type: "number", category: "sync", default: 24 },
-  { key: "sync.maxRunsPerShopPerDay", label: "Max manual syncs per shop / day", type: "number", category: "sync", default: 4 },
-  { key: "sync.adapterMode", label: "Global adapter mode", hint: "Fallback when a shop has no override: live. Simulation must be enabled explicitly for fixture runs.", type: "string", category: "sync", default: "live" },
-  { key: "sync.liveFetchTimeoutMs", label: "Live fetch timeout (ms)", type: "number", category: "sync", default: 8000 },
-  { key: "sync.priceTolerancePct", label: "Price jump alert threshold (%)", hint: "Jumps beyond this are flagged as warnings in sync logs", type: "number", category: "sync", default: 25 },
-  { key: "sync.imageValidationEnabled", label: "Validate fetched image URLs", hint: "Load-check provider image URLs at sync time (URL-only storage, never mirrored)", type: "boolean", category: "sync", default: true },
-  { key: "sync.imageCheckPerRun", label: "Image URL checks per sync run", hint: "Network checks are capped so syncs stay fast; verdicts are cached 24h per URL", type: "number", category: "sync", default: 8 },
+  { key: "sync.defaultIntervalHours", label: "Default update interval (hours)", type: "number", category: "sync", default: 24 },
+  { key: "sync.maxRunsPerShopPerDay", label: "Maximum manual updates per shop each day", type: "number", category: "sync", default: 4 },
+  { key: "sync.adapterMode", label: "Default publishing mode", hint: "Use live for published shop prices or simulation for private sample prices. Individual shop settings take priority.", type: "string", category: "sync", default: "live" },
+  { key: "sync.liveFetchTimeoutMs", label: "Update time limit (milliseconds)", type: "number", category: "sync", default: 8000 },
+  { key: "sync.priceTolerancePct", label: "Price jump alert threshold (%)", hint: "Larger price changes are flagged for review in update history", type: "number", category: "sync", default: 25 },
+  { key: "sync.imageValidationEnabled", label: "Check product image links", hint: "Check that shop product images are available during price updates", type: "boolean", category: "sync", default: true },
+  { key: "sync.imageCheckPerRun", label: "Image checks per update", hint: "Limit image checks per update. Each image is checked at most once every 24 hours.", type: "number", category: "sync", default: 8 },
   // community
-  { key: "chat.enabled", label: "Market assistant (chat bubble)", hint: "Grounded helper that uses published catalog data and an optional configured AI model", type: "boolean", category: "community", default: true },
-  { key: "support.ticketsEnabled", label: "Support tickets", hint: "Guest-capable support form and human ticket queue in the admin console", type: "boolean", category: "community", default: true },
+  { key: "chat.enabled", label: "Market assistant (chat bubble)", hint: "Help people explore available products and published prices", type: "boolean", category: "community", default: true },
+  { key: "support.ticketsEnabled", label: "Support tickets", hint: "Let visitors contact support and let staff manage requests", type: "boolean", category: "community", default: true },
   { key: "support.ticketEmailNotifications", label: "Ticket email notifications", hint: "Email the requester when a ticket is opened and when staff replies (see the Emails outbox)", type: "boolean", category: "community", default: true },
   { key: "community.reportsEnabled", label: "Community price reports", hint: "Let users report prices on product pages", type: "boolean", category: "community", default: true },
   { key: "community.requireLogin", label: "Require login to report", hint: "When off, guests can report with name/email/phone (account auto-created)", type: "boolean", category: "community", default: false },
-  { key: "community.consensusWindowDays", label: "Consensus window (days)", hint: "Only reports inside this window count toward the most-frequent base price", type: "number", category: "community", default: 30 },
+  { key: "community.consensusWindowDays", label: "Community price period (days)", hint: "Use reports from this period to find the most commonly reported price", type: "number", category: "community", default: 30 },
   { key: "community.userProductsEnabled", label: "User product listings", hint: "Let users add products to the catalog themselves", type: "boolean", category: "community", default: true },
   { key: "community.commentsEnabled", label: "Product comments", hint: "Community discussion under each product", type: "boolean", category: "community", default: true },
-  { key: "articles.autoHarvestEnabled", label: "Auto-collected articles", hint: "Fetch configured public RSS/Atom feeds into the Articles activity tab", type: "boolean", category: "community", default: true },
+  { key: "articles.autoHarvestEnabled", label: "Auto-collected articles", hint: "Add articles from your chosen news sources to Activity", type: "boolean", category: "community", default: true },
   { key: "articles.feedSources", label: "Article feed sources", hint: "JSON array of {country,name,url,homepageUrl?,intervalHours?}; feed URLs must be public HTTP(S)", type: "string", category: "community", default: JSON.stringify(DEFAULT_ARTICLE_FEEDS) },
   { key: "community.categoriesEnabled", label: "Community categories", hint: "Let users expand the category list when submitting products/sites", type: "boolean", category: "community", default: true },
-  { key: "community.categoryModeration", label: "New categories need review", hint: "Community-added categories start PENDING until an admin approves them", type: "boolean", category: "community", default: true },
-  { key: "feedback.enabled", label: "Feedback form", hint: "Feedback form in the shared support entry point and footer modal", type: "boolean", category: "community", default: true },
+  { key: "community.categoryModeration", label: "New categories need review", hint: "New community categories wait for staff approval before appearing publicly", type: "boolean", category: "community", default: true },
+  { key: "feedback.enabled", label: "Feedback form", hint: "Let visitors share feedback from support or the footer", type: "boolean", category: "community", default: true },
   { key: "feedback.guestEmail", label: "Ask guests for email", hint: "Guests may leave an email so we can reply", type: "boolean", category: "community", default: true },
   { key: "contentReports.enabled", label: "Content flagging", hint: "'Report' buttons on products, prices, comments and shops", type: "boolean", category: "community", default: true },
   // intake
   { key: "intake.publicSourceForm", label: "Public source submissions", hint: "'Submit a website' form for the public", type: "boolean", category: "intake", default: true },
-  { key: "intake.autoApproveShops", label: "Auto-activate approved shops", hint: "Activation does not enable sync; a reviewed live mapping is still required", type: "boolean", category: "intake", default: false },
+  { key: "intake.autoApproveShops", label: "Auto-activate approved shops", hint: "Price updates stay off until the shop setup is reviewed", type: "boolean", category: "intake", default: false },
   { key: "intake.guestAccounts", label: "Auto-create accounts on guest submit", hint: "Guest submissions create an account and sign the user in", type: "boolean", category: "intake", default: true },
   // display
   { key: "display.historyDays", label: "History chart default (days)", type: "number", category: "display", default: 30 },
   { key: "display.rowsPerPage", label: "Product rows per page", type: "number", category: "display", default: 24 },
-  { key: "display.unitPrices", label: "Show per kg / per L unit prices", hint: "Normalizes pack sizes so different sizes can be compared by true value", type: "boolean", category: "display", default: true },
+  { key: "display.unitPrices", label: "Show per kg / per L unit prices", hint: "Compare different pack sizes by their price per kilogram or litre", type: "boolean", category: "display", default: true },
 ];
 
 export type SiteConfigMap = Record<string, ConfigValue>;
@@ -170,7 +170,7 @@ export async function applyAdminConfigUpdates(
       const numberValue = Number(value);
       if (!Number.isFinite(numberValue)) throw new Error(`${def.label} must be a number`);
       if (key === "email.smtpPort" && (!Number.isInteger(numberValue) || numberValue < 1 || numberValue > 65535)) {
-        throw new Error("SMTP port must be between 1 and 65535");
+        throw new Error("Mail server port must be between 1 and 65535");
       }
       operations.set(key, numberValue);
     } else if (def.type === "boolean") {
@@ -179,7 +179,7 @@ export async function applyAdminConfigUpdates(
     } else {
       const stringValue = String(value ?? "").slice(0, 200);
       if (key === "email.transport" && !["auto", "smtp", "http"].includes(stringValue)) {
-        throw new Error("Email transport must be auto, smtp, or http");
+        throw new Error("Email delivery method must be auto, smtp, or http");
       }
       operations.set(key, stringValue);
     }

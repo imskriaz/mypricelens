@@ -121,6 +121,10 @@ export function SubmitSourceForm({
 
   const submit = async (e?: React.FormEvent) => {
     e?.preventDefault();
+    if (!signedIn && form.submitterName.trim().length < 2) {
+      toast({ title: "Enter your name", variant: "destructive" });
+      return;
+    }
     setBusy(true);
     try {
       const res = await fetch("/api/source-submissions", {
@@ -131,17 +135,17 @@ export function SubmitSourceForm({
       const json = await res.json();
       if (json.otpRequired) {
         setOtp({ email: json.email, devCode: json.devCode ?? null, code: "" });
-        toast({ title: "Confirm your email", description: json.devCode ? `Local development code: ${json.devCode}` : "We sent a one-time code — enter it to finish your submission." });
+        toast({ title: "Confirm your email", description: json.devCode ? `Test code: ${json.devCode}` : "Enter the code we sent to finish your submission." });
         return;
       }
       if (!res.ok) throw new Error(json.error ?? "Failed");
       setDone(json.id);
       setAccountCreated(Boolean(json.accountCreated));
       toast({
-        title: json.accountCreated ? "Submission received — account confirmed!" : "Submission received!",
+        title: "Submission received!",
         description: json.accountCreated
-          ? `We signed you in as ${form.submitterEmail}. An admin will review the source.`
-          : "An admin will review it — status is visible in the admin console.",
+          ? `You’re signed in as ${form.submitterEmail}. Our team will review the listing.`
+          : "Our team will review the listing and let you know when it is ready.",
       });
     } catch (err) {
       toast({ title: "Could not submit", description: (err as Error).message, variant: "destructive" });
@@ -179,23 +183,21 @@ export function SubmitSourceForm({
         <p className="max-w-md text-sm leading-relaxed text-muted-foreground">
           {isShop ? (
             <>
-              Our admins verify that the site shows prices publicly, then set up a sync adapter.
-              Once approved, it joins the daily snapshot rotation with deterministic product matching —
-              no duplicate products, ever.
+              Our team will review the shop and its public prices.
+              Once approved, its products and prices can appear on MyPriceLens.
             </>
           ) : (
             <>
-              Our admins verify the details, then the {meta.label} goes live on the{" "}
+              Our team will review the details, then the {meta.label} can appear on the{" "}
               <Link href={`/${defaultCountry}/community`} className="font-medium text-primary hover:underline">Providers page</Link>{" "}
               under its tab — with a link back to their site.
             </>
           )}
         </p>
-        <p className="text-[11px] text-muted-foreground">Reference: {done.slice(-8)}</p>
         {accountCreated ? (
           <p className="rounded-lg bg-emerald-50 px-3 py-1.5 text-xs font-medium text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
-            Your account was created and you&apos;re signed in — check{" "}
-            <Link href="/me/activity" className="underline">My activity</Link> to track this submission.
+            You&apos;re signed in. Check{" "}
+            <Link href="/me/activity" className="underline">My activity</Link> to follow this submission.
           </p>
         ) : null}
         <div className="mt-2 flex flex-wrap justify-center gap-2">
@@ -218,30 +220,23 @@ export function SubmitSourceForm({
         {!signedIn ? (
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1 sm:col-span-2">
-              <Label htmlFor="ss-name">Name <span className="font-normal text-muted-foreground">(optional)</span></Label>
-              <Input id="ss-name" placeholder="e.g. Mahmud Hasan" value={form.submitterName} onChange={(e) => setForm({ ...form, submitterName: e.target.value })} autoComplete="name" />
+              <Label htmlFor="ss-name">Name *</Label>
+              <Input id="ss-name" placeholder="e.g. Mahmud Hasan" value={form.submitterName} onChange={(e) => setForm({ ...form, submitterName: e.target.value })} autoComplete="name" required minLength={2} />
             </div>
             <div className="space-y-1">
               <Label htmlFor="ss-email">Email *</Label>
               <Input id="ss-email" type="email" placeholder="you@example.com" value={form.submitterEmail} onChange={(e) => setForm({ ...form, submitterEmail: e.target.value })} required autoComplete="email" />
             </div>
             <div className="space-y-1">
-              <Label htmlFor="ss-phone">
-                Phone <span className="font-normal text-muted-foreground">(required only when creating an account)</span>
-              </Label>
+              <Label htmlFor="ss-phone">Phone</Label>
               <Input id="ss-phone" type="tel" placeholder="+880 1XXX-XXXXXX" value={form.submitterPhone} onChange={(e) => setForm({ ...form, submitterPhone: e.target.value })} autoComplete="tel" />
             </div>
           </div>
         ) : (
           <p className="text-[11px] leading-relaxed text-muted-foreground">
-            Filing under your signed-in account — admins can follow up through the site.
+            We’ll use your signed-in account to keep you updated.
           </p>
         )}
-        {!signedIn ? (
-          <p className="text-[11px] leading-relaxed text-muted-foreground">
-            No account yet? One is created and you&apos;re signed in when you submit — no password needed.
-          </p>
-        ) : null}
         {otp ? (
           <OtpInlineChallenge
             email={otp.email}
@@ -302,14 +297,14 @@ export function SubmitSourceForm({
         </div>
         {!isShop ? (
           <p className="rounded-lg bg-muted/50 px-2.5 py-2 text-[11px] leading-relaxed text-muted-foreground">
-            {meta.emoji} This lands in the <span className="font-semibold text-foreground">{providerType === "TRANSPORT" ? "Transport" : providerType === "MANUFACTURER" ? "Manufacturers" : "Wholesale & farms"}</span> tab of the Providers page after review. Shops with prices to track? <button type="button" onClick={() => openUiModal("submit-source", { type: "shop", page: window.location.pathname })} className="font-semibold text-primary hover:underline">Submit a shop instead</button>.
+            {meta.emoji} This lands in the <span className="font-semibold text-foreground">{providerType === "TRANSPORT" ? "Transport" : providerType === "MANUFACTURER" ? "Manufacturers" : "Wholesale & farms"}</span> tab of the Providers page after review. Looking to list a shop? <button type="button" onClick={() => openUiModal("submit-source", { type: "shop", page: window.location.pathname })} className="font-semibold text-primary hover:underline">Submit a shop instead</button>.
           </p>
         ) : null}
       </fieldset>
 
       {/* data */}
       <fieldset className="space-y-3 rounded-2xl border p-4">
-        <legend className="px-1 text-sm font-bold">3 · {isShop ? "What should we track?" : "Tell us more"}</legend>
+        <legend className="px-1 text-sm font-bold">3 · {isShop ? "What does this shop offer?" : "Tell us more"}</legend>
         {meta.showCategories ? (
         <div className="space-y-1">
           <Label>{isShop ? "Categories of interest" : "Product categories they deal in"} {isShop ? "" : "(optional)"} ({chosenCountry?.name ?? "country"})</Label>
@@ -384,7 +379,7 @@ export function SubmitSourceForm({
                 {newCatBusy ? <Loader2 className="size-3.5 animate-spin" /> : <Plus className="size-3.5" />} Add
               </Button>
               <p className="w-full text-[10px] text-muted-foreground">
-                Categories are community-expandable — new ones go live after a quick admin review.
+                You can suggest a category. Our team reviews new suggestions before adding them.
               </p>
             </div>
           ) : null}
@@ -402,13 +397,13 @@ export function SubmitSourceForm({
           />
           <p className="text-[11px] text-muted-foreground">
             {isShop
-              ? "Sites must show prices publicly (no login-gated pricing). Mention where prices appear on the site."
-              : "A sentence or two is plenty — the admin review just needs enough to verify the listing."}
+              ? "Tell us where shoppers can see prices on the site."
+              : "A sentence or two is plenty — it helps us check the listing."}
           </p>
         </div>
         <div className="space-y-1">
           <Label htmlFor="ss-notes">Anything else? (optional)</Label>
-          <Textarea id="ss-notes" rows={2} placeholder="Promo schedules, API availability, anything useful…" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
+          <Textarea id="ss-notes" rows={2} placeholder="Opening hours, special offers, or other helpful details…" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
         </div>
       </fieldset>
 
@@ -416,7 +411,7 @@ export function SubmitSourceForm({
         <p className="max-w-sm text-[11px] leading-relaxed text-muted-foreground">
           <Globe2 className="mr-1 inline size-3 text-primary" />
           {isShop
-            ? "Approved shops get an adapter and join the daily sync — sources currently serve " + countries.length + " countries."
+            ? "Approved shops can share their prices with shoppers across " + countries.length + " countries."
             : "Approved listings appear on the Providers page — currently serving " + countries.length + " countries."}
         </p>
         <Button type="submit" disabled={busy} size="lg" className="rounded-full">

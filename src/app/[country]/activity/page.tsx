@@ -87,7 +87,7 @@ export default async function ActivityPage({ params, searchParams }: Params) {
           <div className="flex items-end justify-between gap-3">
             <div>
               <h2 id="activity-articles-heading" className="flex items-center gap-2 text-base font-bold"><BookOpen className="size-4 text-primary" /> Articles</h2>
-              <p className="mt-0.5 text-xs text-muted-foreground">User submitted and automatically collected market articles.</p>
+              <p className="mt-0.5 text-xs text-muted-foreground">Market news, articles, and community recommendations.</p>
             </div>
             {view !== "articles" && kind === "all" ? <Link href={`/${country.slug}/activity?view=articles`} className="text-xs font-semibold text-primary hover:underline">See all</Link> : null}
           </div>

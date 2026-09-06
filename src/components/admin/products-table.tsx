@@ -112,7 +112,7 @@ export function ProductsTable({
           <thead>
             <tr className="border-b bg-muted/50 text-left text-[11px] uppercase tracking-wide text-muted-foreground">
               <th className="px-3 py-2 font-medium">Product</th>
-              <th className="px-3 py-2 font-medium">matchKey</th>
+              <th className="px-3 py-2 font-medium">Product reference</th>
               <th className="px-3 py-2 font-medium">Origin</th>
               <th className="px-3 py-2 font-medium">Status</th>
               <th className="px-3 py-2 font-medium text-right">Listings</th>

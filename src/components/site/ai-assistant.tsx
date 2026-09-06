@@ -138,16 +138,16 @@ export function AiAssistant({
             <div className="min-w-0 flex-1">
               <p className="text-sm font-bold leading-none">MyPriceLens market assistant</p>
               <p className="mt-0.5 flex items-center gap-1 text-[10px] text-muted-foreground">
-                <Sparkles className="size-2.5 text-amber-500" /> recorded prices · {countrySlug.toUpperCase()} · no account needed
+                <Sparkles className="size-2.5 text-amber-500" /> Current prices · {countrySlug.toUpperCase()} · no account needed
               </p>
             </div>
             <button
               type="button"
               onClick={() => { setOpen(false); openUiModal("support", { page: pathname ?? "" }); }}
               className="flex items-center gap-1 rounded-full border bg-card px-2.5 py-1 text-[10px] font-semibold text-muted-foreground hover:bg-accent"
-              title="Human support — open a ticket"
+              title="Contact support"
             >
-              <LifeBuoy className="size-3" /> human support
+              <LifeBuoy className="size-3" /> Contact support
             </button>
           </div>
 

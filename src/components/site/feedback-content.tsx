@@ -15,7 +15,7 @@ export async function FeedbackContent({ user, page = "account support" }: { user
         <h2 className="text-xl font-bold tracking-tight sm:text-2xl">Feedback &amp; ideas</h2>
         <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
           MyPriceLens grows around what shoppers actually need. Spot a bug, wish for a feature,
-          or want a shop tracked? This goes straight to the team — no account required.
+          or want us to add a shop? This goes straight to our team.
         </p>
       </div>
 
@@ -23,7 +23,7 @@ export async function FeedbackContent({ user, page = "account support" }: { user
         {[
           { icon: <Lightbulb className="size-4 text-primary" />, title: "Shape the roadmap", text: "Popular requests get built first — ideas from real shoppers win." },
           { icon: <MessageSquareHeart className="size-4 text-primary" />, title: "No account needed", text: "Guests can send feedback anonymously or leave an email for a reply." },
-          { icon: <ShieldCheck className="size-4 text-primary" />, title: "Read by humans", text: "Every message lands in the admin console, triaged daily." },
+          { icon: <ShieldCheck className="size-4 text-primary" />, title: "Read by our team", text: "Every message is reviewed and considered." },
         ].map((x) => (
           <div key={x.title} className="rounded-xl border p-3">
             <div className="flex items-center gap-1.5 text-xs font-bold">{x.icon} {x.title}</div>
@@ -38,7 +38,7 @@ export async function FeedbackContent({ user, page = "account support" }: { user
         <div className="flex flex-col items-center gap-2 rounded-2xl border border-dashed p-10 text-center">
           <ShieldCheck className="size-8 text-muted-foreground" />
           <p className="text-sm font-medium">Feedback is currently closed</p>
-          <p className="text-xs text-muted-foreground">The site admin can re-open it from /admin/config.</p>
+          <p className="text-xs text-muted-foreground">Please try again later.</p>
         </div>
       )}
     </div>

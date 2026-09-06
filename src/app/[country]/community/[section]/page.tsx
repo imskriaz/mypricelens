@@ -34,7 +34,7 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   }
   return {
     title: `Community providers — ${country.name}`,
-    description: `Everyone in ${country.name}'s marketplace and supply network in one place: tracked shops, manufacturers, distributors, storage, wholesalers, transport providers and services.`,
+    description: `Everyone in ${country.name}'s marketplace and supply network in one place: shops, manufacturers, distributors, storage, wholesalers, transport providers and services.`,
   };
 }
 
@@ -101,15 +101,15 @@ export default async function CommunitySectionPage({ params }: Params) {
                     </div>
                   </div>
                   <div className="rounded-lg bg-muted/40 p-2">
-                    <div className="text-[10px] font-semibold uppercase text-muted-foreground">Last sync</div>
-                    <div className="text-sm font-bold">{s.lastSyncAt ? timeAgo(s.lastSyncAt) : "never"}</div>
+                    <div className="text-[10px] font-semibold uppercase text-muted-foreground">Last checked</div>
+                    <div className="text-sm font-bold">{s.lastSyncAt ? timeAgo(s.lastSyncAt) : "Not yet"}</div>
                   </div>
                 </div>
 
                 <div className="mt-3 flex items-center justify-between gap-2 border-t pt-3 text-[11px] text-muted-foreground">
                   <span className="flex items-center gap-1.5">
                     <RefreshCw className={`size-3 ${s.lastSyncStatus === "SUCCESS" ? "text-emerald-500" : s.lastSyncStatus === "FAILED" ? "text-rose-500" : "text-amber-500"}`} />
-                    {s.lastSyncStatus ? `Last run: ${s.lastSyncStatus}` : "No runs yet"}
+                    {s.lastSyncStatus === "SUCCESS" ? "Prices updated" : s.lastSyncStatus === "PARTIAL" ? "Some prices could not be checked" : s.lastSyncStatus === "FAILED" ? "Latest price check unavailable" : s.lastSyncStatus === "RUNNING" ? "Checking prices" : "Awaiting first price check"}
                   </span>
                   <Link href={`/${c.slug}/marketplace/products`} className="font-semibold text-primary hover:underline">
                     Browse prices →
@@ -121,8 +121,8 @@ export default async function CommunitySectionPage({ params }: Params) {
         ) : (
           <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed py-12 text-center">
             <Store className="size-8 text-muted-foreground" />
-            <p className="text-sm font-medium">No shops synced for {country.name} yet</p>
-            <p className="text-xs text-muted-foreground">Know one? Submit it — the admin reviews every submission.</p>
+            <p className="text-sm font-medium">No shops listed for {country.name} yet</p>
+            <p className="text-xs text-muted-foreground">Know one? Suggest a shop for our team to review.</p>
           </div>
         )}
       </div>
@@ -150,7 +150,7 @@ export default async function CommunitySectionPage({ params }: Params) {
     <div className="space-y-4">
       <div>
         <h1 className="flex items-center gap-2 text-lg font-bold tracking-tight sm:text-xl"><CountryFlag flag={country.flag} code={country.code} slug={country.slug} /> Community · Providers</h1>
-        <p className="mt-0.5 text-xs text-muted-foreground sm:text-sm">Verified organizations and operators across the local supply network.</p>
+        <p className="mt-0.5 text-xs text-muted-foreground sm:text-sm">Discover organizations and businesses serving your area.</p>
       </div>
       <CommunityTabs countrySlug={country.slug} active={tab} action={<SubmitProviderButton type={tab} label="Add provider" />} />
 
@@ -214,7 +214,7 @@ export default async function CommunitySectionPage({ params }: Params) {
         <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed py-12 text-center">
           <span className="text-3xl" aria-hidden>{tabDef.emoji}</span>
           <p className="text-sm font-medium">No {typeLabel}s listed for {country.name} yet</p>
-          <p className="max-w-sm text-xs text-muted-foreground">Know a {typeLabel} that should be here? It goes live after admin review.</p>
+          <p className="max-w-sm text-xs text-muted-foreground">Know a {typeLabel} that should be here? It appears after our team reviews it.</p>
           <SubmitProviderButton type={tab} label="Submit one" />
         </div>
       )}
@@ -227,7 +227,7 @@ export default async function CommunitySectionPage({ params }: Params) {
         <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
           Price transparency works best when you can see the whole chain: who makes it (manufacturers), who stocks and
           moves it (cold storage, distributors, transport), who trades it (wholesale &amp; farms) and who sells it to
-          you (shops with tracked prices). Listings with a <span className="font-semibold text-sky-700 dark:text-sky-300">verified</span> badge
+          you (shops with listed prices). Listings with a <span className="font-semibold text-sky-700 dark:text-sky-300">verified</span> badge
           were checked by our team; owners can claim their own listing. Submit anyone missing.
         </p>
       </div>

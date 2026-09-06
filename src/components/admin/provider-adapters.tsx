@@ -54,16 +54,16 @@ export function ProviderAdapters({ shops }: { shops: ProviderShop[] }) {
       const r = json.results[0];
       toast({
         title: r.published
-          ? `Published ${shopName} snapshot`
+          ? `Published ${shopName} prices`
           : r.mode === "simulation"
-            ? `Completed private ${shopName} simulation`
+            ? `Completed private ${shopName} test`
             : `${shopName} did not publish`,
         description: `${r.status} — ${r.message}`,
         variant: r.status === "FAILED" ? "destructive" : undefined,
       });
       router.refresh();
     } catch (e) {
-      toast({ title: "Sync failed", description: (e as Error).message, variant: "destructive" });
+      toast({ title: "Could not update prices", description: (e as Error).message, variant: "destructive" });
     } finally {
       setRunning(false);
     }
@@ -80,14 +80,14 @@ export function ProviderAdapters({ shops }: { shops: ProviderShop[] }) {
       {/* common handler pipeline */}
       <div className="rounded-xl border bg-card p-3.5">
         <div className="flex items-center gap-2 text-sm font-bold">
-          <Workflow className="size-4 text-primary" /> One common handler — every website
+          <Workflow className="size-4 text-primary" /> How shop prices are updated
         </div>
         <div className="mt-2.5 grid gap-2 text-[11px] sm:grid-cols-4">
           {[
-            { icon: <Cable className="size-3.5" />, title: "1 · Fetch", text: "Live adapters fetch the provider page. Simulation is an explicit administrator-only test." },
-            { icon: <Zap className="size-3.5" />, title: "2 · Parse", text: "Site-specific parsing lives inside the adapter; the interface stays identical." },
-            { icon: <Workflow className="size-3.5" />, title: "3 · Match", text: "Items map to canonical products by deterministic matchKey — no duplicates, ever." },
-            { icon: <Play className="size-3.5" />, title: "4 · Snapshot", text: "Live records publish to the marketplace. Simulation records stay private and send no alerts." },
+            { icon: <Cable className="size-3.5" />, title: "1 · Check", text: "Check the shop website for current prices. Private tests use sample prices." },
+            { icon: <Zap className="size-3.5" />, title: "2 · Read", text: "Read product details from the shop page." },
+            { icon: <Workflow className="size-3.5" />, title: "3 · Match", text: "Match shop items to products by name, brand, and size." },
+            { icon: <Play className="size-3.5" />, title: "4 · Publish", text: "Publish successful shop updates. Private tests stay unpublished and send no alerts." },
           ].map((step) => (
             <div key={step.title} className="rounded-lg bg-muted/40 p-2.5">
               <div className="flex items-center gap-1 font-semibold text-foreground">{step.icon} {step.title}</div>
@@ -130,7 +130,7 @@ export function ProviderAdapters({ shops }: { shops: ProviderShop[] }) {
                     <span className="size-3 rounded-full" style={{ backgroundColor: s.color }} />
                     <p className="text-sm font-bold">{s.name}</p>
                     {s.syncEnabled ? null : (
-                      <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-bold uppercase text-muted-foreground">sync off</span>
+                      <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-bold uppercase text-muted-foreground">updates off</span>
                     )}
                   </div>
                   <button
@@ -144,11 +144,11 @@ export function ProviderAdapters({ shops }: { shops: ProviderShop[] }) {
 
                 <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-xs sm:grid-cols-3">
                   {[
-                    ["Adapter", s.adapterKey],
-                    ["Mode", s.adapterMode],
+                    ["Connection", s.adapterKey],
+                    ["Mode", s.adapterMode === "simulation" ? "Private test" : "Live prices"],
                     ["Interval", `${s.syncIntervalHours}h`],
                     ["Listings", String(s.listings)],
-                    ["Shop key", s.key],
+                    ["Shop reference", s.key],
                     ["Last run", s.lastSyncAt ? timeAgo(s.lastSyncAt) : "never"],
                   ].map(([k, v]) => (
                     <div key={k}>
@@ -174,20 +174,20 @@ export function ProviderAdapters({ shops }: { shops: ProviderShop[] }) {
               </div>
 
               <div className="rounded-xl border bg-card p-4">
-                <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">Adapter config</p>
+                <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">Connection settings</p>
                 <pre className="mt-2 overflow-x-auto rounded-lg bg-muted/40 p-2.5 font-mono text-[11px] leading-relaxed">
                   {JSON.stringify(
-                    s.adapterConfig ? JSON.parse(s.adapterConfig) : { note: "no config — engine defaults" },
+                    s.adapterConfig ? JSON.parse(s.adapterConfig) : { note: "Default settings" },
                     null,
                     2
                   )}
                 </pre>
                 <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
                   {s.adapterMode === "simulation"
-                    ? "Private test mode: generates test records only for existing listings. It never publishes prices, changes public stock, creates catalog rows, or sends alerts."
+                    ? "Private test mode uses sample prices for existing listings. These stay unpublished and send no alerts."
                     : s.syncEnabled
-                      ? "Live and enabled: successful mapped fetches publish current provider snapshots."
-                      : "Live but locked: save a reviewed name and price mapping to enable scheduled publishing."}
+                      ? "Publishing is enabled. Successful updates show current shop prices."
+                      : "Publishing is paused. Review the product name and price settings to enable scheduled updates."}
                 </p>
                 <ScrapeConfigEditor shop={s} onSaved={() => router.refresh()} />
                 <div className="mt-2 flex items-center gap-2">
@@ -217,13 +217,13 @@ function ScrapeConfigEditor({ shop, onSaved }: { shop: ProviderShop; onSaved: ()
   const [busy, setBusy] = useState(false);
   const save = async () => {
     const selectors = Object.fromEntries(Object.entries(fields).filter(([, v]) => v.trim()).map(([k, v]) => [k, v.trim()]));
-    if (!selectors.name || !selectors.price) { toast({ title: "Name and price selectors are required", variant: "destructive" }); return; }
+    if (!selectors.name || !selectors.price) { toast({ title: "Choose where the product name and price appear", variant: "destructive" }); return; }
     setBusy(true);
     try {
       const res = await fetch(`/api/admin/shops/${shop.id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ adapterMode: "live", adapterConfig: { itemSelector: itemSelector.trim() || undefined, selectors }, syncEnabled: true }) });
       const json = await res.json(); if (!res.ok) throw new Error(json.error);
-      toast({ title: "Live mapping saved", description: "Scheduled publishing is now enabled for this provider." }); onSaved();
-    } catch (e) { toast({ title: "Could not save mapping", description: (e as Error).message, variant: "destructive" }); }
+      toast({ title: "Shop setup saved", description: "Scheduled publishing is now enabled for this provider." }); onSaved();
+    } catch (e) { toast({ title: "Could not save shop setup", description: (e as Error).message, variant: "destructive" }); }
     finally { setBusy(false); }
   };
   const fetchPreview = async () => {
@@ -240,9 +240,9 @@ function ScrapeConfigEditor({ shop, onSaved }: { shop: ProviderShop; onSaved: ()
     try {
       const res = await fetch("/api/scrape/map", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ content: preview.mapSample, fields: ["name", "price", "unit", "brand", "availability", "image", "url"] }) });
       const json = await res.json(); if (!res.ok) throw new Error(json.error);
-      const map = json.map ?? {}; setItemSelector(String(map.itemSelector ?? "")); setFields((f) => ({ ...f, ...(map.selectors ?? {}) })); toast({ title: json.source === "llm" ? "LLM mapping applied" : "Deterministic mapping suggested", description: json.warning ?? "Review selectors, then save the mapping." });
-    } catch (e) { toast({ title: "AI mapping failed", description: (e as Error).message, variant: "destructive" }); }
+      const map = json.map ?? {}; setItemSelector(String(map.itemSelector ?? "")); setFields((f) => ({ ...f, ...(map.selectors ?? {}) })); toast({ title: json.source === "llm" ? "Suggested settings applied" : "Suggested settings ready", description: json.warning ?? "Review the suggested fields, then save the shop setup." });
+    } catch (e) { toast({ title: "Could not suggest settings", description: (e as Error).message, variant: "destructive" }); }
     finally { setBusy(false); }
   };
-  return <div className="mt-3 space-y-2 border-t pt-3"><p className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground">Live page mapping</p><p className="text-[11px] text-muted-foreground">Select CSS class/id selectors for each field, preview the real page, or let the mapper suggest selectors.</p><div className="grid gap-2 sm:grid-cols-2"><Input value={itemSelector} onChange={(e) => setItemSelector(e.target.value)} placeholder="Item selector (e.g. .product-card)" aria-label="Item selector" />{Object.entries(fields).map(([field, value]) => <Input key={field} value={value} onChange={(e) => setFields((f) => ({ ...f, [field]: e.target.value }))} placeholder={`${field} selector (e.g. .price)`} aria-label={`${field} selector`} />)}</div><div className="flex flex-wrap gap-1.5"><Button type="button" size="sm" variant="outline" className="rounded-full" disabled={busy} onClick={fetchPreview}>Preview page</Button><Button type="button" size="sm" variant="outline" className="rounded-full" disabled={busy || !preview} onClick={mapWithAi}>Map with AI</Button><Button type="button" size="sm" className="rounded-full" disabled={busy} onClick={save}>Save live mapping</Button></div>{preview ? <div className="max-h-28 overflow-auto rounded-lg bg-muted/40 p-2 font-mono text-[10px]">{preview.items.length ? JSON.stringify(preview.items.slice(0, 3), null, 2) : preview.text.slice(0, 800)}</div> : null}</div>;
+  return <div className="mt-3 space-y-2 border-t pt-3"><p className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground">Shop page setup</p><p className="text-[11px] text-muted-foreground">Choose where each product detail appears on the shop page. Use page selectors such as .price, preview the page, or get suggestions.</p><div className="grid gap-2 sm:grid-cols-2"><Input value={itemSelector} onChange={(e) => setItemSelector(e.target.value)} placeholder="Item selector (e.g. .product-card)" aria-label="Item selector" />{Object.entries(fields).map(([field, value]) => <Input key={field} value={value} onChange={(e) => setFields((f) => ({ ...f, [field]: e.target.value }))} placeholder={`${field} selector (e.g. .price)`} aria-label={`${field} selector`} />)}</div><div className="flex flex-wrap gap-1.5"><Button type="button" size="sm" variant="outline" className="rounded-full" disabled={busy} onClick={fetchPreview}>Preview page</Button><Button type="button" size="sm" variant="outline" className="rounded-full" disabled={busy || !preview} onClick={mapWithAi}>Suggest settings</Button><Button type="button" size="sm" className="rounded-full" disabled={busy} onClick={save}>Save shop setup</Button></div>{preview ? <div className="max-h-28 overflow-auto rounded-lg bg-muted/40 p-2 font-mono text-[10px]">{preview.items.length ? JSON.stringify(preview.items.slice(0, 3), null, 2) : preview.text.slice(0, 800)}</div> : null}</div>;
 }

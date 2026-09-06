@@ -11,7 +11,7 @@ import { BrandMark } from "@/components/site/brand-mark";
 
 export const metadata: Metadata = {
   title: "Sign in",
-  description: "Sign in with email or phone using a one-time code or password, or create a MyPriceLens account.",
+  description: "Sign in with your email or phone, or create a MyPriceLens account.",
 };
 
 export default async function LoginPage() {
@@ -30,7 +30,7 @@ export default async function LoginPage() {
           <KeyRound className="size-4.5 text-primary" /> Sign in or create an account
         </h1>
         <p className="mt-0.5 mb-4 text-sm text-muted-foreground">
-          Choose email or phone, then use a one-time code or password.
+          Choose email or phone and follow the sign-in steps.
         </p>
         <Suspense>
           <AuthPanel initialMode="login" otpReady={emailReadiness.configured} />
@@ -41,7 +41,7 @@ export default async function LoginPage() {
           <LifeBuoy className="size-3" /> Need help? Support &amp; tickets
         </Link>
         <span aria-hidden>·</span>
-        <Link href="/admin" className="hover:text-foreground">Admin console</Link> uses the same sign-in.
+        <Link href="/admin" className="hover:text-foreground">Team sign-in</Link> uses the same sign-in.
       </p>
     </div></SiteFrame>
   );

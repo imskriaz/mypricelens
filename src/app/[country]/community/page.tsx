@@ -33,7 +33,7 @@ export default async function CommunityOverviewPage({ params }: Params) {
     getCommunityDirectory(country.id, { limit: 8, viewerId: viewer?.id }),
   ]);
   const groups = [
-    { value: "shops", label: "Shops", icon: Store, count: shops.length, detail: "Active price sources", tint: "text-emerald-600" },
+    { value: "shops", label: "Shops", icon: Store, count: shops.length, detail: "Shops with price listings", tint: "text-emerald-600" },
     { value: "manufacturers", label: "Manufacturers", icon: Factory, count: manufacturers.length, detail: "Brands and makers", tint: "text-orange-600" },
     { value: "distributors", label: "Distributors", icon: Building2, count: distributors.length, detail: "Regional distribution", tint: "text-sky-600" },
     { value: "wholesale", label: "Wholesale & farms", icon: Warehouse, count: wholesale.length, detail: "Origins and depots", tint: "text-amber-600" },

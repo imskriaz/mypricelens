@@ -8,7 +8,7 @@ export async function POST(req: NextRequest) {
   const user = await getCurrentUser();
   if (!user) {
     return NextResponse.json(
-      { error: "Sign in to bid — it takes one email code, no password", needAuth: true },
+      { error: "Sign in to bid", needAuth: true },
       { status: 401 }
     );
   }

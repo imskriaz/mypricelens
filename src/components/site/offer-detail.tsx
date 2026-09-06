@@ -234,7 +234,7 @@ export function OfferDetailClient({
             <KeyRound className="size-6 text-primary" />
             <p className="text-sm font-medium">Bidding needs an account</p>
             <p className="max-w-sm text-xs leading-relaxed text-muted-foreground">
-              One email code — no password. Sign in (or create an account) and your bid lands instantly.
+              Sign in to place a bid and follow replies.
             </p>
             <div className="flex gap-2">
               <Button size="sm" className="rounded-full" onClick={() => openAuth({ mode: "login", intent: "to place your bid" })}>

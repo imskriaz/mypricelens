@@ -91,7 +91,7 @@ export function ModalHost({ countries, defaultCountry, signedIn, userEmail, acti
       <Dialog open={kind === "community-post"} onOpenChange={(v) => !v && closeUiModal()}>
         <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-3xl">
           <DialogHeader className="text-left">
-            <DialogTitle className="flex items-center gap-2 text-base">
+              <DialogTitle className="flex items-center gap-2 text-base">
               <Radio className="size-4 text-primary" /> Create a post
             </DialogTitle>
             <DialogDescription>Share a market update or publish a useful article for the community.</DialogDescription>
@@ -116,10 +116,10 @@ export function ModalHost({ countries, defaultCountry, signedIn, userEmail, acti
         <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-3xl">
           <DialogHeader className="text-left">
             <DialogTitle className="flex items-center gap-2 text-base">
-              <Boxes className="size-4 text-primary" /> {providerMeta.submitTitle}
+              <Boxes className="size-4 text-primary" /> {providerMeta.submitTitle.replace("daily price tracking", "daily prices")}
             </DialogTitle>
             <DialogDescription>
-              Reviewed by our team — shops become tracked price sources, others list in the provider directory.
+              Our team reviews each listing before it appears on the site.
             </DialogDescription>
           </DialogHeader>
           <Tabs

@@ -170,7 +170,7 @@ export default async function MePage({ params }: { params: Promise<{ section: st
       <section className="mb-8">
         <SectionHeader
           title="Watching for price alerts"
-          subtitle="We notify you (bell icon) when any of these moves at a tracked shop"
+          subtitle="We notify you (bell icon) when any of these changes at a listed shop"
           icon={<Bell className="size-4.5 text-rose-500" />}
         />
         {favorites.length ? (
@@ -256,7 +256,7 @@ export default async function MePage({ params }: { params: Promise<{ section: st
       <MyServiceRequests userId={user.id} />
 
       <section className="mb-8">
-        <SectionHeader title="Products I listed" subtitle="Community-origin products you added to the catalog" icon={<PackagePlus className="size-4.5 text-amber-600" />} />
+        <SectionHeader title="Products I listed" subtitle="Products you added for the community" icon={<PackagePlus className="size-4.5 text-amber-600" />} />
         {listed.length ? (
           <div className="space-y-1.5">
             {listed.map((p) => (
@@ -283,7 +283,7 @@ export default async function MePage({ params }: { params: Promise<{ section: st
 
       {/* my reports */}
       <section className="mb-8">
-        <SectionHeader title="My price reports" subtitle="User-submitted prices — stored separately from provider snapshots" icon={<ClipboardList className="size-4.5 text-amber-600" />} />
+        <SectionHeader title="My price reports" subtitle="Prices you shared with the community" icon={<ClipboardList className="size-4.5 text-amber-600" />} />
         {reports.length ? (
           <div className="max-h-96 space-y-1.5 overflow-y-auto rounded-xl border p-2">
             {reports.map((r) => (
@@ -311,7 +311,7 @@ export default async function MePage({ params }: { params: Promise<{ section: st
 
       {/* my source submissions */}
       <section>
-        <SectionHeader title="Websites I suggested" subtitle="Public source intake submissions" icon={<Globe2 className="size-4.5 text-primary" />} />
+        <SectionHeader title="Websites I suggested" subtitle="Follow the websites you suggested" icon={<Globe2 className="size-4.5 text-primary" />} />
         {submissions.length ? (
           <div className="space-y-1.5">
             {submissions.map((s) => (
@@ -329,7 +329,7 @@ export default async function MePage({ params }: { params: Promise<{ section: st
           </div>
         ) : (
           <div className="flex flex-wrap items-center gap-2 rounded-xl border border-dashed p-4 text-sm text-muted-foreground">
-            <span>No suggestions yet.</span><SubmitProviderButton type="shop" label="Submit a shop to track" />
+            <span>No suggestions yet.</span><SubmitProviderButton type="shop" label="Submit a shop" />
           </div>
         )}
       </section>

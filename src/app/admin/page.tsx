@@ -25,7 +25,7 @@ export default async function AdminDashboard() {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h1 className="text-lg font-bold tracking-tight">Global dashboard</h1>
-          <p className="text-xs text-muted-foreground">All countries · provider sync engine · community intake</p>
+          <p className="text-xs text-muted-foreground">All countries · shop prices · community submissions</p>
         </div>
         <RunSyncButton all />
       </div>
@@ -47,7 +47,7 @@ export default async function AdminDashboard() {
       <section>
         <div className="mb-3 flex items-center justify-between">
           <h2 className="flex items-center gap-2 text-sm font-bold uppercase tracking-wide">
-            <Zap className="size-4 text-primary" /> Sync health per shop
+            <Zap className="size-4 text-primary" /> Update status by shop
           </h2>
           <Link href="/admin/sync" className="flex items-center gap-1 text-xs font-semibold text-primary hover:underline">
             Full run history <ArrowRight className="size-3" />
@@ -115,7 +115,7 @@ export default async function AdminDashboard() {
               ))}
             </ul>
             <Link href="/admin/sync" className="flex items-center justify-center gap-1 border-t py-2 text-xs font-semibold text-primary hover:bg-accent">
-              View all runs & logs <ArrowRight className="size-3" />
+              View all updates & details <ArrowRight className="size-3" />
             </Link>
           </div>
         </section>
@@ -149,27 +149,20 @@ export default async function AdminDashboard() {
       {/* data policy card */}
       <section className="rounded-xl border bg-card p-4">
         <h2 className="flex items-center gap-2 text-sm font-bold uppercase tracking-wide">
-          <LineChart className="size-4 text-primary" /> Data policy ( enforced by schema )
+          <LineChart className="size-4 text-primary" /> About prices and reports
         </h2>
         <div className="mt-2 grid gap-2 text-xs leading-relaxed text-muted-foreground sm:grid-cols-2">
           <p>
-            <span className="font-semibold text-emerald-600 dark:text-emerald-400">Provider snapshots</span> live in
-            <code className="mx-1 rounded bg-muted px-1">PriceRecord</code>. Only fresh live sync, partner API, and
-            reviewed manual records are published; seed and simulation records stay out of marketplace calculations.
+            <span className="font-semibold text-emerald-600 dark:text-emerald-400">Shop prices</span> come from current shop updates or reviewed entries. Sample prices stay unpublished.
           </p>
           <p>
-            <span className="font-semibold text-amber-600 dark:text-amber-400">Community reports</span> live in
-            <code className="mx-1 rounded bg-muted px-1">UserReport</code> (per user, timestamped). Consensus = most
-            frequent value over the window. Never blended with auto prices.
+            <span className="font-semibold text-amber-600 dark:text-amber-400">Community reports</span> show prices shared by people. The most commonly reported recent price is shown separately from shop prices.
           </p>
           <p>
-            <span className="font-semibold">Deterministic matching</span>: every shop item is matched to the canonical
-            catalog by <code className="mx-1 rounded bg-muted px-1">matchKey</code> (normalized brand+name+unit) —
-            one physical product, one row, no duplicates across shops.
+            <span className="font-semibold">Product comparisons</span> use the product name, brand, and size to help compare matching items across shops.
           </p>
           <p>
-            <span className="font-semibold">PostgreSQL-backed</span>: schema changes are versioned as Prisma migrations
-            and applied during deployment.
+            <span className="font-semibold">Price history</span> helps people follow changes over time and understand where a price came from.
           </p>
         </div>
       </section>

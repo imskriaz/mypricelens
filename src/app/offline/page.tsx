@@ -15,7 +15,7 @@ export default function OfflinePage() {
           <WifiOff className="size-5 text-muted-foreground" /> You&apos;re offline
         </h1>
         <p className="mx-auto mt-1 max-w-md text-sm leading-relaxed text-muted-foreground">
-          A public price snapshot is stored on this device without account data. Reconnect to refresh it from every shop we track.
+          Browse prices saved on this device. Reconnect to see the latest updates. Your account details are not saved for offline use.
         </p>
       </div>
       <div className="flex flex-wrap justify-center gap-2">

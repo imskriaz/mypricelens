@@ -25,7 +25,7 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   if (!country) return {};
   return {
     title: `${country.name} market prices — best picks, changes & trends`,
-    description: `Daily market intelligence for ${country.name}: provider snapshots, community reports, date-wise changes, price history, trends, and marketplace discovery in ${country.currency}.`,
+    description: `Compare shop prices, explore community reports, follow price changes, and discover products and services in ${country.name}. Prices shown in ${country.currency}.`,
   };
 }
 
@@ -92,7 +92,7 @@ export default async function CountryHome({ params }: Params) {
       <section>
         <SectionHeader
           title={t("home.bestPicks")}
-          subtitle="Near their 30-day low or dropping right now — checked across every synced shop"
+          subtitle="Prices near their 30-day low or falling at the shops we follow"
           icon={<Sparkles className="size-4.5 text-primary" />}
           action={
             <Link href={`/${c.slug}/marketplace/products?sort=drop`} className="flex items-center gap-1 text-xs font-semibold text-primary hover:underline">
@@ -115,7 +115,7 @@ export default async function CountryHome({ params }: Params) {
             })}
           </div>
         ) : (
-          <p className="rounded-xl border p-4 text-sm text-muted-foreground">No tracked products yet.</p>
+          <p className="rounded-xl border p-4 text-sm text-muted-foreground">No products listed yet.</p>
         )}
       </section>
 
@@ -124,7 +124,7 @@ export default async function CountryHome({ params }: Params) {
         <section>
           <SectionHeader
             title={t("nav.trendingNow")}
-            subtitle="What everyone is checking — product views from the impression matrix"
+            subtitle="Popular products people are viewing"
             icon={<Eye className="size-4.5 text-orange-500" />}
             action={
               <Link href={`/${c.slug}/marketplace/products?sort=popular`} className="flex items-center gap-1 text-xs font-semibold text-primary hover:underline">
@@ -145,7 +145,7 @@ export default async function CountryHome({ params }: Params) {
         <section>
           <SectionHeader
             title={t("home.movers")}
-            subtitle="Date-wise price changes from the latest provider snapshot"
+            subtitle="Recent price changes at the shops we follow"
             icon={<TrendingDown className="size-4.5 text-emerald-600" />}
             action={
               <Link href={`/${c.slug}/trends/changes`} className="flex items-center gap-1 text-xs font-semibold text-primary hover:underline">
@@ -246,7 +246,7 @@ export default async function CountryHome({ params }: Params) {
         <section>
           <SectionHeader
             title={t("home.communityPulse")}
-            subtitle="Latest user-reported prices — a separate signal from published provider prices"
+            subtitle="Recent prices shared by community members"
             icon={<Users className="size-4.5 text-amber-600" />}
             action={
               <Link href={`/${c.slug}/community/people`} className="flex items-center gap-1 text-xs font-semibold text-primary hover:underline">
@@ -311,7 +311,7 @@ export default async function CountryHome({ params }: Params) {
       <section>
         <SectionHeader
           title={t("home.categories")}
-          subtitle="Categories → subcategories — the same directory as the mega menu, with what each one is sold in"
+          subtitle="Browse categories to find the products you need"
           icon={<span className="text-base">🗂️</span>}
           action={
             <Link href={`/${c.slug}/marketplace/products`} className="flex items-center gap-1 text-xs font-semibold text-primary hover:underline">

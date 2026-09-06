@@ -60,7 +60,7 @@ export function CommentSection({
       const json = await res.json();
       if (json.otpRequired) {
         setOtp({ email: json.email, devCode: json.devCode ?? null, code: "" });
-        toast({ title: "Confirm your email", description: json.devCode ? `Local development code: ${json.devCode}` : "We sent a one-time code — enter it to post your comment." });
+        toast({ title: "Confirm your email", description: json.devCode ? `Test code: ${json.devCode}` : "Enter the code we sent to post your comment." });
         return;
       }
       if (!res.ok) throw new Error(json.error ?? "Failed");
@@ -69,8 +69,8 @@ export function CommentSection({
       setGuest(emptyGuest);
       setOtp(null);
       toast({
-        title: json.accountCreated ? "Comment posted — account confirmed!" : "Comment posted",
-        description: json.accountCreated ? `We signed you in as ${guest.email}.` : undefined,
+        title: "Comment posted",
+        description: undefined,
       });
     } catch (err) {
       toast({ title: "Could not post", description: (err as Error).message, variant: "destructive" });

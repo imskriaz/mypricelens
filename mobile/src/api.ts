@@ -6,7 +6,7 @@ const base = (process.env.EXPO_PUBLIC_API_URL || "http://127.0.0.1:3012").replac
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${base}${path}`, { ...init, headers: { accept: "application/json", ...(init?.headers ?? {}) } });
   const json = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(json.error || `Request failed (${response.status})`);
+  if (!response.ok) throw new Error(response.status === 401 ? "Please sign in to continue." : response.status === 429 ? "Please wait a moment before trying again." : "We could not complete your request. Please try again.");
   return json as T;
 }
 

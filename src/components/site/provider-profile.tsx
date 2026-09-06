@@ -57,7 +57,7 @@ export async function ProviderProfile({ countrySlug, providerSlug }: { countrySl
                 ) : null}
               </h1>
               <p className="mt-0.5 text-xs capitalize text-muted-foreground">
-                {page.kind === "SHOP" ? "Shop — tracked price source" : providerTypeLabel(page.type)}
+                {page.kind === "SHOP" ? "Shop — listed prices" : providerTypeLabel(page.type)}
                 {page.claimedBy ? ` · managed by ${page.claimedBy}` : ""}
               </p>
               {page.location ? (
@@ -98,7 +98,7 @@ export async function ProviderProfile({ countrySlug, providerSlug }: { countrySl
         <div className="mt-3 flex flex-wrap gap-2">
           <span className="flex items-center gap-1.5 rounded-full bg-muted/60 px-2.5 py-1 text-[11px] font-medium">
             <Boxes className="size-3 text-primary" />
-            {page.kind === "SHOP" ? `${page.listings ?? 0} tracked products` : `${page.listings ?? 0} linked entries`}
+            {page.kind === "SHOP" ? `${page.listings ?? 0} listed products` : `${page.listings ?? 0} listings`}
           </span>
           <span className="flex items-center gap-1.5 rounded-full bg-muted/60 px-2.5 py-1 text-[11px] font-medium">
             <Wrench className="size-3 text-primary" /> {services.length} service{services.length === 1 ? "" : "s"} listed
@@ -117,8 +117,8 @@ export async function ProviderProfile({ countrySlug, providerSlug }: { countrySl
           ) : null}
           {page.lastSyncAt ? (
             <span className="flex items-center gap-1.5 rounded-full bg-muted/60 px-2.5 py-1 text-[11px] font-medium">
-              <ShieldCheck className="size-3 text-emerald-600" /> synced {timeAgo(page.lastSyncAt)}
-              {page.lastSyncStatus ? ` · ${page.lastSyncStatus.toLowerCase()}` : ""}
+              <ShieldCheck className="size-3 text-emerald-600" /> Last checked {timeAgo(page.lastSyncAt)}
+              {page.lastSyncStatus === "FAILED" ? " · Prices may be out of date" : ""}
             </span>
           ) : null}
         </div>

@@ -10,8 +10,7 @@ export default function NotFound() {
       <Compass className="size-10 text-muted-foreground" />
       <h1 className="text-xl font-bold">Page not found</h1>
       <p className="max-w-sm text-sm text-muted-foreground">
-        This country or product doesn&apos;t exist (or isn&apos;t active). Try the Bangladesh hub — or pick another
-        country from the header switcher.
+        We couldn&apos;t find this page. Browse Bangladesh or choose another country to keep exploring.
       </p>
       <div className="flex gap-2">
         <Link href="/bd" className="rounded-full bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary/90">

@@ -27,10 +27,9 @@ export default async function AdminConfigPage() {
   return (
     <div className="space-y-4">
       <div>
-        <h1 className="text-lg font-bold tracking-tight">Website configuration & status</h1>
+        <h1 className="text-lg font-bold tracking-tight">Website settings & status</h1>
         <p className="text-xs text-muted-foreground">
-          Global site-level settings — sync defaults, community rules, public intake and display. Changes apply
-          immediately (in-memory config cache re-reads on save).
+          Manage price updates, community features, submissions, and appearance. Changes apply when saved.
         </p>
       </div>
       <ConfigForm

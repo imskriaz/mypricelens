@@ -44,9 +44,9 @@ export function DashClaimButton({ shopId }: { shopId: string }) {
 
 const ROLE_META = [
   { value: "USER", label: "Shopper", icon: UserRound, hint: "report prices, watch items, cart" },
-  { value: "SHOP_OWNER", label: "Shop owner", icon: Store, hint: "run a shop — competitor analysis + API" },
+  { value: "SHOP_OWNER", label: "Shop owner", icon: Store, hint: "run a shop — compare prices and manage listings" },
   { value: "PRODUCER", label: "Producer", icon: Wheat, hint: "list supply & take bids in the Market" },
-  { value: "ADMIN", label: "Admin", icon: ShieldCheck, hint: "admin console" },
+  { value: "ADMIN", label: "Admin", icon: ShieldCheck, hint: "team tools" },
 ] as const;
 
 // Multi-role switcher — the SAME user can be a customer, admin and shop
@@ -89,11 +89,11 @@ export function DashRoleSwitch({
         title: `Active role: ${ROLE_META.find((r) => r.value === value)?.label ?? value}`,
         description:
           value === "SHOP_OWNER"
-            ? "Your shop tools are in the Shop dashboard tab — competitor analysis, API keys, services."
+            ? "Your shop tools are in the Shop dashboard tab — price comparisons, connections, and services."
             : value === "PRODUCER"
               ? "List supply in any country's Market."
               : value === "ADMIN"
-                ? "The admin console link is in your profile menu."
+                ? "Team tools are available from your profile menu."
                 : "Back to shopping.",
       });
     } catch (err) {

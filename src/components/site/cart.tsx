@@ -124,7 +124,7 @@ export function AddToCartButton({
     if (add(item)) {
       toast({
         title: `${item.name} added to cart`,
-        description: "Prices are tracked per country — see the cart for the full basket.",
+        description: "Prices are shown for this country — see the cart for your full basket.",
       });
     }
   };

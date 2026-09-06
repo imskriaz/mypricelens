@@ -88,7 +88,7 @@ export function SyncConsole({ shops }: { shops: { id: string; name: string; flag
       load();
       router.refresh();
     } catch (e) {
-      toast({ title: "Sync failed", description: (e as Error).message, variant: "destructive" });
+      toast({ title: "Could not update prices", description: (e as Error).message, variant: "destructive" });
     } finally {
       setRunning(false);
     }
@@ -109,7 +109,7 @@ export function SyncConsole({ shops }: { shops: { id: string; name: string; flag
       load(r.runId);
       router.refresh();
     } catch (e) {
-      toast({ title: "Sync failed", description: (e as Error).message, variant: "destructive" });
+      toast({ title: "Could not update prices", description: (e as Error).message, variant: "destructive" });
     } finally {
       setRunning(false);
     }
@@ -145,7 +145,7 @@ export function SyncConsole({ shops }: { shops: { id: string; name: string; flag
           </select>
         </div>
         <Button onClick={runAll} disabled={running} className="rounded-full">
-          {running ? <Loader2 className="size-4 animate-spin" /> : <Play className="size-4" />} Run all syncs now
+          {running ? <Loader2 className="size-4 animate-spin" /> : <Play className="size-4" />} Update all shops now
         </Button>
       </div>
 

@@ -28,11 +28,11 @@ const notoSansBengali = Noto_Sans_Bengali({
 
 export const metadata: Metadata = {
   title: {
-    default: "MyPriceLens — Market intelligence & marketplace",
+    default: "MyPriceLens — Compare prices and find local sellers",
     template: "%s · MyPriceLens",
   },
   description:
-    "Compare prices, follow market movements, discover providers, and connect through a marketplace for products and services — with provider snapshots and community reports kept distinct.",
+    "Compare prices, follow changes, discover local businesses, and explore products and services. Shop prices and community reports are shown separately.",
   keywords: [
     "market intelligence",
     "price comparison",

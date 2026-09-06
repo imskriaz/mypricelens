@@ -92,7 +92,7 @@ export default async function OfferDetailPage({ params }: Params) {
         {offer.marketRef ? (
           <div className="mt-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-xl bg-muted/40 px-3 py-2 text-xs">
             <span className="flex items-center gap-1.5 text-muted-foreground">
-              <Store className="size-3.5" /> retail best (published provider): {offer.marketRef.shopName}
+              <Store className="size-3.5" /> lowest listed shop price: {offer.marketRef.shopName}
             </span>
             <span className="flex items-center gap-2">
               <span className="font-bold tabular-nums">{fmtMoney(offer.marketRef.price, c)}</span>
@@ -155,7 +155,7 @@ export default async function OfferDetailPage({ params }: Params) {
 
       <p className="text-center text-[11px] text-muted-foreground">
         <ExternalLink className="mr-1 inline size-3" />
-        Offers auto-expire after 14 days · retail reference price is the current best published provider price
+        Offers auto-expire after 14 days · shop price comparison uses the lowest listed shop price
         {offer.product ? (
           <>
             {" "}·{" "}

@@ -39,8 +39,8 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   return {
     title: `${d.name} price — ${country.name}`,
     description:
-      `${d.name}${d.unit ? ` (${d.unit})` : ""} price in ${country.name}: ${best != null ? `best ${fmtMoney(best, country)} at ${detail.bestShop?.name}` : "community-tracked"}. ` +
-      `${detail.providerCount} current provider snapshot${detail.providerCount === 1 ? "" : "s"}, ${detail.reportCount} community price reports, 30-day history and trend.`,
+      `${d.name}${d.unit ? ` (${d.unit})` : ""} price in ${country.name}: ${best != null ? `best ${fmtMoney(best, country)} at ${detail.bestShop?.name}` : "community reports available"}. ` +
+      `${detail.providerCount} current shop price${detail.providerCount === 1 ? "" : "s"}, ${detail.reportCount} community price reports, 30-day history and trend.`,
     alternates: { canonical: `/${country.slug}/marketplace/products/${d.slug}` },
     openGraph: {
       title: `${d.name} — price & history (${country.flag} ${country.name})`,
@@ -105,7 +105,7 @@ export default async function ProductPage({ params }: Params) {
 
   const shopOptions = detail.providers.map((pr) => ({ id: pr.shop.id, name: pr.shop.name }));
   const nextRunInfo = detail.providers.length
-    ? `Updated ${fmtDateFull(best?.day ?? "")} · published snapshot`
+    ? `Updated ${fmtDateFull(best?.day ?? "")}`
     : "No provider listing yet";
 
   const commentsCount = comments.length;
@@ -148,7 +148,7 @@ export default async function ProductPage({ params }: Params) {
                 <Users className="size-3" /> Community-listed{p.listedByName ? ` by ${p.listedByName}` : ""}
               </span>
             ) : null}
-            {p.firstTracked ? <span>tracked since {fmtDateFull(p.firstTracked)}</span> : null}
+            {p.firstTracked ? <span>listed since {fmtDateFull(p.firstTracked)}</span> : null}
             {detail.watchers > 0 ? (
               <span className="flex items-center gap-1 rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-semibold text-rose-600 dark:bg-rose-950/40 dark:text-rose-300">
                 <Eye className="size-3" /> {detail.watchers} watching
@@ -180,7 +180,7 @@ export default async function ProductPage({ params }: Params) {
           />
           <ShareButton
             title={p.name}
-            text={`${p.name} — best price ${best ? fmtMoney(best.price, c) : "—"} at ${best?.shop.name ?? "—"} · tracked on ${String(config["site.name"] ?? "MyPriceLens")}`}
+                          text={`${p.name} — best price ${best ? fmtMoney(best.price, c) : "—"} at ${best?.shop.name ?? "—"} · MyPriceLens`}
           />
         </div>
       </div>
@@ -188,7 +188,7 @@ export default async function ProductPage({ params }: Params) {
       <div className="grid gap-4 lg:grid-cols-[1.6fr_1fr]">
         {/* left column */}
         <div className="min-w-0 space-y-6">
-          {/* best price + other options — provider snapshots */}
+                {/* best price + other options */}
           <section className="rounded-2xl border p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="flex items-center gap-2 text-sm font-bold uppercase tracking-wide">
@@ -251,7 +251,7 @@ export default async function ProductPage({ params }: Params) {
                             <span className="flex min-w-0 items-center gap-1.5">
                               <ShopDot color={pr.shop.color} />
                               <span className="truncate font-medium">{pr.shop.name}</span>
-                              {!pr.inStock ? <span className="text-[9px] font-bold uppercase text-rose-500">oos</span> : null}
+                              {!pr.inStock ? <span className="text-[9px] font-bold uppercase text-rose-500">out of stock</span> : null}
                             </span>
                             <span className="flex items-center gap-1.5">
                               <span className="font-bold tabular-nums">{fmtMoney(pr.price, c)}</span>
@@ -269,7 +269,7 @@ export default async function ProductPage({ params }: Params) {
               </>
             ) : (
               <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-dashed p-4 text-sm text-muted-foreground">
-                <span>No provider shop carries this product yet. Community reports below are the current price signal.</span>
+                <span>No shop prices are available yet. See community price reports below.</span>
                 <SubmitProviderButton type="shop" label="Submit a shop" />
               </div>
             )}
@@ -279,7 +279,7 @@ export default async function ProductPage({ params }: Params) {
           <section className="rounded-2xl border p-4">
             <SectionHeader
               title="Price history"
-              subtitle="Published provider snapshots + community mode (user) — overlaid, never blended"
+              subtitle="Shop prices and community reports, shown separately"
               icon={<History className="size-4.5 text-primary" />}
             />
             {chartProviders.length || detail.communitySeries.length ? (
@@ -319,14 +319,14 @@ export default async function ProductPage({ params }: Params) {
                 </div>
                 {detail.meta?.priceMin != null && detail.meta?.priceMax != null ? (
                   <p className="text-[11px] leading-relaxed text-muted-foreground">
-                    📏 Sanity range for {p.subName ?? p.categoryName}: {fmtMoney(detail.meta.priceMin, c)} – {fmtMoney(detail.meta.priceMax, c)} —
+                    📏 Typical price range for {p.subName ?? p.categoryName}: {fmtMoney(detail.meta.priceMin, c)} – {fmtMoney(detail.meta.priceMax, c)} —
                     anything far outside is worth reporting.
                   </p>
                 ) : null}
                 {detail.low30 != null && detail.high30 != null ? (
                   <p className="text-[11px] leading-relaxed text-muted-foreground">
                     📊 30-day band: {fmtMoney(detail.low30, c)} – {fmtMoney(detail.high30, c)} ·
-                    first tracked {p.firstTracked ? timeAgo(p.firstTracked) : "recently"}.
+                    first listed {p.firstTracked ? timeAgo(p.firstTracked) : "recently"}.
                   </p>
                 ) : null}
               </div>
@@ -353,7 +353,7 @@ export default async function ProductPage({ params }: Params) {
                 </TabsList>
                 <span className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
                   <SourceBadge kind="COMMUNITY" />
-                  {detail.reportCount} reports · {detail.trace.length} trail steps
+                  {detail.reportCount} reports · {detail.trace.length} price updates
                 </span>
               </div>
 
@@ -365,18 +365,18 @@ export default async function ProductPage({ params }: Params) {
                       <span className="text-3xl font-bold tabular-nums text-amber-700 dark:text-amber-300">
                         {fmtMoney(detail.consensus.price, c)}
                       </span>
-                      <span className="text-xs font-medium text-amber-700/80 dark:text-amber-300/80">community base price</span>
+                      <span className="text-xs font-medium text-amber-700/80 dark:text-amber-300/80">most reported community price</span>
                     </div>
                     <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
                       Most frequent value reported by users — {detail.consensus.count} of {detail.reportCount} reports
                       at this price, from {detail.consensus.reporters} different reporters. Last report {timeAgo(detail.consensus.lastAt)}.
-                      User prices are always shown separately from published provider snapshots.
+                      Community reports are shown separately from shop prices.
                     </p>
                   </div>
                 ) : (
                   <p className="rounded-xl border border-dashed p-3.5 text-sm text-muted-foreground">
                     No community reports in the last {consensusWindow} days. If you&apos;ve seen this item locally, report
-                    the price below — the consensus builds from the most frequent value.
+                    the price below — we highlight the price reported most often.
                   </p>
                 )}
 
@@ -419,7 +419,7 @@ export default async function ProductPage({ params }: Params) {
                     lastConsensus={detail.consensus?.price ?? null}
                   />
                 ) : (
-                  <p className="text-xs text-muted-foreground">Community reports are currently disabled by the site admin.</p>
+                  <p className="text-xs text-muted-foreground">Community price reporting is currently unavailable.</p>
                 )}
               </TabsContent>
 
@@ -441,7 +441,7 @@ export default async function ProductPage({ params }: Params) {
                     embedded
                   />
                 ) : (
-                  <p className="py-4 text-sm text-muted-foreground">Discussion is currently disabled by the site admin.</p>
+                  <p className="py-4 text-sm text-muted-foreground">Discussion is currently unavailable.</p>
                 )}
               </TabsContent>
 
@@ -449,7 +449,7 @@ export default async function ProductPage({ params }: Params) {
               <TabsContent value="trail" className="mt-2">
                 <p className="mb-3 flex items-center gap-1.5 text-[11px] leading-relaxed text-muted-foreground">
                   <Route className="size-3 text-primary" />
-                  Every published provider snapshot and community report, with links back to each source.
+                  Explore shop prices and community reports, with links to their sources.
                 </p>
                 {detail.trace.length ? (
                   <ol className="relative max-h-96 space-y-0 overflow-y-auto pr-1">
@@ -479,7 +479,7 @@ export default async function ProductPage({ params }: Params) {
                                       </span>
                                     </>
                                   ) : (
-                                    <span>{fmtMoney(ev.to, c)} first snapshot</span>
+                                    <span>{fmtMoney(ev.to, c)} first recorded price</span>
                                   )}
                                 </>
                               ) : (
@@ -493,7 +493,7 @@ export default async function ProductPage({ params }: Params) {
                           <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
                             {ev.kind === "SYNC" ? (
                               <>
-                                <span className="flex items-center gap-1"><SourceBadge kind="PROVIDER" /> provider snapshot</span>
+                                <span className="flex items-center gap-1"><SourceBadge kind="PROVIDER" /> shop price</span>
                                 {ev.url ? (
                                   <a href={ev.url} target="_blank" rel="noopener noreferrer nofollow" className="flex items-center gap-0.5 font-medium text-primary hover:underline">
                                     <ExternalLink className="size-2.5" /> source listing
@@ -518,11 +518,11 @@ export default async function ProductPage({ params }: Params) {
                     ))}
                   </ol>
                 ) : (
-                  <p className="py-4 text-center text-sm text-muted-foreground">No trace events yet.</p>
+                  <p className="py-4 text-center text-sm text-muted-foreground">No price updates yet.</p>
                 )}
                 {detail.trace.length > 18 ? (
                   <p className="mt-1 border-t pt-2 text-[11px] text-muted-foreground">
-                    Showing the latest 18 of {detail.trace.length} recorded steps.
+                    Showing the latest 18 of {detail.trace.length} price updates.
                   </p>
                 ) : null}
               </TabsContent>
@@ -557,7 +557,7 @@ export default async function ProductPage({ params }: Params) {
 
           <div className="rounded-2xl border p-4">
             <h2 className="mb-3 flex items-center gap-2 text-sm font-bold uppercase tracking-wide">
-              <Store className="size-4 text-primary" /> Where it&apos;s tracked
+              <Store className="size-4 text-primary" /> Where to buy
             </h2>
             <ul className="space-y-2">
               {detail.providers.map((pr) => (
@@ -580,7 +580,7 @@ export default async function ProductPage({ params }: Params) {
             </ul>
             <div className="mt-3 border-t pt-3 text-[11px] leading-relaxed text-muted-foreground">
               <BadgeCheck className="mr-1 inline size-3 text-primary" />
-              Provider prices are published snapshots with freshness checks; stock flags update only after a successful live run. Community consensus
+              Shop prices and availability reflect our latest checks. Most commonly reported community price
               {detail.consensus ? `: ${fmtMoney(detail.consensus.price, c)} (${detail.consensus.count} reports)` : ": no reports yet"}.
             </div>
           </div>

@@ -89,13 +89,13 @@ export async function DashboardContent({ user }: { user: DashboardUser }) {
                 ))}
               </ul>
             ) : (
-              <p className="text-sm text-muted-foreground">All tracked shops already have owners.</p>
+              <p className="text-sm text-muted-foreground">All listed shops already have owners.</p>
             )}
           </div>
           <div className="rounded-2xl border bg-muted/30 p-4 text-[13px] leading-relaxed text-muted-foreground">
             <p className="font-semibold text-foreground">Why claim your shop?</p>
             <p className="mt-1">
-              MyPriceLens syncs your public prices daily alongside competitors. The dashboard shows your position —
+              MyPriceLens compares your listed prices with other shops. The dashboard shows your position —
               cheapest-on count, average gap vs the market best, out-of-stock flags and the money you could recover
               by matching the best price on each listing.
             </p>
@@ -221,20 +221,20 @@ export async function DashboardContent({ user }: { user: DashboardUser }) {
                   body={
                     shop.stats.avgGapPct != null && shop.stats.avgGapPct > 0
                       ? `On listings where you're beaten, you average ${fmtPctSafe(shop.stats.avgGapPct)} above the market best price. Start with the top rows — the table is sorted by gap.`
-                      : "Your prices are at or below the market best on average. Watch the table for new undercutters after each daily sync."
+                      : "Your prices are at or below the market best on average. Watch the table for new undercutters as prices change."
                   }
                 />
                 <Insight
                   tone="amber"
                   icon={<PackageCheck className="size-4" />}
                   title={`${shop.stats.oos} out-of-stock item${shop.stats.oos === 1 ? "" : "s"}`}
-                  body="Out-of-stock listings still show your last price. Restock to re-enter the best-price race — your position updates on the next sync."
+                  body="Out-of-stock listings still show your last price. Restock to re-enter the best-price race — your position updates when new prices are available."
                 />
                 <Insight
                   tone="sky"
                   icon={<Wallet className="size-4" />}
                   title="Reprice upside"
-                  body={`Matching the current best price on every beaten listing would improve your competitiveness — worth about ${fmtMoney(shop.stats.potentialSavings, { currencySymbol: shop.currencySymbol })} across the tracked basket.`}
+                  body={`Matching the current best price on every beaten listing would improve your competitiveness — worth about ${fmtMoney(shop.stats.potentialSavings, { currencySymbol: shop.currencySymbol })} across the basket.`}
                 />
               </div>
             </section>

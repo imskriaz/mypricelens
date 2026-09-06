@@ -44,7 +44,7 @@ export function WatchButton({
       openAuth({ mode: "login", intent: `watch ${productName}` });
       toast({
         title: "Sign in to watch prices",
-        description: "One email code — no password. We'll alert you when this price moves.",
+        description: "Sign in to save this product and receive price alerts.",
       });
       return;
     }
@@ -65,7 +65,7 @@ export function WatchButton({
       toast({
         title: json.on ? `Watching ${productName}` : "Stopped watching",
         description: json.on
-          ? "We'll notify you when the price moves at any tracked shop — and you can set a target price."
+          ? "We'll notify you when the price changes at any listed shop — and you can set a target price."
           : "You'll no longer get alerts for this product.",
       });
     } catch (err) {
