@@ -66,6 +66,15 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     const status = STATUSES.includes(String(body.status)) ? String(body.status) : null;
     const priority = PRIORITIES.includes(String(body.priority)) ? String(body.priority) : null;
 
+    // Staff may edit the ticket metadata from the admin modal. Keep the
+    // public reply contract intact while accepting only known fields.
+    const metadata: Record<string, string> = {};
+    if (isStaff) {
+      for (const key of ["name", "email", "subject", "category", "page", "source"] as const) {
+        if (body[key] !== undefined) metadata[key] = String(body[key] ?? "").slice(0, key === "subject" ? 160 : 500);
+      }
+    }
+
     let emailStatus: "DISABLED" | "QUEUED" | "SENT" | "FAILED" = "DISABLED";
     if (reply) {
       if (reply.length < 2) return NextResponse.json({ error: "Write a reply first" }, { status: 400 });
@@ -115,6 +124,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     const updated = await db.supportTicket.update({
       where: { id: ticket.id },
       data: {
+        ...metadata,
         ...(nextStatus ? { status: nextStatus } : {}),
         ...(priority ? { priority } : {}),
         updatedAt: new Date(),

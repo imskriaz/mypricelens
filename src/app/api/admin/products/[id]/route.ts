@@ -28,3 +28,20 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   invalidateMarketCache();
   return NextResponse.json({ ok: true, status });
 }
+
+export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const admin = await requireAdmin();
+  if (!admin) return NextResponse.json({ error: "Admin required" }, { status: 403 });
+  const { id } = await params; const body = await req.json().catch(() => ({}));
+  const product = await db.product.findUnique({ where: { id } });
+  if (!product) return NextResponse.json({ error: "Product not found" }, { status: 404 });
+  if (!await canManageCountry(admin, product.countryId)) return NextResponse.json({ error: "This product is outside your country scope" }, { status: 403 });
+  const data: Record<string, unknown> = {};
+  for (const field of ["name", "slug", "unit", "matchKey", "emoji", "brand", "description", "note", "imageUrl"] as const) if (body[field] != null) data[field] = String(body[field]).trim() || (field === "brand" || field === "description" || field === "note" || field === "imageUrl" ? null : "");
+  if (body.status != null && ["ACTIVE", "PENDING", "HIDDEN"].includes(String(body.status))) data.status = String(body.status);
+  if (body.origin != null && ["PROVIDER", "COMMUNITY"].includes(String(body.origin))) data.origin = String(body.origin);
+  if (body.categoryId != null) data.categoryId = String(body.categoryId);
+  if (body.countryId != null) { const countryId = String(body.countryId); if (!await canManageCountry(admin, countryId)) return NextResponse.json({ error: "Country outside your scope" }, { status: 403 }); data.countryId = countryId; }
+  const updated = await db.product.update({ where: { id }, data }); invalidateMarketCache();
+  return NextResponse.json({ ok: true, id: updated.id });
+}

@@ -4,19 +4,21 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   LayoutDashboard, RefreshCw, Inbox, Store, Package, Settings2, Users,
-  MessageSquareHeart, Shapes, LifeBuoy, Megaphone,
+  MessageSquareHeart, Shapes, LifeBuoy, Megaphone, Newspaper,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { AdminAiAssistant } from "@/components/admin/admin-ai-assistant";
 
 const NAV = [
   { href: "/admin", label: "Dashboard", icon: LayoutDashboard, exact: true },
   { href: "/admin/support", label: "Support", icon: LifeBuoy },
   { href: "/admin/sync", label: "Price updates", icon: RefreshCw },
   { href: "/admin/sources", label: "Sources", icon: Inbox },
-  { href: "/admin/shops", label: "Shops", icon: Store },
+  { href: "/admin/providers", label: "Providers & shops", icon: Store },
   { href: "/admin/products", label: "Products", icon: Package },
   { href: "/admin/ads", label: "Ads", icon: Megaphone },
   { href: "/admin/feedback", label: "Feedback", icon: MessageSquareHeart },
+  { href: "/admin/content", label: "Content & social", icon: Newspaper },
   { href: "/admin/config", label: "Settings", icon: Settings2 },
   { href: "/admin/users", label: "Users", icon: Users },
 ];
@@ -94,7 +96,7 @@ export function AdminShell({
           </div>
         </aside>
 
-        <div className="min-w-0 flex-1 p-4 sm:p-6">{children}</div>
+        <div className="min-w-0 flex-1 p-4 sm:p-6"><div className="mb-3 flex justify-end"><AdminAiAssistant /></div>{children}</div>
       </div>
     </div>
   );

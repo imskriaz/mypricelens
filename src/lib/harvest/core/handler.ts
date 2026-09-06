@@ -35,7 +35,14 @@ export function createHarvestHandler(drivers: HarvestDriver[]) {
     },
     harvest(input: ShopAdapterInput) {
       const driver = registry.get(input.adapterKey);
-      return driver ? driver.harvest(input) : generic(input);
+      if (!driver) return generic(input);
+      const definition = input.definition;
+      if (!definition) throw new Error(`No active database harvest definition for adapter "${input.adapterKey}"`);
+      if (!definition.enabled) throw new Error(`Harvest definition "${definition.key}" is disabled`);
+      if (definition.adapterKey !== driver.adapterKey) throw new Error(`Harvest definition adapter mismatch for "${driver.adapterKey}"`);
+      if (definition.version !== driver.version) throw new Error(`Harvest definition "${definition.key}" version ${definition.version} does not match driver ${driver.version}`);
+      if (!['HTTP', 'JSON', 'BROWSER'].includes(definition.strategy)) throw new Error(`Unsupported harvest strategy "${definition.strategy}"`);
+      return driver.harvest({ ...input, maxItems: Math.max(1, Math.min(input.maxItems, 500)), adapterConfig: definition.config });
     },
   };
 }

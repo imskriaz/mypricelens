@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-type AiRuntimeStatus = {
+export type AiRuntimeStatus = {
   configured: boolean;
   provider: "z-ai" | "catalog";
   model: string | null;

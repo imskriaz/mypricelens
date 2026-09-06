@@ -37,6 +37,16 @@ export type ShopAdapterInput = {
   targets: KnownListingTarget[];
   timeoutMs: number;
   maxItems: number;
+  /** Active database-owned definition. Drivers may only execute the matching
+   * adapter/version and must treat this config as the runtime source of truth. */
+  definition?: {
+    key: string;
+    adapterKey: string;
+    version: string;
+    strategy: string;
+    enabled: boolean;
+    config: string;
+  };
 };
 
 export type ProviderHarvestResult = {

@@ -13,6 +13,8 @@ import { timeAgo } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { TicketStatusBadge } from "@/components/site/support-view";
 import { useUrlState } from "@/hooks/use-url-state";
+import { AdminListControls, useAdminSelection } from "@/components/admin/admin-list-controls";
+import { AdminRecordDialog, type AdminRecordField } from "@/components/admin/admin-record-dialog";
 
 // Admin support console — tickets plus the durable email delivery audit trail.
 type AdminTicket = {
@@ -58,7 +60,7 @@ export function SupportConsole({ tickets, emails }: { tickets: AdminTicket[]; em
     "ACTIVE",
     ["ACTIVE", "STAFF_REPLY", "RESOLVED", "ALL"] as const,
   );
-  const [expanded, setExpanded] = useState<string | null>(tickets.find((t) => t.status === "OPEN" || t.status === "USER_REPLY")?.id ?? null);
+  const [editing, setEditing] = useState<AdminTicket | null>(null);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
 
@@ -66,6 +68,10 @@ export function SupportConsole({ tickets, emails }: { tickets: AdminTicket[]; em
   const list = active.statuses.length
     ? tickets.filter((ticket) => (active.statuses as readonly string[]).includes(ticket.status))
     : tickets;
+  const selection = useAdminSelection(list.map((t) => t.id));
+  const bulk = async (action: string) => { setBusy("bulk"); try { await Promise.all([...selection.selectedIds].map((id) => fetch(`/api/tickets/${id}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ status: action }) }))); selection.clear(); window.location.reload(); } finally { setBusy(null); } };
+  const saveEditing = async () => { if (!editing) return; setBusy(editing.id || "new"); try { const endpoint = editing.id ? `/api/tickets/${editing.id}` : "/api/admin/tickets"; const res = await fetch(endpoint, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...editing, reply: editing.id ? (drafts[editing.id] || undefined) : undefined }) }); const json = await res.json(); if (!res.ok) throw new Error(json.error ?? "Failed"); setEditing(null); if (editing.id) setDrafts((d) => ({ ...d, [editing.id]: "" })); window.location.reload(); } catch (e) { toast({ title: "Could not update ticket", description: (e as Error).message, variant: "destructive" }); } finally { setBusy(null); } };
+  const ticketFields: AdminRecordField<AdminTicket>[] = [{ key: "name", label: "Requester name" }, { key: "email", label: "Email", type: "email" }, { key: "subject", label: "Subject" }, { key: "category", label: "Category" }, { key: "priority", label: "Priority", type: "select", options: ["LOW", "NORMAL", "HIGH"].map((v) => ({ value: v, label: v })) }, { key: "status", label: "Status", type: "select", options: ["OPEN", "STAFF_REPLY", "USER_REPLY", "RESOLVED", "CLOSED"].map((v) => ({ value: v, label: v })) }, { key: "source", label: "Source" }, { key: "page", label: "Page" }];
 
   const sendReply = async (t: AdminTicket, extra?: { status?: string; priority?: string }) => {
     const reply = (drafts[t.id] ?? "").trim();
@@ -182,20 +188,24 @@ export function SupportConsole({ tickets, emails }: { tickets: AdminTicket[]; em
         ))}
       </div>
 
+      <AdminListControls selectedCount={selection.selectedCount} totalCount={list.length} allSelected={selection.allSelected} partiallySelected={selection.partiallySelected} onToggleAll={selection.toggleAll} onClear={selection.clear} busy={busy != null} addLabel="Add ticket" onAdd={() => setEditing({ id: "", name: "", email: "", subject: "", category: "QUESTION", priority: "NORMAL", status: "OPEN", source: "SUPPORT", page: null, createdAt: "", updatedAt: "", messages: [] })} actions={[{ value: "RESOLVED", label: "Resolve" }, { value: "CLOSED", label: "Close" }, { value: "OPEN", label: "Re-open" }]} onBulkAction={bulk} />
+
       {list.length ? (
         <ul className="space-y-2">
           {list.map((t) => {
-            const open = expanded === t.id;
+            const open = false;
             const last = t.messages[t.messages.length - 1];
             return (
               <li key={t.id} className={cn("rounded-xl border bg-card", open && "shadow-sm")}>
                 {/* row */}
+                <div className="flex items-center gap-2 px-3.5">
+                <input type="checkbox" checked={selection.isSelected(t.id)} onChange={() => selection.toggle(t.id)} aria-label={`Select ${t.subject}`} className="size-4 shrink-0" />
                 <button
-                  onClick={() => setExpanded(open ? null : t.id)}
+                  onClick={() => setEditing(t)}
                   className="flex w-full items-center gap-3 px-3.5 py-3 text-left"
                   aria-expanded={open}
                 >
-                  {open ? <ChevronDown className="size-4 shrink-0 text-muted-foreground" /> : <ChevronRight className="size-4 shrink-0 text-muted-foreground" />}
+                  <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
                   <span className="min-w-0 flex-1">
                     <span className="flex flex-wrap items-center gap-1.5">
                       <span className="truncate text-[13px] font-semibold">{t.subject}</span>
@@ -219,7 +229,7 @@ export function SupportConsole({ tickets, emails }: { tickets: AdminTicket[]; em
                       </span>
                     ) : null}
                   </span>
-                </button>
+                </button></div>
 
                 {/* thread */}
                 {open ? (
@@ -293,6 +303,9 @@ export function SupportConsole({ tickets, emails }: { tickets: AdminTicket[]; em
           Nothing in “{active.label}” — inbox zero 🎉
         </p>
       )}
+      <AdminRecordDialog open={editing != null} onOpenChange={(open) => !open && setEditing(null)} title={editing ? `Ticket: ${editing.subject}` : "Ticket"} description="Edit all ticket fields, reply, priority and status." value={(editing ?? {}) as AdminTicket} fields={ticketFields} onChange={(key, value) => setEditing((current) => current ? { ...current, [key]: value } : current)} onSubmit={saveEditing} submitLabel="Save ticket" busy={busy != null}>
+        {editing ? <Textarea rows={4} placeholder="Reply to requester (optional)" value={drafts[editing.id] ?? ""} onChange={(e) => setDrafts((d) => ({ ...d, [editing.id]: e.target.value }))} maxLength={4000} /> : null}
+      </AdminRecordDialog>
         </>
         </div>
       )}

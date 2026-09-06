@@ -11,6 +11,8 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useUrlState } from "@/hooks/use-url-state";
+import { AdminListControls, useAdminSelection } from "@/components/admin/admin-list-controls";
+import { AdminRecordDialog } from "@/components/admin/admin-record-dialog";
 
 export type ProviderShop = {
   id: string;
@@ -40,6 +42,9 @@ export function ProviderAdapters({ shops }: { shops: ProviderShop[] }) {
   const [running, setRunning] = useState(false);
   const shopIds = shops.map((shop) => shop.id);
   const [tab, setTab] = useUrlState("shopId", shops[0]?.id ?? "", shopIds);
+  const [editingShop, setEditingShop] = useState<ProviderShop | null>(null);
+  const [editingDraft, setEditingDraft] = useState<Record<string, unknown>>({});
+  const selection = useAdminSelection(shopIds);
 
   const runOne = async (shopId: string, shopName: string) => {
     setRunning(true);
@@ -68,6 +73,7 @@ export function ProviderAdapters({ shops }: { shops: ProviderShop[] }) {
       setRunning(false);
     }
   };
+  const bulkRun = async () => { for (const id of selection.selectedIds) { const shop = shops.find((s) => s.id === id); if (shop) await runOne(id, shop.name); } selection.clear(); };
 
   if (!shops.length) {
     return <p className="rounded-xl border border-dashed py-10 text-center text-sm text-muted-foreground">No shops yet.</p>;
@@ -96,6 +102,7 @@ export function ProviderAdapters({ shops }: { shops: ProviderShop[] }) {
           ))}
         </div>
       </div>
+      <AdminListControls selectedCount={selection.selectedCount} totalCount={shops.length} allSelected={selection.allSelected} partiallySelected={selection.partiallySelected} onToggleAll={selection.toggleAll} onClear={selection.clear} actions={[{ value: "run", label: "Run selected syncs" }]} onBulkAction={bulkRun} addLabel="Add provider" onAdd={() => toast({ title: "Add providers from Providers", description: "Create a provider or shop in the Providers workspace, then configure its adapter here." })} />
 
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList className="h-auto max-w-full flex-wrap justify-start gap-1 rounded-2xl bg-muted/40 p-1">
@@ -127,8 +134,9 @@ export function ProviderAdapters({ shops }: { shops: ProviderShop[] }) {
               <div className="rounded-xl border bg-card p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
+                    <input type="checkbox" checked={selection.isSelected(s.id)} onChange={() => selection.toggle(s.id)} aria-label={`Select ${s.name}`} className="size-4 rounded border" />
                     <span className="size-3 rounded-full" style={{ backgroundColor: s.color }} />
-                    <p className="text-sm font-bold">{s.name}</p>
+                    <button type="button" className="text-left text-sm font-bold hover:underline" onClick={() => { setEditingShop(s); setEditingDraft({ adapterKey: s.adapterKey, adapterMode: s.adapterMode, syncEnabled: s.syncEnabled, syncIntervalHours: s.syncIntervalHours, website: s.website, adapterConfig: s.adapterConfig ?? "" }); }}>{s.name}</button>
                     {s.syncEnabled ? null : (
                       <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-bold uppercase text-muted-foreground">updates off</span>
                     )}
@@ -204,6 +212,29 @@ export function ProviderAdapters({ shops }: { shops: ProviderShop[] }) {
           </TabsContent>
         ))}
       </Tabs>
+      <AdminRecordDialog
+        open={Boolean(editingShop)}
+        onOpenChange={(open) => !open && setEditingShop(null)}
+        title={editingShop ? `Edit ${editingShop.name} connection` : "Edit provider connection"}
+        description="Update adapter, publishing mode, and schedule settings."
+        value={editingDraft}
+        fields={[{ key: "adapterKey", label: "Adapter key" }, { key: "adapterMode", label: "Mode", type: "select", options: [{ value: "live", label: "Live" }, { value: "simulation", label: "Simulation" }] }, { key: "syncEnabled", label: "Sync enabled", type: "checkbox" }, { key: "syncIntervalHours", label: "Interval (hours)", type: "number" }, { key: "website", label: "Website", type: "url" }, { key: "adapterConfig", label: "Adapter configuration", type: "textarea" }]}
+        onChange={(key, value) => setEditingDraft((current) => ({ ...current, [key]: value }))}
+        onSubmit={async () => {
+          if (!editingShop) return;
+          try {
+            const payload = { ...editingDraft };
+            if (typeof payload.adapterConfig === "string") {
+              try { payload.adapterConfig = payload.adapterConfig.trim() ? JSON.parse(payload.adapterConfig) : {}; }
+              catch { throw new Error("Adapter configuration must be valid JSON"); }
+            }
+            const res = await fetch(`/api/admin/shops/${editingShop.id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(payload) });
+            if (!res.ok) { const json = await res.json().catch(() => ({})); throw new Error(json.error ?? "Could not save connection"); }
+            toast({ title: "Connection saved" }); setEditingShop(null); router.refresh();
+          } catch (error) { toast({ title: "Could not save connection", description: error instanceof Error ? error.message : "Try again", variant: "destructive" }); }
+        }}
+        submitLabel="Save connection"
+      />
     </div>
   );
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ExternalLink, Loader2, Play } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -8,9 +8,13 @@ import { Switch } from "@/components/ui/switch";
 import { useToast } from "@/hooks/use-toast";
 import { StatusBadge } from "@/components/site/shared";
 import { timeAgo } from "@/lib/format";
+import { Checkbox } from "@/components/ui/checkbox";
+import { AdminListControls, useAdminSelection } from "@/components/admin/admin-list-controls";
+import { AdminRecordDialog, type AdminRecordField } from "@/components/admin/admin-record-dialog";
 
 export type ShopRow = {
   id: string;
+  countryId: string;
   name: string;
   website: string;
   color: string;
@@ -33,6 +37,11 @@ export function ShopsTable({ shops }: { shops: ShopRow[] }) {
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
   const [syncing, setSyncing] = useState<string | null>(null);
+  const [editing, setEditing] = useState<ShopRow | "new" | null>(null);
+  const [draft, setDraft] = useState<Record<string, unknown>>({});
+  const [filter, setFilter] = useState("");
+  const visibleShops = useMemo(() => shops.filter((shop) => !filter || shop.status === filter || shop.countryName === filter), [shops, filter]);
+  const selection = useAdminSelection(visibleShops.map((shop) => shop.id));
 
   const patch = async (id: string, data: Record<string, unknown>) => {
     setBusy(id);
@@ -72,13 +81,18 @@ export function ShopsTable({ shops }: { shops: ShopRow[] }) {
       setSyncing(null);
     }
   };
+  const save = async () => { setBusy("dialog"); try { const target = editing === "new" ? "/api/admin/shops" : `/api/admin/shops/${editing?.id}`; const res = await fetch(target, { method: editing === "new" ? "POST" : "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(draft) }); const json = await res.json(); if (!res.ok) throw new Error(json.error ?? "Save failed"); toast({ title: editing === "new" ? "Shop added" : "Shop updated" }); setEditing(null); router.refresh(); } catch (error) { toast({ title: "Could not save shop", description: (error as Error).message, variant: "destructive" }); } finally { setBusy(null); } };
+  const bulk = async (status: string) => { setBusy("bulk"); for (const id of selection.selectedIds) await patch(id, { status }); selection.clear(); setBusy(null); };
+  const fields: AdminRecordField<Record<string, unknown>>[] = [
+    { key: "name", label: "Name" }, { key: "website", label: "Website", type: "url" }, { key: "tagline", label: "Tagline" }, { key: "color", label: "Brand color" }, { key: "siteCategory", label: "Category" }, { key: "status", label: "Status", type: "select", options: ["ACTIVE", "PENDING", "PAUSED", "REJECTED"].map((value) => ({ value, label: value })) }, { key: "adapterMode", label: "Publishing mode", type: "select", options: [{ value: "simulation", label: "Private test" }, { value: "live", label: "Live" }] }, { key: "syncEnabled", label: "Updates enabled", type: "checkbox" }, { key: "syncIntervalHours", label: "Update interval (hours)", type: "number" }, { key: "scheduleTimezone", label: "Timezone" }, { key: "scheduleWindowStart", label: "Window start" }, { key: "scheduleWindowEnd", label: "Window end" }, { key: "deliveryMode", label: "Delivery mode" }, { key: "deliveryAmount", label: "Delivery amount", type: "number" }, { key: "deliveryNote", label: "Delivery note", type: "textarea" },
+  ];
 
   return (
-    <div className="space-y-2">
-      {shops.map((s) => (
-        <div key={s.id} className="rounded-xl border bg-card p-3">
+    <div className="space-y-2"><div className="flex flex-wrap items-center gap-2"><input value={filter} onChange={(event) => setFilter(event.target.value)} placeholder="Filter by status or country" className="h-8 rounded-md border bg-background px-3 text-xs" aria-label="Filter shops" /><span className="text-xs text-muted-foreground">{visibleShops.length} of {shops.length} shops</span></div><AdminListControls selectedCount={selection.selectedCount} totalCount={visibleShops.length} allSelected={selection.allSelected} partiallySelected={selection.partiallySelected} onToggleAll={selection.toggleAll} onClear={selection.clear} busy={busy !== null} actions={[{ value: "ACTIVE", label: "Set active" }, { value: "PAUSED", label: "Pause", destructive: true }, { value: "REJECTED", label: "Reject", destructive: true }]} onBulkAction={bulk} addLabel="Add shop" onAdd={() => { setEditing("new"); setDraft({ countryId: shops[0]?.countryId ?? "", name: "", website: "https://", tagline: "", color: "#0f766e", siteCategory: "grocery", status: "PENDING", adapterMode: "simulation", syncEnabled: false, syncIntervalHours: 24, scheduleTimezone: "Asia/Dhaka", scheduleWindowStart: "00:00", scheduleWindowEnd: "23:59", deliveryMode: "FIXED", deliveryAmount: 0, deliveryNote: "" }); }} />
+      {visibleShops.map((s) => (
+        <div key={s.id} onClick={() => { setEditing(s); setDraft({ ...s }); }} className="cursor-pointer rounded-xl border bg-card p-3">
           <div className="flex flex-wrap items-center gap-3">
-            <span
+            <span onClick={(event) => event.stopPropagation()} className="mr-1"><Checkbox checked={selection.isSelected(s.id)} onCheckedChange={() => selection.toggle(s.id)} aria-label={`Select ${s.name}`} /></span><span
               className="flex size-9 shrink-0 items-center justify-center rounded-lg text-xs font-bold text-white"
               style={{ backgroundColor: s.color }}
             >
@@ -109,7 +123,7 @@ export function ShopsTable({ shops }: { shops: ShopRow[] }) {
 
             <div className="flex w-full flex-wrap items-center gap-2 text-xs sm:w-auto">
               <label className="flex items-center gap-1.5">
-                <Switch
+              <Switch
                   checked={s.syncEnabled}
                   disabled={busy === s.id}
                   onCheckedChange={(v) => patch(s.id, { syncEnabled: v })}
@@ -117,7 +131,7 @@ export function ShopsTable({ shops }: { shops: ShopRow[] }) {
                 />
                 updates
               </label>
-              <select
+                <select onClick={(event) => event.stopPropagation()}
                 value={s.status}
                 disabled={busy === s.id}
                 onChange={(e) => patch(s.id, { status: e.target.value })}
@@ -128,7 +142,7 @@ export function ShopsTable({ shops }: { shops: ShopRow[] }) {
                   <option key={x}>{x}</option>
                 ))}
               </select>
-              <select
+              <select onClick={(event) => event.stopPropagation()}
                 value={s.adapterMode}
                 disabled={busy === s.id}
                 onChange={(e) => patch(s.id, { adapterMode: e.target.value })}
@@ -138,7 +152,7 @@ export function ShopsTable({ shops }: { shops: ShopRow[] }) {
                 <option value="simulation">Private test (sample prices)</option>
                 <option value="live">Live (published)</option>
               </select>
-              <input
+                <input onClick={(event) => event.stopPropagation()}
                 type="number"
                 min={1}
                 max={168}
@@ -165,7 +179,7 @@ export function ShopsTable({ shops }: { shops: ShopRow[] }) {
           </div>
         </div>
       ))}
-      {!shops.length ? <p className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">No shops.</p> : null}
+      {!shops.length ? <p className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">No shops.</p> : null}<AdminRecordDialog open={editing !== null} onOpenChange={(value) => !value && setEditing(null)} title={editing === "new" ? "Add shop" : "Edit shop"} description="Edit shop settings, publishing, schedule, and delivery fields." value={draft} fields={fields} onChange={(key, value) => setDraft((current) => ({ ...current, [key]: value }))} onSubmit={save} busy={busy === "dialog"} submitLabel={editing === "new" ? "Add shop" : "Save changes"} />
     </div>
   );
 }

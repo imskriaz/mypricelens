@@ -1,14 +1,20 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Check, ChevronDown, Loader2, X, ExternalLink } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
+import { ExternalLink } from "lucide-react";
+import { Checkbox } from "@/components/ui/checkbox";
 import { useToast } from "@/hooks/use-toast";
 import { StatusBadge } from "@/components/site/shared";
 import { timeAgo } from "@/lib/format";
-import { cn } from "@/lib/utils";
+import {
+  AdminListControls,
+  useAdminSelection,
+} from "@/components/admin/admin-list-controls";
+import {
+  AdminRecordDialog,
+  type AdminRecordField,
+} from "@/components/admin/admin-record-dialog";
 
 export type SubmissionRow = {
   id: string;
@@ -19,6 +25,7 @@ export type SubmissionRow = {
   siteUrl: string;
   countryFlag: string;
   countryName: string;
+  countryId?: string;
   siteCategory: string;
   providerType: string;
   dataNotes: string | null;
@@ -31,158 +38,273 @@ export type SubmissionRow = {
   createdProviderId: string | null;
 };
 
-const TYPE_CHIP: Record<string, { label: string; cls: string }> = {
-  SHOP: { label: "shop · price updates", cls: "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300" },
-  MANUFACTURER: { label: "manufacturer", cls: "bg-violet-100 text-violet-700 dark:bg-violet-950/60 dark:text-violet-300" },
-  TRANSPORT: { label: "transport", cls: "bg-sky-100 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300" },
-  WHOLESALE: { label: "wholesale", cls: "bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300" },
-  FARM: { label: "farm", cls: "bg-lime-100 text-lime-700 dark:bg-lime-950/60 dark:text-lime-300" },
-};
-
-export function SourcesTable({ submissions }: { submissions: SubmissionRow[] }) {
+export function SourcesTable({
+  submissions,
+}: {
+  submissions: SubmissionRow[];
+}) {
   const { toast } = useToast();
   const router = useRouter();
-  const [expanded, setExpanded] = useState<string | null>(submissions[0]?.id ?? null);
-  const [busyId, setBusyId] = useState<string | null>(null);
-  const [reviewNote, setReviewNote] = useState("");
-
-  const act = async (id: string, action: "approve" | "reject") => {
-    setBusyId(id);
+  const [busy, setBusy] = useState(false);
+  const [filter, setFilter] = useState("ALL");
+  const [editing, setEditing] = useState<SubmissionRow | "new" | null>(null);
+  const [draft, setDraft] = useState<Record<string, unknown>>({});
+  const selection = useAdminSelection(submissions.map((s) => s.id));
+  const list = useMemo(
+    () =>
+      filter === "ALL"
+        ? submissions
+        : submissions.filter((s) => s.status === filter),
+    [filter, submissions],
+  );
+  const mutate = async (
+    id: string,
+    body: Record<string, unknown>,
+    method = "POST",
+  ) => {
+    const res = await fetch(`/api/admin/submissions/${id}`, {
+      method,
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const json = await res.json();
+    if (!res.ok) throw new Error(json.error ?? "Request failed");
+    return json;
+  };
+  const bulk = async (action: string) => {
+    setBusy(true);
     try {
-      const res = await fetch(`/api/admin/submissions/${id}`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ action, reviewNote: reviewNote.trim() || null }),
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error);
-      let description: string;
-      if (action === "approve") {
-        if (json.providerId) {
-          description = "Listed in the provider directory.";
-        } else {
-          description = `Shop ${json.shopStatus}`;
-          description += " · price updates stay off until the shop setup is reviewed";
-        }
-      } else {
-        description = reviewNote.trim() || "Submission rejected.";
-      }
-      toast({
-        title: action === "approve" ? "Approved" : "Rejected",
-        description,
-      });
-      setReviewNote("");
+      for (const id of selection.selectedIds) await mutate(id, { action });
+      toast({ title: `${selection.selectedCount} submissions updated` });
+      selection.clear();
       router.refresh();
     } catch (e) {
-      toast({ title: "Action failed", description: (e as Error).message, variant: "destructive" });
+      toast({
+        title: "Bulk action failed",
+        description: (e as Error).message,
+        variant: "destructive",
+      });
     } finally {
-      setBusyId(null);
+      setBusy(false);
     }
   };
-
-  if (!submissions.length) {
-    return <p className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">New provider submissions will appear here.</p>;
-  }
-
+  const save = async () => {
+    setBusy(true);
+    try {
+      const isNew = editing === "new";
+      const res = await fetch(
+        isNew
+          ? "/api/admin/submissions"
+          : `/api/admin/submissions/${editing?.id}`,
+        {
+          method: isNew ? "POST" : "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(draft),
+        },
+      );
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error ?? "Save failed");
+      toast({ title: isNew ? "Submission added" : "Submission updated" });
+      setEditing(null);
+      router.refresh();
+    } catch (e) {
+      toast({
+        title: "Could not save submission",
+        description: (e as Error).message,
+        variant: "destructive",
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const modalAction = async (action: string) => {
+    if (!editing || typeof editing === "string") return;
+    setBusy(true);
+    try { await mutate(editing.id, { action }); toast({ title: action === "approve" ? "Submission approved" : "Submission rejected" }); setEditing(null); router.refresh(); }
+    catch (e) { toast({ title: "Action failed", description: (e as Error).message, variant: "destructive" }); }
+    finally { setBusy(false); }
+  };
+  const fields: AdminRecordField<Record<string, unknown>>[] = [
+    { key: "siteName", label: "Site / provider name" },
+    { key: "siteUrl", label: "Website", type: "url" },
+    {
+      key: "providerType",
+      label: "Type",
+      type: "select",
+      options: [
+        "SHOP",
+        "MANUFACTURER",
+        "TRANSPORT",
+        "WHOLESALE",
+        "FARM",
+        "COLD_STORAGE",
+        "DISTRIBUTOR",
+      ].map((v) => ({ value: v, label: v })),
+    },
+    { key: "siteCategory", label: "Category" },
+    { key: "submitterName", label: "Submitter" },
+    { key: "submitterEmail", label: "Email", type: "email" },
+    { key: "submitterPhone", label: "Phone" },
+    {
+      key: "status",
+      label: "Status",
+      type: "select",
+      options: ["PENDING", "APPROVED", "REJECTED"].map((v) => ({
+        value: v,
+        label: v,
+      })),
+    },
+    { key: "dataNotes", label: "Data notes", type: "textarea" },
+    { key: "categoriesCsv", label: "Categories (CSV)", type: "textarea" },
+    { key: "notes", label: "Notes", type: "textarea" },
+    { key: "reviewNote", label: "Review note", type: "textarea" },
+  ];
   return (
     <div className="space-y-2">
-      {submissions.map((s) => {
-        const open = expanded === s.id;
-        const isShop = (s.providerType ?? "SHOP") === "SHOP";
-        const typeChip = TYPE_CHIP[s.providerType ?? "SHOP"] ?? TYPE_CHIP.SHOP;
-        return (
-          <div key={s.id} className={cn("rounded-xl border bg-card", open && "shadow-sm")}>
-            <button
-              onClick={() => setExpanded(open ? null : s.id)}
-              className="flex w-full items-center gap-3 px-3 py-2.5 text-left"
-            >
-              <span className="text-lg">{s.countryFlag}</span>
-              <span className="min-w-0 flex-1">
-                <span className="flex items-center gap-2">
-                  <span className="truncate text-sm font-semibold">{s.siteName}</span>
-                  <span className={cn("shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-bold uppercase", typeChip.cls)}>{typeChip.label}</span>
-                  <StatusBadge status={s.status} />
-                </span>
-                <span className="block truncate text-[11px] text-muted-foreground">
-                  {s.siteUrl ? s.siteUrl.replace(/^https?:\/\//, "") + " · " : ""}{s.siteCategory} · {timeAgo(s.createdAt)}
-                </span>
-              </span>
-              <span className="hidden text-[11px] text-muted-foreground sm:block">{s.submitterName}</span>
-              <ChevronDown className={cn("size-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-180")} />
-            </button>
-
-            {open ? (
-              <div className="space-y-3 border-t px-3 py-3">
-                <div className="grid gap-2 text-xs sm:grid-cols-3">
-                  <div className="rounded-lg bg-muted/50 p-2.5">
-                    <p className="mb-1 font-semibold uppercase tracking-wide text-muted-foreground">Submitter</p>
-                    <p className="font-medium">{s.submitterName}</p>
-                    <p className="text-muted-foreground">{s.submitterEmail}</p>
-                    <p className="text-muted-foreground">{s.submitterPhone}</p>
-                  </div>
-                  <div className="rounded-lg bg-muted/50 p-2.5">
-                    <p className="mb-1 font-semibold uppercase tracking-wide text-muted-foreground">{isShop ? "Website" : "Provider"}</p>
-                    {s.siteUrl ? (
-                      <a href={s.siteUrl} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 font-medium text-primary hover:underline">
-                        {s.siteName} <ExternalLink className="size-3" />
-                      </a>
-                    ) : (
-                      <p className="font-medium">{s.siteName}</p>
-                    )}
-                    <p className="text-muted-foreground">{s.countryName} · {isShop ? s.siteCategory : typeChip.label}</p>
-                  </div>
-                  <div className="rounded-lg bg-muted/50 p-2.5">
-                    <p className="mb-1 font-semibold uppercase tracking-wide text-muted-foreground">Review</p>
-                    {s.status === "PENDING" ? (
-                      <p className="text-muted-foreground">Awaiting decision</p>
-                    ) : (
-                      <>
-                        <StatusBadge status={s.status} />
-                        <p className="mt-1 text-muted-foreground">{s.reviewNote ?? "—"}</p>
-                        {s.createdShopId ? <p className="mt-1 text-[11px] text-primary">→ shop {s.createdShopId.slice(-6)}</p> : null}
-                        {s.createdProviderId ? <p className="mt-1 text-[11px] text-primary">→ provider {s.createdProviderId.slice(-6)}</p> : null}
-                      </>
-                    )}
-                  </div>
-                </div>
-
-                <div className="rounded-lg bg-muted/50 p-2.5 text-xs">
-                  <p className="mb-1 font-semibold uppercase tracking-wide text-muted-foreground">{isShop ? "Data to track" : "About the provider"}</p>
-                  <p className="leading-relaxed text-foreground/90">{s.dataNotes}</p>
-                  {s.categoriesCsv ? (
-                    <p className="mt-1.5 text-muted-foreground">Categories: {s.categoriesCsv}</p>
-                  ) : null}
-                  {s.notes ? <p className="mt-1.5 italic text-muted-foreground">“{s.notes}”</p> : null}
-                </div>
-
-                {s.status === "PENDING" ? (
-                  <div className="space-y-2 rounded-lg border border-dashed p-2.5">
-                    <Textarea
-                      rows={2}
-                      placeholder="Review note (visible on the submission & to the submitter)…"
-                      value={reviewNote}
-                      onChange={(e) => setReviewNote(e.target.value)}
+      <div className="flex items-center gap-2">
+        <select
+          value={filter}
+          onChange={(e) => setFilter(e.target.value)}
+          className="h-8 rounded-md border bg-background px-2 text-xs"
+          aria-label="Filter submissions"
+        >
+          <option value="ALL">All statuses</option>
+          <option value="PENDING">Pending</option>
+          <option value="APPROVED">Approved</option>
+          <option value="REJECTED">Rejected</option>
+        </select>
+        <span className="text-xs text-muted-foreground">
+          {list.length} of {submissions.length}
+        </span>
+      </div>
+      <AdminListControls
+        selectedCount={selection.selectedCount}
+        totalCount={list.length}
+        allSelected={selection.allSelected}
+        partiallySelected={selection.partiallySelected}
+        onToggleAll={selection.toggleAll}
+        onClear={selection.clear}
+        busy={busy}
+        actions={[
+          { value: "approve", label: "Approve" },
+          { value: "reject", label: "Reject", destructive: true },
+        ]}
+        onBulkAction={bulk}
+        addLabel="Add submission"
+        onAdd={() => {
+          setEditing("new");
+          setDraft({
+            countryId: submissions[0]?.countryId ?? "",
+            siteName: "",
+            siteUrl: "https://",
+            providerType: "SHOP",
+            siteCategory: "grocery",
+            submitterName: "",
+            submitterEmail: "",
+            submitterPhone: "",
+            status: "PENDING",
+            dataNotes: "",
+            categoriesCsv: "",
+            notes: "",
+            reviewNote: "",
+          });
+        }}
+      />
+      <div className="overflow-hidden rounded-xl border bg-card">
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead className="bg-muted/50 text-left text-[10px] uppercase tracking-wide text-muted-foreground">
+              <tr>
+                <th className="w-10 px-3 py-2">
+                  <Checkbox
+                    checked={
+                      selection.partiallySelected
+                        ? "indeterminate"
+                        : selection.allSelected
+                    }
+                    onCheckedChange={selection.toggleAll}
+                    aria-label="Select all submissions"
+                  />
+                </th>
+                <th className="px-3 py-2">Submission</th>
+                <th className="px-3 py-2">Submitter</th>
+                <th className="px-3 py-2">Status</th>
+                <th className="px-3 py-2">Created</th>
+              </tr>
+            </thead>
+            <tbody>
+              {list.map((s) => (
+                <tr
+                  key={s.id}
+                  onClick={() => {
+                    setEditing(s);
+                    setDraft({ ...s });
+                  }}
+                  className="cursor-pointer border-b last:border-0 hover:bg-accent/40"
+                >
+                  <td
+                    className="px-3 py-2"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <Checkbox
+                      checked={selection.isSelected(s.id)}
+                      onCheckedChange={() => selection.toggle(s.id)}
+                      aria-label={`Select ${s.siteName}`}
                     />
-                    {isShop ? (
-                      <p className="text-xs text-muted-foreground">
-                        After approval, review and save the shop setup before enabling price updates.
-                      </p>
-                    ) : null}
-                    <div className="flex gap-2">
-                      <Button onClick={() => act(s.id, "approve")} disabled={busyId === s.id} size="sm" className="rounded-full">
-                        {busyId === s.id ? <Loader2 className="size-3.5 animate-spin" /> : <Check className="size-3.5" />} Approve → {isShop ? "create shop" : "list provider"}
-                      </Button>
-                      <Button onClick={() => act(s.id, "reject")} disabled={busyId === s.id} size="sm" variant="outline" className="rounded-full text-rose-600 hover:text-rose-700">
-                        <X className="size-3.5" /> Reject
-                      </Button>
+                  </td>
+                  <td className="px-3 py-2">
+                    <div className="font-medium">
+                      {s.countryFlag} {s.siteName}
                     </div>
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
-          </div>
-        );
-      })}
+                    <div className="text-xs text-muted-foreground">
+                      {s.providerType} ·{" "}
+                      {s.siteUrl ? (
+                        <a
+                          href={s.siteUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          {s.siteUrl.replace(/^https?:\/\//, "")}{" "}
+                          <ExternalLink className="inline size-3" />
+                        </a>
+                      ) : (
+                        "—"
+                      )}
+                    </div>
+                  </td>
+                  <td className="px-3 py-2 text-xs">
+                    {s.submitterName}
+                    <br />
+                    <span className="text-muted-foreground">
+                      {s.submitterEmail}
+                    </span>
+                  </td>
+                  <td className="px-3 py-2">
+                    <StatusBadge status={s.status} />
+                  </td>
+                  <td className="px-3 py-2 text-xs text-muted-foreground">
+                    {timeAgo(s.createdAt)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <AdminRecordDialog
+        open={editing !== null}
+        onOpenChange={(v) => !v && setEditing(null)}
+        title={editing === "new" ? "Add submission" : "Edit submission"}
+        description="Review and update every submission field."
+        value={draft}
+        fields={fields}
+        onChange={(k, v) => setDraft((d) => ({ ...d, [k]: v }))}
+        onSubmit={save}
+        busy={busy}
+        submitLabel={editing === "new" ? "Add submission" : "Save changes"}
+        footerActions={typeof editing !== "string" && editing ? <div className="mr-auto flex gap-2"><button type="button" className="rounded-full border px-3 py-1.5 text-xs" onClick={() => void modalAction("approve")} disabled={busy}>Approve</button><button type="button" className="rounded-full border px-3 py-1.5 text-xs text-rose-600" onClick={() => void modalAction("reject")} disabled={busy}>Reject</button></div> : null}
+      />
     </div>
   );
 }

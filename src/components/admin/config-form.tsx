@@ -9,6 +9,7 @@ import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
+import type { AiRuntimeStatus } from "@/lib/ai-runtime";
 
 export type ConfigRow = {
   key: string;
@@ -44,10 +45,12 @@ export function ConfigForm({
   rows,
   pendingSubmissions,
   email,
+  ai,
 }: {
   rows: ConfigRow[];
   pendingSubmissions: number;
   email: EmailStatus;
+  ai?: AiRuntimeStatus;
 }) {
   const { toast } = useToast();
   const router = useRouter();
@@ -81,6 +84,7 @@ export function ConfigForm({
 
   return (
     <div className="space-y-5">
+      {ai ? <div className={cn("rounded-xl border px-4 py-3", ai.configured ? "border-emerald-500/30 bg-emerald-500/5" : "border-amber-500/30 bg-amber-500/5")} role="status"><div className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-sm font-semibold">LLM integration</p><p className="text-[11px] text-muted-foreground">{ai.configured ? `External ${ai.provider} provider configured${ai.model ? ` · ${ai.model}` : ""}.` : "Catalog-grounded fallback is active. Add a local provider configuration to enable external completions."}</p></div><span className={cn("rounded-full px-2 py-0.5 text-[10px] font-bold uppercase", ai.configured ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300" : "bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300")}>{ai.configured ? "Ready" : "Fallback"}</span></div></div> : null}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
           <span className="rounded-full border bg-card px-2.5 py-1">{rows.length} settings</span>

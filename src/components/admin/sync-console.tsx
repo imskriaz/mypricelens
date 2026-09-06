@@ -9,6 +9,8 @@ import { StatusBadge } from "@/components/site/shared";
 import { timeAgo } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useUrlState } from "@/hooks/use-url-state";
+import { AdminListControls, useAdminSelection } from "@/components/admin/admin-list-controls";
+import { AdminRecordDialog } from "@/components/admin/admin-record-dialog";
 
 type Run = {
   id: string;
@@ -39,11 +41,13 @@ export function SyncConsole({ shops }: { shops: { id: string; name: string; flag
   const [selectedRun, setSelectedRun] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [running, setRunning] = useState(false);
+  const [editingRun, setEditingRun] = useState<Run | null>(null);
   const [filterShop, setFilterShop] = useUrlState("shopId", "", ["", ...shops.map((shop) => shop.id)]);
   const statuses = ["", "SUCCESS", "PARTIAL", "FAILED", "RUNNING"] as const;
   const [filterStatus, setFilterStatus] = useUrlState("status", "", statuses);
   const { toast } = useToast();
   const router = useRouter();
+  const selection = useAdminSelection(runs.map((run) => run.id));
 
   const load = useCallback(async (runId?: string) => {
     setLoading(true);
@@ -114,6 +118,10 @@ export function SyncConsole({ shops }: { shops: { id: string; name: string; flag
       setRunning(false);
     }
   };
+  const bulkRun = async () => {
+    for (const id of selection.selectedIds) { const run = runs.find((item) => item.id === id); const shop = run && shops.find((item) => item.id === run.shopId); if (run && shop) await runOne(shop.id, shop.name); }
+    selection.clear();
+  };
 
   const selected = runs.find((r) => r.id === selectedRun);
 
@@ -148,6 +156,7 @@ export function SyncConsole({ shops }: { shops: { id: string; name: string; flag
           {running ? <Loader2 className="size-4 animate-spin" /> : <Play className="size-4" />} Update all shops now
         </Button>
       </div>
+      <AdminListControls selectedCount={selection.selectedCount} totalCount={runs.length} allSelected={selection.allSelected} partiallySelected={selection.partiallySelected} onToggleAll={selection.toggleAll} onClear={selection.clear} actions={[{ value: "rerun", label: "Run selected shops" }]} onBulkAction={bulkRun} addLabel="Start sync" onAdd={runAll} busy={running} />
 
       {/* quick run strip */}
       <div className="flex flex-wrap gap-1.5">
@@ -174,6 +183,7 @@ export function SyncConsole({ shops }: { shops: { id: string; name: string; flag
             <table className="w-full text-sm">
               <thead className="sticky top-0 bg-muted/50 text-left text-[10px] uppercase tracking-wide text-muted-foreground">
                 <tr>
+                  <th className="px-2 py-2" />
                   <th className="px-3 py-2 font-medium">Shop</th>
                   <th className="px-3 py-2 font-medium">Status</th>
                   <th className="px-3 py-2 font-medium">When</th>
@@ -185,12 +195,13 @@ export function SyncConsole({ shops }: { shops: { id: string; name: string; flag
                 {runs.map((r) => (
                   <tr
                     key={r.id}
-                    onClick={() => selectRun(r.id)}
+                    onClick={() => { selectRun(r.id); setEditingRun(r); }}
                     className={cn(
                       "cursor-pointer border-b last:border-0 hover:bg-accent/50",
                       selectedRun === r.id && "bg-accent"
                     )}
                   >
+                    <td className="px-2 py-2.5"><input type="checkbox" checked={selection.isSelected(r.id)} onChange={(event) => { event.stopPropagation(); selection.toggle(r.id); }} aria-label={`Select run for ${r.shopName}`} className="size-4 rounded border" /></td>
                     <td className="px-3 py-2.5 font-medium">{r.countryFlag} {r.shopName}</td>
                     <td className="px-3 py-2.5"><StatusBadge status={r.status} /></td>
                     <td className="px-3 py-2.5 text-[11px] text-muted-foreground">
@@ -205,7 +216,7 @@ export function SyncConsole({ shops }: { shops: { id: string; name: string; flag
                   </tr>
                 ))}
                 {!runs.length && !loading ? (
-                  <tr><td colSpan={5} className="px-3 py-8 text-center text-muted-foreground">No runs match the filter.</td></tr>
+                  <tr><td colSpan={6} className="px-3 py-8 text-center text-muted-foreground">No runs match the filter.</td></tr>
                 ) : null}
               </tbody>
             </table>
@@ -250,6 +261,15 @@ export function SyncConsole({ shops }: { shops: { id: string; name: string; flag
           </div>
         </div>
       </div>
+      <AdminRecordDialog
+        open={Boolean(editingRun)}
+        onOpenChange={(open) => !open && setEditingRun(null)}
+        title={editingRun ? `${editingRun.shopName} sync run` : "Sync run"}
+        description="Inspect run details and rerun this shop if needed."
+        value={(editingRun ?? {}) as unknown as Record<string, unknown>}
+        fields={[{ key: "status", label: "Status", disabled: true }, { key: "trigger", label: "Trigger", disabled: true }, { key: "adapter", label: "Adapter", disabled: true }, { key: "mode", label: "Mode", disabled: true }, { key: "itemsFound", label: "Items found", type: "number", disabled: true }, { key: "itemsUpdated", label: "Items updated", type: "number", disabled: true }, { key: "errorsCount", label: "Errors", type: "number", disabled: true }, { key: "message", label: "Message", type: "textarea", disabled: true }]}
+        footerActions={editingRun ? <Button type="button" onClick={() => { const shop = shops.find((item) => item.id === editingRun.shopId); if (shop) void runOne(shop.id, shop.name); }} disabled={running}>Run this shop again</Button> : null}
+      />
     </div>
   );
 }

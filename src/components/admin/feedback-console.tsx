@@ -1,13 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Check, CheckCircle2, Flag, Inbox, Loader2, MessageSquareHeart, X } from "lucide-react";
+import { Flag, Loader2, MessageSquareHeart } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import { TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { UrlTabs } from "@/components/ui/url-tabs";
 import { timeAgo } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { AdminListControls, useAdminSelection } from "@/components/admin/admin-list-controls";
+import { AdminRecordDialog, type AdminRecordField } from "@/components/admin/admin-record-dialog";
 
 type FeedbackRow = {
   id: string;
@@ -22,6 +24,7 @@ type FeedbackRow = {
 
 type ReportRow = {
   id: string;
+  targetId?: string;
   reporterName: string | null;
   targetType: string;
   targetLabel: string;
@@ -53,6 +56,7 @@ export function FeedbackConsole() {
   const [reports, setReports] = useState<ReportRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [editing, setEditing] = useState<(FeedbackRow & { _kind?: "feedback" }) | (ReportRow & { _kind?: "report" }) | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -89,6 +93,12 @@ export function FeedbackConsole() {
 
   const openCount = reports.filter((r) => r.status === "OPEN").length;
   const newCount = feedback.filter((f) => f.status === "NEW").length;
+  const feedbackSelection = useAdminSelection(feedback.map((f) => f.id));
+  const reportSelection = useAdminSelection(reports.map((r) => r.id));
+  const bulk = async (kind: "feedback" | "report", ids: Set<string>, status: string, clear: () => void) => { setBusyId("bulk"); try { await Promise.all([...ids].map((id) => triage(kind, id, status))); clear(); } finally { setBusyId(null); } };
+  const save = async () => { if (!editing) return; const kind = "_kind" in editing && editing._kind ? editing._kind : ("message" in editing ? "feedback" : "report"); setBusyId(editing.id); try { const res = await fetch("/api/admin/feedback", { method: editing.id ? "PATCH" : "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...editing, kind, kindValue: "message" in editing ? editing.kind : undefined }) }); const json = await res.json(); if (!res.ok) throw new Error(json.error ?? "Save failed"); toast({ title: editing.id ? "Updated" : "Added" }); setEditing(null); await load(); } catch (e) { toast({ title: "Could not save", description: (e as Error).message, variant: "destructive" }); } finally { setBusyId(null); } };
+  const feedbackFields: AdminRecordField<FeedbackRow>[] = [{ key: "kind", label: "Kind", type: "select", options: ["IDEA", "BUG", "PRAISE", "OTHER"].map((v) => ({ value: v, label: v })) }, { key: "message", label: "Message", type: "textarea" }, { key: "email", label: "Email", type: "email" }, { key: "page", label: "Page" }, { key: "status", label: "Status", type: "select", options: ["NEW", "REVIEWED", "DONE"].map((v) => ({ value: v, label: v })) }];
+  const reportFields: AdminRecordField<ReportRow>[] = [{ key: "targetType", label: "Target type" }, { key: "targetId", label: "Target id" }, { key: "targetLabel", label: "Target" }, { key: "reason", label: "Reason" }, { key: "note", label: "Note", type: "textarea" }, { key: "status", label: "Status", type: "select", options: ["OPEN", "RESOLVED", "DISMISSED"].map((v) => ({ value: v, label: v })) }];
 
   return (
     <UrlTabs defaultValue="feedback" values={["feedback", "reports"]} param="view" className="space-y-4">
@@ -104,13 +114,15 @@ export function FeedbackConsole() {
       </TabsList>
 
       <TabsContent value="feedback" className="space-y-0">
+        <AdminListControls selectedCount={feedbackSelection.selectedCount} totalCount={feedback.length} allSelected={feedbackSelection.allSelected} partiallySelected={feedbackSelection.partiallySelected} onToggleAll={feedbackSelection.toggleAll} onClear={feedbackSelection.clear} busy={busyId != null} addLabel="Add feedback" onAdd={() => setEditing({ id: "", userName: null, email: "", kind: "IDEA", message: "", page: "", status: "NEW", createdAt: new Date().toISOString(), _kind: "feedback" })} actions={[{ value: "REVIEWED", label: "Mark reviewed" }, { value: "DONE", label: "Mark done" }, { value: "NEW", label: "Re-open" }]} onBulkAction={(a) => bulk("feedback", feedbackSelection.selectedIds, a, feedbackSelection.clear)} />
         {loading ? (
           <p className="flex items-center gap-2 py-8 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" /> Loading…</p>
         ) : feedback.length ? (
           <ul className="space-y-2">
             {feedback.map((f) => (
-              <li key={f.id} className={cn("rounded-xl border bg-card p-3.5", f.status === "DONE" && "opacity-60")}>
+              <li key={f.id} className={cn("rounded-xl border bg-card p-3.5", f.status === "DONE" && "opacity-60")} onClick={() => setEditing({ ...f, _kind: "feedback" })}>
                 <div className="flex flex-wrap items-center gap-2">
+                  <input type="checkbox" checked={feedbackSelection.isSelected(f.id)} onChange={() => feedbackSelection.toggle(f.id)} onClick={(e) => e.stopPropagation()} aria-label={`Select feedback`} className="size-4" />
                   <span className={cn("rounded-full px-2 py-0.5 text-[10px] font-bold uppercase", KIND_STYLE[f.kind] ?? KIND_STYLE.OTHER)}>
                     {f.kind}
                   </span>
@@ -128,23 +140,7 @@ export function FeedbackConsole() {
                   </span>
                 </div>
                 <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-foreground/90">{f.message}</p>
-                <div className="mt-2 flex flex-wrap justify-end gap-1.5">
-                  {f.status !== "REVIEWED" ? (
-                    <Button size="sm" variant="outline" className="h-7 rounded-full text-xs" disabled={busyId === f.id} onClick={() => triage("feedback", f.id, "REVIEWED")}>
-                      <Inbox className="size-3" /> Mark reviewed
-                    </Button>
-                  ) : null}
-                  {f.status !== "DONE" ? (
-                    <Button size="sm" variant="outline" className="h-7 rounded-full text-xs" disabled={busyId === f.id} onClick={() => triage("feedback", f.id, "DONE")}>
-                      <CheckCircle2 className="size-3" /> Done
-                    </Button>
-                  ) : null}
-                  {f.status !== "NEW" ? (
-                    <Button size="sm" variant="ghost" className="h-7 rounded-full text-xs" disabled={busyId === f.id} onClick={() => triage("feedback", f.id, "NEW")}>
-                      <X className="size-3" /> Re-open
-                    </Button>
-                  ) : null}
-                </div>
+                <p className="mt-2 text-right text-[11px] font-medium text-primary">Click to open and manage</p>
               </li>
             ))}
           </ul>
@@ -154,13 +150,15 @@ export function FeedbackConsole() {
       </TabsContent>
 
       <TabsContent value="reports" className="space-y-0">
+        <AdminListControls selectedCount={reportSelection.selectedCount} totalCount={reports.length} allSelected={reportSelection.allSelected} partiallySelected={reportSelection.partiallySelected} onToggleAll={reportSelection.toggleAll} onClear={reportSelection.clear} busy={busyId != null} addLabel="Add report" onAdd={() => setEditing({ id: "", reporterName: null, targetType: "PRODUCT", targetLabel: "", targetSlug: null, reason: "other", note: "", status: "OPEN", createdAt: new Date().toISOString(), _kind: "report" })} actions={[{ value: "RESOLVED", label: "Resolve" }, { value: "DISMISSED", label: "Dismiss" }, { value: "OPEN", label: "Re-open" }]} onBulkAction={(a) => bulk("report", reportSelection.selectedIds, a, reportSelection.clear)} />
         {loading ? (
           <p className="flex items-center gap-2 py-8 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" /> Loading…</p>
         ) : reports.length ? (
           <ul className="space-y-2">
             {reports.map((r) => (
-              <li key={r.id} className={cn("rounded-xl border bg-card p-3.5", r.status !== "OPEN" && "opacity-60")}>
+              <li key={r.id} className={cn("rounded-xl border bg-card p-3.5", r.status !== "OPEN" && "opacity-60")} onClick={() => setEditing({ ...r, _kind: "report" })}>
                 <div className="flex flex-wrap items-center gap-2">
+                  <input type="checkbox" checked={reportSelection.isSelected(r.id)} onChange={() => reportSelection.toggle(r.id)} onClick={(e) => e.stopPropagation()} aria-label={`Select report`} className="size-4" />
                   <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-bold uppercase text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">
                     {REASON_LABEL[r.reason] ?? r.reason}
                   </span>
@@ -177,7 +175,7 @@ export function FeedbackConsole() {
                 </div>
                 <p className="mt-1.5 text-sm font-medium">{r.targetLabel}</p>
                 {r.note ? <p className="mt-1 text-xs text-muted-foreground">“{r.note}”</p> : null}
-                <div className="mt-2 flex flex-wrap justify-end gap-1.5">
+                <div className="mt-2 flex flex-wrap justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
                   {r.targetSlug ? (
                     <a
                       href={r.targetType === "SHOP" ? "/admin/shops" : `/bd/marketplace/products/${r.targetSlug}`}
@@ -188,20 +186,7 @@ export function FeedbackConsole() {
                       {r.targetType === "SHOP" ? "Open shops" : "View product ↗"}
                     </a>
                   ) : null}
-                  {r.status === "OPEN" ? (
-                    <>
-                      <Button size="sm" variant="outline" className="h-7 rounded-full text-xs" disabled={busyId === r.id} onClick={() => triage("report", r.id, "RESOLVED")}>
-                        <Check className="size-3" /> Resolve
-                      </Button>
-                      <Button size="sm" variant="outline" className="h-7 rounded-full text-xs" disabled={busyId === r.id} onClick={() => triage("report", r.id, "DISMISSED")}>
-                        <X className="size-3" /> Dismiss
-                      </Button>
-                    </>
-                  ) : (
-                    <Button size="sm" variant="ghost" className="h-7 rounded-full text-xs" disabled={busyId === r.id} onClick={() => triage("report", r.id, "OPEN")}>
-                      <Inbox className="size-3" /> Re-open
-                    </Button>
-                  )}
+                  <span className="text-[11px] font-medium text-primary">Click row to manage</span>
                 </div>
               </li>
             ))}
@@ -210,6 +195,7 @@ export function FeedbackConsole() {
           <p className="rounded-xl border border-dashed py-10 text-center text-sm text-muted-foreground">No content reports — all clear.</p>
         )}
       </TabsContent>
+      <AdminRecordDialog open={editing != null} onOpenChange={(open) => !open && setEditing(null)} title={editing && "message" in editing ? (editing.id ? "Edit feedback" : "Add feedback") : (editing?.id ? "Edit report" : "Add report")} value={(editing ?? {}) as never} fields={(editing && "message" in editing ? feedbackFields : reportFields) as never} onChange={(key, value) => setEditing((current) => current ? { ...current, [key]: value } : current)} onSubmit={save} busy={busyId != null} />
     </UrlTabs>
   );
 }

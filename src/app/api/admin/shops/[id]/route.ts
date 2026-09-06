@@ -54,6 +54,11 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   if (body.adapterMode != null && ["simulation", "live"].includes(String(body.adapterMode))) {
     data.adapterMode = String(body.adapterMode);
   }
+  if (body.adapterKey != null) {
+    const adapterKey = String(body.adapterKey).trim();
+    if (!adapterKey || adapterKey.length > 120) return NextResponse.json({ error: "Adapter key must be 1-120 characters" }, { status: 400 });
+    data.adapterKey = adapterKey;
+  }
   if (body.adapterConfig != null) {
     if (typeof body.adapterConfig !== "object") return NextResponse.json({ error: "adapterConfig must be an object" }, { status: 400 });
     const raw = JSON.stringify(body.adapterConfig);
@@ -110,9 +115,10 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   }
 
   const nextMode = typeof data.adapterMode === "string" ? data.adapterMode : current.adapterMode;
+  const nextAdapterKey = typeof data.adapterKey === "string" ? data.adapterKey : current.adapterKey;
   const nextConfig = typeof data.adapterConfig === "string" ? data.adapterConfig : current.adapterConfig;
   const nextSyncEnabled = typeof data.syncEnabled === "boolean" ? data.syncEnabled : current.syncEnabled;
-  if (nextMode === "live" && nextSyncEnabled && !hasBuiltInHarvestDriver(current.adapterKey) && !hasLiveMapping(nextConfig)) {
+  if (nextMode === "live" && nextSyncEnabled && !hasBuiltInHarvestDriver(nextAdapterKey) && !hasLiveMapping(nextConfig)) {
     return NextResponse.json(
       { error: "Save a reviewed live mapping with name and price selectors before enabling sync." },
       { status: 400 },

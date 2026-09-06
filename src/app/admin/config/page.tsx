@@ -2,13 +2,15 @@ import { getSiteConfig, CONFIG_DEFS } from "@/lib/config";
 import { db } from "@/lib/db";
 import { ConfigForm } from "@/components/admin/config-form";
 import { getEmailReadiness } from "@/lib/email";
+import { getAiRuntimeStatus } from "@/lib/ai-runtime";
 
 export default async function AdminConfigPage() {
-  const [config, pending, email, emailCounts] = await Promise.all([
+  const [config, pending, email, emailCounts, ai] = await Promise.all([
     getSiteConfig(),
     db.sourceSubmission.count({ where: { status: "PENDING" } }),
     getEmailReadiness(),
     db.emailLog.groupBy({ by: ["status"], _count: { _all: true } }),
+    getAiRuntimeStatus(),
   ]);
 
   const rows = CONFIG_DEFS.map((d) => ({
@@ -36,6 +38,7 @@ export default async function AdminConfigPage() {
         rows={rows}
         pendingSubmissions={pending}
         email={{ ...email, sent: outbox.SENT ?? 0, queued: outbox.QUEUED ?? 0, failed: outbox.FAILED ?? 0 }}
+        ai={ai}
       />
     </div>
   );

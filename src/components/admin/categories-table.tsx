@@ -2,12 +2,16 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Check, EyeOff, Loader2, Users } from "lucide-react";
+import { Users } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
+import { Checkbox } from "@/components/ui/checkbox";
+import { AdminListControls, useAdminSelection } from "@/components/admin/admin-list-controls";
+import { AdminRecordDialog, type AdminRecordField } from "@/components/admin/admin-record-dialog";
 
 type CategoryRow = {
   id: string;
+  countryId: string;
   name: string;
   emoji: string;
   slug: string;
@@ -23,6 +27,9 @@ export function CategoriesTable({ categories }: { categories: CategoryRow[] }) {
   const { toast } = useToast();
   const router = useRouter();
   const [busyId, setBusyId] = useState<string | null>(null);
+  const selection = useAdminSelection(categories.map((category) => category.id));
+  const [editing, setEditing] = useState<CategoryRow | "new" | null>(null);
+  const [draft, setDraft] = useState<Record<string, unknown>>({});
 
   const setStatus = async (id: string, status: string) => {
     setBusyId(id);
@@ -48,14 +55,22 @@ export function CategoriesTable({ categories }: { categories: CategoryRow[] }) {
       setBusyId(null);
     }
   };
+  const bulk = async (status: string) => { for (const id of selection.selectedIds) await setStatus(id, status); selection.clear(); };
+  const fields: AdminRecordField<Record<string, unknown>>[] = [
+    { key: "name", label: "Name" }, { key: "slug", label: "Slug" }, { key: "emoji", label: "Emoji" },
+    { key: "origin", label: "Origin", type: "select", options: [{ value: "STANDARD", label: "Standard" }, { value: "COMMUNITY", label: "Community" }] },
+    { key: "status", label: "Status", type: "select", options: ["ACTIVE", "PENDING", "HIDDEN"].map((value) => ({ value, label: value })) },
+  ];
+  const save = async () => { setBusyId("dialog"); try { const target = editing === "new" ? "/api/admin/categories" : `/api/admin/categories/${editing?.id}`; const res = await fetch(target, { method: editing === "new" ? "POST" : "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(draft) }); const json = await res.json(); if (!res.ok) throw new Error(json.error ?? "Save failed"); toast({ title: editing === "new" ? "Category added" : "Category updated" }); setEditing(null); router.refresh(); } catch (error) { toast({ title: "Could not save category", description: (error as Error).message, variant: "destructive" }); } finally { setBusyId(null); } };
 
   return (
+    <div className="space-y-2"><AdminListControls selectedCount={selection.selectedCount} totalCount={categories.length} allSelected={selection.allSelected} partiallySelected={selection.partiallySelected} onToggleAll={selection.toggleAll} onClear={selection.clear} busy={busyId !== null} actions={[{ value: "ACTIVE", label: "Activate" }, { value: "HIDDEN", label: "Hide", destructive: true }, { value: "PENDING", label: "Mark pending" }]} onBulkAction={bulk} addLabel="Add category" onAdd={() => { setEditing("new"); setDraft({ name: "", slug: "", emoji: "📦", origin: "COMMUNITY", status: "PENDING", countryId: categories[0]?.countryId ?? "" }); }} />
     <div className="overflow-hidden rounded-xl border bg-card">
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead className="bg-muted/50 text-left text-[10px] uppercase tracking-wide text-muted-foreground">
             <tr>
-              <th className="px-3 py-2 font-medium">Category</th>
+              <th className="w-10 px-3 py-2"><Checkbox checked={selection.partiallySelected ? "indeterminate" : selection.allSelected} onCheckedChange={selection.toggleAll} aria-label="Select all categories" /></th><th className="px-3 py-2 font-medium">Category</th>
               <th className="px-3 py-2 font-medium">Country</th>
               <th className="px-3 py-2 font-medium">Origin</th>
               <th className="px-3 py-2 font-medium text-right">Products</th>
@@ -65,7 +80,8 @@ export function CategoriesTable({ categories }: { categories: CategoryRow[] }) {
           </thead>
           <tbody>
             {categories.map((cat) => (
-              <tr key={cat.id} className={cn("border-b last:border-0 hover:bg-accent/40", cat.status !== "ACTIVE" && "opacity-70")}>
+              <tr key={cat.id} onClick={() => { setEditing(cat); setDraft({ ...cat }); }} className={cn("cursor-pointer border-b last:border-0 hover:bg-accent/40", cat.status !== "ACTIVE" && "opacity-70")}>
+                <td className="px-3 py-2.5" onClick={(event) => event.stopPropagation()}><Checkbox checked={selection.isSelected(cat.id)} onCheckedChange={() => selection.toggle(cat.id)} aria-label={`Select ${cat.name}`} /></td>
                 <td className="px-3 py-2.5">
                   <span className="flex items-center gap-2 font-medium">
                     <span className="text-base">{cat.emoji}</span>
@@ -96,27 +112,6 @@ export function CategoriesTable({ categories }: { categories: CategoryRow[] }) {
                     {cat.status}
                   </span>
                 </td>
-                <td className="px-3 py-2.5 text-right">
-                  <div className="inline-flex gap-1.5">
-                    {busyId === cat.id ? (
-                      <Loader2 className="size-4 animate-spin text-muted-foreground" />
-                    ) : cat.status === "ACTIVE" ? (
-                      <button
-                        onClick={() => setStatus(cat.id, "HIDDEN")}
-                        className="flex items-center gap-1 rounded-full border bg-card px-2.5 py-1 text-[11px] font-medium hover:bg-accent"
-                      >
-                        <EyeOff className="size-3" /> Hide
-                      </button>
-                    ) : (
-                      <button
-                        onClick={() => setStatus(cat.id, "ACTIVE")}
-                        className="flex items-center gap-1 rounded-full bg-primary px-2.5 py-1 text-[11px] font-semibold text-primary-foreground hover:bg-primary/90"
-                      >
-                        <Check className="size-3" /> Activate
-                      </button>
-                    )}
-                  </div>
-                </td>
               </tr>
             ))}
             {!categories.length ? (
@@ -125,6 +120,6 @@ export function CategoriesTable({ categories }: { categories: CategoryRow[] }) {
           </tbody>
         </table>
       </div>
-    </div>
+    </div><AdminRecordDialog open={editing !== null} onOpenChange={(value) => !value && setEditing(null)} title={editing === "new" ? "Add category" : "Edit category"} value={draft} fields={fields} onChange={(key, value) => setDraft((current) => ({ ...current, [key]: value }))} onSubmit={save} busy={busyId === "dialog"} submitLabel={editing === "new" ? "Add category" : "Save changes"} /></div>
   );
 }

@@ -2,11 +2,12 @@ import { db } from "@/lib/db";
 import { SyncConsole } from "@/components/admin/sync-console";
 import { ProviderAdapters } from "@/components/admin/provider-adapters";
 import { ScheduleManager } from "@/components/admin/schedule-manager";
+import { HarvestDefinitions } from "@/components/admin/harvest-definitions";
 import { ListingInventory } from "@/components/admin/listing-inventory";
 import { TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { UrlTabs } from "@/components/ui/url-tabs";
 import { timeAgo } from "@/lib/format";
-import { CalendarClock, Link2, RefreshCw, Workflow } from "lucide-react";
+import { CalendarClock, Database, Link2, RefreshCw, Workflow } from "lucide-react";
 import { requireAdmin, getAdminCountryIds } from "@/lib/auth";
 
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
@@ -49,6 +50,18 @@ export default async function AdminSyncPage({
       take: 1_000,
     }),
   ]);
+  const definitionShopScope = countryIds ? { countryId: { in: countryIds } } : {};
+  const harvestDefinitions = await db.harvestDefinition.findMany({
+    where: countryIds ? { shops: { some: definitionShopScope } } : undefined,
+    include: {
+      shops: {
+        where: definitionShopScope,
+        select: { id: true, name: true, adapterKey: true, country: { select: { flag: true } } },
+        orderBy: { name: "asc" },
+      },
+    },
+    orderBy: { key: "asc" },
+  });
 
   const [totalRuns, failed7, updates7] = await Promise.all([
     db.syncRun.count({ where: { shop: countryFilter } }),
@@ -94,7 +107,7 @@ export default async function AdminSyncPage({
 
       <UrlTabs
         defaultValue={initialShopId ? "adapters" : "runs"}
-        values={["runs", "adapters", "inventory", "schedule"]}
+        values={["runs", "adapters", "inventory", "schedule", "definitions"]}
         param="view"
         className="space-y-4"
       >
@@ -110,6 +123,9 @@ export default async function AdminSyncPage({
           </TabsTrigger>
           <TabsTrigger value="schedule" className="rounded-full px-4 text-[13px] font-medium">
             <CalendarClock className="mr-1.5 size-3.5" /> Schedule manager
+          </TabsTrigger>
+          <TabsTrigger value="definitions" className="rounded-full px-4 text-[13px] font-medium">
+            <Database className="mr-1.5 size-3.5" /> Definitions
           </TabsTrigger>
         </TabsList>
 
@@ -203,6 +219,34 @@ export default async function AdminSyncPage({
                 scheduleProofLimit: schedule.scheduleProofLimit ?? 2,
                 scheduleMaxItems: schedule.scheduleMaxItems ?? 80,
                 nextSyncAt: schedule.nextSyncAt?.toISOString() ?? null,
+              };
+            })}
+          />
+        </TabsContent>
+
+        <TabsContent value="definitions" className="space-y-0">
+          <HarvestDefinitions
+            definitions={harvestDefinitions.map((definition) => {
+              let config: Record<string, unknown> = {};
+              try {
+                const parsed: unknown = JSON.parse(definition.config);
+                if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) config = parsed as Record<string, unknown>;
+              } catch {
+                // The editor starts empty and lets an administrator repair a
+                // malformed legacy policy without breaking the page.
+              }
+              return {
+                id: definition.id,
+                key: definition.key,
+                adapterKey: definition.adapterKey,
+                version: definition.version,
+                enabled: definition.enabled,
+                strategy: definition.strategy,
+                config,
+                notes: definition.notes,
+                createdAt: definition.createdAt.toISOString(),
+                updatedAt: definition.updatedAt.toISOString(),
+                shops: definition.shops.map((shop) => ({ id: shop.id, name: shop.name, adapterKey: shop.adapterKey, flag: shop.country.flag })),
               };
             })}
           />

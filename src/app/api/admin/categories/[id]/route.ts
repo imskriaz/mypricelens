@@ -21,7 +21,9 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   if (!category) return NextResponse.json({ error: "Category not found" }, { status: 404 });
   if (!await canManageCountry(admin, category.countryId)) return NextResponse.json({ error: "This category is outside your country scope" }, { status: 403 });
 
-  await db.category.update({ where: { id }, data: { status } });
+  const data: Record<string, unknown> = { status };
+  for (const field of ["name", "slug", "emoji", "origin"] as const) if (body[field] != null) data[field] = String(body[field]).trim();
+  await db.category.update({ where: { id }, data });
 
   // activating a community category releases its PENDING products
   if (status === "ACTIVE" && category.status === "PENDING" && category.origin === "COMMUNITY") {

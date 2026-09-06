@@ -101,15 +101,39 @@ export async function PATCH(req: NextRequest) {
     if (!["NEW", "REVIEWED", "DONE"].includes(status)) {
       return NextResponse.json({ error: "Invalid status" }, { status: 400 });
     }
-    await db.feedback.update({ where: { id }, data: { status } });
+    const data: Record<string, unknown> = { status };
+    for (const key of ["kind", "message", "email", "page"] as const) if (body[key] !== undefined) data[key] = body[key] === "" ? null : String(body[key]);
+    await db.feedback.update({ where: { id }, data });
     return NextResponse.json({ ok: true });
   }
   if (kind === "report") {
     if (!["OPEN", "RESOLVED", "DISMISSED"].includes(status)) {
       return NextResponse.json({ error: "Invalid status" }, { status: 400 });
     }
-    await db.contentReport.update({ where: { id }, data: { status } });
+    const data: Record<string, unknown> = { status };
+    for (const key of ["targetType", "targetId", "reason", "note"] as const) if (body[key] !== undefined) data[key] = body[key] === "" ? null : String(body[key]);
+    await db.contentReport.update({ where: { id }, data });
     return NextResponse.json({ ok: true });
+  }
+  return NextResponse.json({ error: "Unknown queue" }, { status: 400 });
+}
+
+export async function POST(req: NextRequest) {
+  const admin = await requireAdmin();
+  if (!admin) return NextResponse.json({ error: "Admin required" }, { status: 403 });
+  const body = await req.json().catch(() => ({}));
+  const kind = String(body.kind ?? "");
+  if (kind === "feedback") {
+    const message = String(body.message ?? "").trim();
+    if (!message) return NextResponse.json({ error: "Message is required" }, { status: 400 });
+    const row = await db.feedback.create({ data: { kind: String(body.kindValue ?? body.feedbackKind ?? "IDEA"), message: message.slice(0, 4000), email: body.email ? String(body.email) : null, page: body.page ? String(body.page) : null, status: String(body.status ?? "NEW") } });
+    return NextResponse.json({ ok: true, id: row.id });
+  }
+  if (kind === "report") {
+    const targetType = String(body.targetType ?? "PRODUCT"); const targetId = String(body.targetId ?? ""); const reason = String(body.reason ?? "other");
+    if (!targetId) return NextResponse.json({ error: "Target id is required" }, { status: 400 });
+    const row = await db.contentReport.create({ data: { targetType, targetId, reason, note: body.note ? String(body.note) : null, status: String(body.status ?? "OPEN") } });
+    return NextResponse.json({ ok: true, id: row.id });
   }
   return NextResponse.json({ error: "Unknown queue" }, { status: 400 });
 }

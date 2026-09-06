@@ -125,3 +125,22 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     syncReady: false,
   });
 }
+
+// PATCH — edit intake metadata from the admin modal. Approval remains an explicit POST action.
+export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const admin = await requireAdmin();
+  if (!admin) return NextResponse.json({ error: "Admin required" }, { status: 403 });
+  const { id } = await params;
+  const submission = await db.sourceSubmission.findUnique({ where: { id } });
+  if (!submission) return NextResponse.json({ error: "Submission not found" }, { status: 404 });
+  if (!await canManageCountry(admin, submission.countryId)) return NextResponse.json({ error: "Outside country scope" }, { status: 403 });
+  const body = await req.json().catch(() => ({}));
+  const data: Record<string, string | null> = {};
+  for (const field of ["submitterName", "submitterEmail", "submitterPhone", "siteName", "siteUrl", "siteCategory", "providerType", "dataNotes", "categoriesCsv", "notes", "reviewNote"] as const) {
+    if (body[field] !== undefined) data[field] = body[field] == null ? null : String(body[field]).slice(0, 2000);
+  }
+  if (body.status !== undefined && ["PENDING", "APPROVED", "REJECTED"].includes(String(body.status))) data.status = String(body.status);
+  if (!Object.keys(data).length) return NextResponse.json({ error: "Nothing to update" }, { status: 400 });
+  await db.sourceSubmission.update({ where: { id }, data });
+  return NextResponse.json({ ok: true });
+}

@@ -12,8 +12,8 @@ export default async function AdminDashboard() {
   const { counts } = data;
 
   const kpis = [
-    { label: "Countries", value: counts.countries, icon: <Globe2 className="size-3.5" />, href: "/admin/shops" },
-    { label: "Shops", value: counts.shops, icon: <Store className="size-3.5" />, hint: `${counts.shopsPending} pending`, href: "/admin/shops" },
+    { label: "Countries", value: counts.countries, icon: <Globe2 className="size-3.5" />, href: "/admin/providers" },
+    { label: "Shops", value: counts.shops, icon: <Store className="size-3.5" />, hint: `${counts.shopsPending} pending`, href: "/admin/providers" },
     { label: "Products", value: counts.products, icon: <Boxes className="size-3.5" />, hint: `${counts.productsCommunity} community`, href: "/admin/products" },
     { label: "Price records", value: counts.records.toLocaleString(), icon: <Database className="size-3.5" />, href: "/admin/sync" },
     { label: "Community reports", value: counts.reports, icon: <Users2 className="size-3.5" />, href: "/admin/products" },
