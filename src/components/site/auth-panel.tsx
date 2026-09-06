@@ -13,14 +13,27 @@ import type { AuthMode } from "./auth-store";
 
 type Method = "email-otp" | "phone-otp" | "email-password" | "phone-password";
 type SavedAccount = { name: string; email: string };
+const phonePrefixes = ["+880", "+91", "+92", "+1", "+44", "+971"];
+
+function InternationalPhoneInput({ id, value, onChange, disabled }: { id: string; value: string; onChange: (value: string) => void; disabled?: boolean }) {
+  const prefix = phonePrefixes.find((item) => value.startsWith(item)) ?? "+880";
+  const local = value.startsWith(prefix) ? value.slice(prefix.length).trim() : value.replace(/^\+?[0-9]*/, "");
+  return <div className="flex h-9 w-full overflow-hidden rounded-md border border-input bg-transparent focus-within:ring-2 focus-within:ring-ring/50">
+    <select aria-label="Country calling code" value={prefix} disabled={disabled} onChange={(event) => onChange(`${event.target.value} ${local}`.trim())} className="w-[76px] shrink-0 border-r bg-transparent px-2 text-sm outline-none">
+      {phonePrefixes.map((item) => <option key={item} value={item}>{item}</option>)}
+    </select>
+    <input id={id} type="tel" inputMode="tel" autoComplete="tel" value={local} disabled={disabled} onChange={(event) => onChange(`${prefix} ${event.target.value}`.trim())} placeholder="1XXX-XXXXXX" className="min-w-0 flex-1 bg-transparent px-3 text-sm outline-none" />
+  </div>;
+}
 
 // One shared, staged flow for the site modal and the standalone login page.
-export function AuthPanel({ next, onDone, initialMode = "login", initialEmail, intent }: {
+export function AuthPanel({ next, onDone, initialMode = "login", initialEmail, intent, otpReady = false }: {
   next?: string;
   onDone?: (created: boolean, name: string) => void;
   initialMode?: AuthMode;
   initialEmail?: string;
   intent?: string | null;
+  otpReady?: boolean;
 }) {
   const router = useRouter();
   const { toast } = useToast();
@@ -42,9 +55,10 @@ export function AuthPanel({ next, onDone, initialMode = "login", initialEmail, i
   const [error, setError] = useState("");
   const [developmentCode, setDevelopmentCode] = useState(false);
   const [savedAccounts, setSavedAccounts] = useState<SavedAccount[]>([]);
+  const canUseOtp = otpReady === true;
   const isRegister = mode === "register";
-  const phoneMethod = !isRegister && method.startsWith("phone");
-  const passwordMethod = !isRegister && method.endsWith("password");
+  const phoneMethod = method.startsWith("phone");
+  const passwordMethod = method.endsWith("password");
 
   useEffect(() => {
     try {
@@ -103,7 +117,7 @@ export function AuthPanel({ next, onDone, initialMode = "login", initialEmail, i
       const response = await fetch(passwordMethod ? "/api/auth/password" : "/api/auth/otp/request", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify(passwordMethod ? { ...identifier, password } : {
+        body: JSON.stringify(passwordMethod ? { ...identifier, password, ...(isRegister ? { register: true } : {}) } : {
           ...identifier,
           ...(isRegister ? { phone: phone.trim(), name: name.trim(), password, passwordConfirmation } : {}),
         }),
@@ -166,15 +180,15 @@ export function AuthPanel({ next, onDone, initialMode = "login", initialEmail, i
     </div>}
 
     <form onSubmit={step === "code" ? verify : submitDetails} className="space-y-3" aria-busy={busy}>
-      {step !== "code" && !isRegister ? <>
-        {savedAccounts.length ? <div className="space-y-2"><p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Continue as</p>{savedAccounts.map((account) => <button key={account.email} type="button" onClick={() => { setEmail(account.email); setMethod("email-password"); setError(""); }} className="flex w-full max-w-[220px] items-center gap-3 rounded-xl border p-2.5 text-left hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><span className="flex size-9 items-center justify-center rounded-full bg-primary/10 text-sm font-bold text-primary">{account.name.slice(0, 2).toUpperCase()}</span><span className="min-w-0 flex-1"><span className="block truncate text-sm font-semibold">{account.name}</span><span className="block truncate text-[11px] text-muted-foreground">{account.email}</span></span><ChevronRight className="size-4" /></button>)}</div> : null}
-        <div className="space-y-2 rounded-xl border bg-muted/30 p-2">
-          <div className="grid grid-cols-2 rounded-lg bg-muted p-1" role="group" aria-label="Sign-in identifier">
+      {step !== "code" ? <>
+        {!isRegister && savedAccounts.length ? <div className="space-y-2"><p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Continue as</p>{savedAccounts.map((account) => <button key={account.email} type="button" onClick={() => { setEmail(account.email); setMethod("email-password"); setError(""); }} className="flex w-full max-w-[220px] items-center gap-3 rounded-xl border p-2.5 text-left hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><span className="flex size-9 items-center justify-center rounded-full bg-primary/10 text-sm font-bold text-primary">{account.name.slice(0, 2).toUpperCase()}</span><span className="min-w-0 flex-1"><span className="block truncate text-sm font-semibold">{account.name}</span><span className="block truncate text-[11px] text-muted-foreground">{account.email}</span></span><ChevronRight className="size-4" /></button>)}<p className="max-w-md text-xs leading-relaxed text-muted-foreground">Accounts you signed in with on this device. Use the form below for a different account.</p></div> : null}
+        <div className="space-y-3" role="group" aria-label="Sign-in options">
+          <div className="inline-grid grid-cols-2 rounded-lg bg-muted p-1" role="group" aria-label="Sign-in identifier">
             {[{ value: "email", label: "Email" }, { value: "phone", label: "Phone" }].map((item) => <button key={item.value} type="button" disabled={busy} aria-pressed={method.startsWith(item.value)} onClick={() => setMethod(`${item.value}-${passwordMethod ? "password" : "otp"}` as Method)} className={cn("rounded-md px-3 py-2 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50", (method.startsWith(item.value) ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground"))}>{item.label}</button>)}
           </div>
-          <div className="grid grid-cols-2 rounded-lg bg-muted p-1" role="group" aria-label="Sign-in method">
+          {canUseOtp ? <div className="inline-grid grid-cols-2 rounded-lg bg-muted p-1" role="group" aria-label="Sign-in method">
             {[{ value: "password", label: "Password" }, { value: "otp", label: "One-time code" }].map((item) => <button key={item.value} type="button" disabled={busy} aria-pressed={method.endsWith(item.value)} onClick={() => setMethod(`${method.startsWith("phone") ? "phone" : "email"}-${item.value}` as Method)} className={cn("rounded-md px-3 py-2 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50", (method.endsWith(item.value) ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground"))}>{item.label}</button>)}
-          </div>
+          </div> : null}
         </div>
       </> : null}
 
@@ -194,7 +208,7 @@ export function AuthPanel({ next, onDone, initialMode = "login", initialEmail, i
           <div className="space-y-1"><Label htmlFor={`${id}-name`}>Your name <span className="font-normal text-muted-foreground">(required)</span></Label><Input id={`${id}-name`} value={name} onChange={(event) => setName(event.target.value)} autoComplete="name" required disabled={busy} /></div>
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1"><Label htmlFor={`${id}-email`}>Email <span className="font-normal text-muted-foreground">(required)</span></Label><Input id={`${id}-email`} type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" placeholder="you@example.com" required disabled={busy} /></div>
-            <div className="space-y-1"><Label htmlFor={`${id}-phone`}>Phone <span className="font-normal text-muted-foreground">(required)</span></Label><Input id={`${id}-phone`} type="tel" value={phone} onChange={(event) => setPhone(event.target.value)} autoComplete="tel" placeholder="+880 1XXX-XXXXXX" aria-describedby={`${id}-phone-help`} required disabled={busy} /></div>
+            <div className="space-y-1"><Label htmlFor={`${id}-phone`}>Phone <span className="font-normal text-muted-foreground">(required)</span></Label><InternationalPhoneInput id={`${id}-phone`} value={phone} onChange={setPhone} disabled={busy} /><p id={`${id}-phone-help`} className="text-xs text-muted-foreground">Include your country code.</p></div>
           </div>
           <p id={`${id}-phone-help`} className="text-xs text-muted-foreground">Include your country code, starting with +.</p>
           <div className="grid gap-3 sm:grid-cols-2">
@@ -212,7 +226,7 @@ export function AuthPanel({ next, onDone, initialMode = "login", initialEmail, i
 
       {error && <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-xs text-destructive">{error}</p>}
       <Button type="submit" className="w-full rounded-full" disabled={busy || (step === "code" ? code.length !== 6 : isRegister ? !name.trim() || !email.trim() || !phone.trim() || !password || !passwordConfirmation : !(phoneMethod ? phone.trim() : email.trim()) || (passwordMethod && !password))}>
-        {busy ? <Loader2 className="size-4 animate-spin" aria-hidden /> : passwordMethod || step === "code" ? <KeyRound className="size-4" aria-hidden /> : <Send className="size-4" aria-hidden />}
+        {busy ? <Loader2 className="size-4 animate-spin" aria-hidden /> : step === "code" ? <KeyRound className="size-4" aria-hidden /> : passwordMethod ? null : <Send className="size-4" aria-hidden />}
         {busy ? "Please wait…" : step === "code" ? isRegister ? "Verify & create account" : "Verify & sign in" : passwordMethod ? "Sign in" : isRegister ? "Email me an activation code" : phoneMethod ? "Text me a sign-in code" : "Email me a sign-in code"}
       </Button>
     </form>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { BrandMark } from "./brand-mark";
@@ -19,6 +19,11 @@ const AuthPanel = dynamic(() => import("./auth-panel").then((module) => module.A
 export function AuthModal() {
   const router = useRouter();
   const { open, mode, intent, email, closeModal, openAuth } = useAuthModal();
+  const [otpReady, setOtpReady] = useState(false);
+
+  useEffect(() => {
+    fetch("/api/auth/availability", { cache: "no-store" }).then((response) => response.ok ? response.json() : null).then((value) => setOtpReady(value?.otpReady === true)).catch(() => setOtpReady(false));
+  }, []);
 
   useEffect(() => {
     const handler = () => openAuth({ mode: "login" });
@@ -50,6 +55,7 @@ export function AuthModal() {
           initialMode={mode}
           initialEmail={email ?? undefined}
           intent={intent}
+          otpReady={otpReady}
           onDone={done}
         />
       </DialogContent>

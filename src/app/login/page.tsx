@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { KeyRound, LifeBuoy } from "lucide-react";
 import { AuthPanel } from "@/components/site/auth-panel";
 import { getCurrentUser } from "@/lib/auth";
+import { getEmailReadiness } from "@/lib/email";
 import { BrandMark } from "@/components/site/brand-mark";
 
 export const metadata: Metadata = {
@@ -16,6 +17,7 @@ export const metadata: Metadata = {
 export default async function LoginPage() {
   const user = await getCurrentUser();
   if (user) redirect("/me/activity");
+  const emailReadiness = await getEmailReadiness();
 
   return (
     <SiteFrame><div className="mx-auto flex min-h-[60vh] w-full max-w-md flex-col justify-center py-10">
@@ -31,7 +33,7 @@ export default async function LoginPage() {
           Choose email or phone, then use a one-time code or password.
         </p>
         <Suspense>
-          <AuthPanel initialMode="login" />
+          <AuthPanel initialMode="login" otpReady={emailReadiness.configured} />
         </Suspense>
       </div>
       <p className="mt-4 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-center text-[11px] text-muted-foreground">

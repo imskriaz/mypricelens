@@ -34,6 +34,22 @@ export async function signInWithPassword(identifier: string, password: string, o
   return { ok: true as const, user: toSessionUser(user) };
 }
 
+/** Create a password account when one-time-code delivery is unavailable. */
+export async function registerWithPassword(identifier: string, password: string) {
+  const raw = identifier.trim();
+  const phone = normalizePhone(raw);
+  const email = raw.includes("@") ? raw.toLowerCase() : phone ? `phone-${phone.slice(1)}@accounts.mypricelens.invalid` : "";
+  if ((!phone && !/^\S+@\S+\.\S+$/.test(email)) || password.length < 6 || password.length > 256) {
+    return { ok: false as const, error: "Enter a valid email or international phone number and a password of at least 6 characters", status: 400 };
+  }
+  const existing = phone ? await findPhoneUser(phone) : await db.user.findUnique({ where: { email } });
+  if (existing) return { ok: false as const, error: "An account already exists for these details. Sign in instead.", status: 409 };
+  const name = phone ? "MyPriceLens member" : email.split("@")[0].replace(/[._-]+/g, " ").replace(/\b\w/g, (ch) => ch.toUpperCase());
+  const user = await db.user.create({ data: { email, phone: phone ?? null, name, role: "USER", roles: JSON.stringify(["USER"]), handle: await uniqueHandle(name), passwordHash: await hashPassword(password) } });
+  await createSession(user.id);
+  return { ok: true as const, user: toSessionUser(user), created: true };
+}
+
 function tokenHash(token: string): string {
   return createHash("sha256").update(token).digest("hex");
 }
