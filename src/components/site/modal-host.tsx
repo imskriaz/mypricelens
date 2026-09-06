@@ -4,6 +4,7 @@
 // ticket, feedback, ad contact, service request). Mounted in the country
 // layout so every page can open them via useUiModal() without navigating away.
 import { useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
@@ -29,14 +30,20 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
-import { SubmitSourceForm } from "./submit-source-form";
-import { NewTicketForm } from "./support-view";
-import { FeedbackForm } from "./feedback-form";
 import { useUiModal } from "./modal-store";
-import { CommunityPostForm } from "./community-post-form";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { providerTypeMeta, resolveProviderType, type ProviderType } from "@/lib/provider-meta";
 import type { ActivityActor } from "@/lib/activity-social";
+
+function FormLoading() {
+  return <p role="status" className="py-6 text-center text-sm text-muted-foreground">Loading form…</p>;
+}
+
+// DialogContent mounts only while open, so each form is downloaded on demand.
+const SubmitSourceForm = dynamic(() => import("./submit-source-form").then((module) => module.SubmitSourceForm), { loading: FormLoading });
+const NewTicketForm = dynamic(() => import("./support-view").then((module) => module.NewTicketForm), { loading: FormLoading });
+const FeedbackForm = dynamic(() => import("./feedback-form").then((module) => module.FeedbackForm), { loading: FormLoading });
+const CommunityPostForm = dynamic(() => import("./community-post-form").then((module) => module.CommunityPostForm), { loading: FormLoading });
 
 type Props = {
   countries: { slug: string; name: string; flag: string }[];

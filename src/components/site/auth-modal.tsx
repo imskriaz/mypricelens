@@ -1,13 +1,17 @@
 "use client";
 
 import { useEffect } from "react";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { BrandMark } from "./brand-mark";
 import {
   Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
 import { useAuthModal } from "./auth-store";
-import { AuthPanel } from "./auth-panel";
+
+const AuthPanel = dynamic(() => import("./auth-panel").then((module) => module.AuthPanel), {
+  loading: () => <p role="status" className="py-6 text-center text-sm text-muted-foreground">Loading sign in…</p>,
+});
 
 // Global staged sign-in modal, reachable from any screen.
 // The /login URL still works and renders the same panel full-page.

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
@@ -94,25 +94,52 @@ function NotificationsBell() {
   const [unread, setUnread] = useState(0);
   const [open, setOpen] = useState(false);
   const [signedIn, setSignedIn] = useState(false);
+  const request = useRef<AbortController | null>(null);
 
-  const load = async () => {
+  const load = useCallback(async () => {
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
     try {
-      const res = await fetch("/api/notifications");
+      const res = await fetch("/api/notifications", { signal: controller.signal });
+      if (!res.ok) return;
       const json = await res.json();
+      if (controller.signal.aborted) return;
       setSignedIn(Boolean(json.signedIn));
       setItems(json.items ?? []);
       setUnread(json.unread ?? 0);
     } catch { /* ignore */ }
-  };
+  }, []);
 
   useEffect(() => {
-    const t = setTimeout(load, 0);
-    const iv = setInterval(load, 60_000);
-    return () => {
-      clearTimeout(t);
-      clearInterval(iv);
+    // The bell is desktop-only. Do no polling while it cannot be seen, and
+    // schedule after completion so slow responses never stack up requests.
+    const desktop = window.matchMedia("(min-width: 64rem)");
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let generation = 0;
+    const visible = () => document.visibilityState === "visible" && desktop.matches;
+    const sync = () => {
+      const current = ++generation;
+      clearTimeout(timer);
+      request.current?.abort();
+      if (!visible()) return;
+      const poll = async () => {
+        await load();
+        if (current === generation && visible()) timer = setTimeout(poll, 60_000);
+      };
+      timer = setTimeout(poll, 0);
     };
-  }, []);
+    document.addEventListener("visibilitychange", sync);
+    desktop.addEventListener("change", sync);
+    sync();
+    return () => {
+      ++generation;
+      clearTimeout(timer);
+      request.current?.abort();
+      document.removeEventListener("visibilitychange", sync);
+      desktop.removeEventListener("change", sync);
+    };
+  }, [load]);
 
   const markAll = async () => {
     await fetch("/api/notifications", {
@@ -754,7 +781,7 @@ export function Header({
         </Link>
 
         {/* notifications */}
-        <div className="hidden lg:block"><NotificationsBell /></div>
+        <div className="hidden lg:block">{user ? <NotificationsBell /> : null}</div>
 
         {/* theme */}
         <DropdownMenu>

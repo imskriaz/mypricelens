@@ -3,25 +3,20 @@
 // returned SEPARATELY. They are never merged into one number.
 import { db } from "./db";
 import { addDays, dayKey } from "./format";
-import { invalidateCachePrefix } from "./cache";
+import { cache as sharedCache, invalidateCachePrefix } from "./cache";
 import { fmtUnitPrice } from "./units";
 import { isPublishedPriceFresh, PUBLISHED_PRICE_SOURCES } from "./price-provenance";
 
 // ---------------------------------------------------------------------------
 // Cache (30s TTL, invalidated on writes)
 // ---------------------------------------------------------------------------
-const cache = new Map<string, { data: unknown; expires: number }>();
 export function invalidateMarketCache() {
-  cache.clear();
+  invalidateCachePrefix("market:");
   invalidateCachePrefix("metamap:"); // meta map follows catalog writes too
   invalidateCachePrefix("trust:");
 }
 async function cached<T>(key: string, fn: () => Promise<T>, ttlMs = 30_000): Promise<T> {
-  const hit = cache.get(key);
-  if (hit && hit.expires > Date.now()) return hit.data as T;
-  const data = await fn();
-  cache.set(key, { data, expires: Date.now() + ttlMs });
-  return data;
+  return sharedCache(`market:${key}`, fn, ttlMs);
 }
 
 // ---------------------------------------------------------------------------
@@ -168,6 +163,7 @@ type CountryData = {
     note: string | null;
     createdAt: Date;
   }[];
+  reportsByProduct: Map<string, CountryData["reports"]>;
   shops: ShopBrief[];
   axis: string[]; // last 30 day keys ascending
   viewsByProduct: Map<string, { views: number; linkOpens: number }>; // impression matrix
@@ -192,6 +188,7 @@ async function loadCountryData(countryId: string): Promise<CountryData> {
             recordedAt: { gte: since },
             source: { in: [...PUBLISHED_PRICE_SOURCES] },
           },
+          select: { listingId: true, recordedAt: true, price: true, inStock: true },
           orderBy: { recordedAt: "asc" },
         })
       : [];
@@ -213,9 +210,8 @@ async function loadCountryData(countryId: string): Promise<CountryData> {
       if (!agg) continue;
       const k = dayKey(r.recordedAt);
       agg.series.set(k, { price: r.price, inStock: r.inStock });
-      agg.days.push(k);
     }
-    for (const agg of byListing.values()) agg.days = [...new Set(agg.days)].sort();
+    for (const agg of byListing.values()) agg.days = [...agg.series.keys()].sort();
 
     const productsMap = new Map<string, ProductAgg>();
     const shopsMap = new Map<string, ShopBrief>();
@@ -279,13 +275,24 @@ async function loadCountryData(countryId: string): Promise<CountryData> {
     today.setUTCHours(0, 0, 0, 0);
     for (let i = 29; i >= 0; i--) axis.push(dayKey(addDays(today, -i)));
 
+    const reportRows = reports.map((r) => ({
+      id: r.id, productId: r.productId, userId: r.userId, userName: r.user.name,
+      shopId: r.shopId, price: r.price, note: r.note, createdAt: r.createdAt,
+      channel: r.channel, storeName: r.storeName, location: r.location,
+    }));
+    // Index references once per load instead of scanning every country's report
+    // for every card. Preserve report ordering for consensus tie-breaks.
+    const reportsByProduct = new Map<string, CountryData["reports"]>();
+    for (const report of reportRows) {
+      const productReports = reportsByProduct.get(report.productId);
+      if (productReports) productReports.push(report);
+      else reportsByProduct.set(report.productId, [report]);
+    }
+
     return {
       products: [...productsMap.values()],
-      reports: reports.map((r) => ({
-        id: r.id, productId: r.productId, userId: r.userId, userName: r.user.name,
-        shopId: r.shopId, price: r.price, note: r.note, createdAt: r.createdAt,
-        channel: r.channel, storeName: r.storeName, location: r.location,
-      })),
+      reports: reportRows,
+      reportsByProduct,
       shops: [...shopsMap.values()],
       axis,
       viewsByProduct,
@@ -334,22 +341,24 @@ function bestSeriesFor(product: ProductAgg, axis: string[]): { d: string; v: num
 
 function consensusFor(
   reports: CountryData["reports"],
-  productId: string,
   windowDays: number
 ): Consensus {
   const cutoff = Date.now() - windowDays * 24 * 3600 * 1000;
-  const rows = reports.filter(
-    (r) => r.productId === productId && r.createdAt.getTime() >= cutoff
-  );
-  if (!rows.length) return null;
   const counts = new Map<number, { count: number; last: number }>();
-  for (const r of rows) {
+  const reporters = new Set<string>();
+  let lastAt = -Infinity;
+  for (const r of reports) {
+    const createdAt = r.createdAt.getTime();
+    if (createdAt < cutoff) continue;
+    reporters.add(r.userId);
+    lastAt = Math.max(lastAt, createdAt);
     const key = Math.round(r.price);
     const cur = counts.get(key) ?? { count: 0, last: 0 };
     cur.count += 1;
-    cur.last = Math.max(cur.last, r.createdAt.getTime());
+    cur.last = Math.max(cur.last, createdAt);
     counts.set(key, cur);
   }
+  if (!counts.size) return null;
   let mode = 0;
   let bestStat = { count: -1, last: -1 };
   for (const [price, stat] of counts) {
@@ -364,8 +373,8 @@ function consensusFor(
   return {
     price: mode,
     count: bestStat.count,
-    reporters: new Set(rows.map((r) => r.userId)).size,
-    lastAt: new Date(Math.max(...rows.map((r) => r.createdAt.getTime()))).toISOString(),
+    reporters: reporters.size,
+    lastAt: new Date(lastAt).toISOString(),
   };
 }
 
@@ -440,7 +449,7 @@ function toCard(
     low30,
     high30,
     spark: series.slice(-30),
-    consensus: consensusFor(data.reports, product.id, windowDays),
+    consensus: consensusFor(data.reportsByProduct.get(product.id) ?? [], windowDays),
     views: data.viewsByProduct.get(product.id)?.views ?? null,
   };
 }
@@ -471,16 +480,14 @@ export async function getProductCards(
 ): Promise<{ items: ProductCard[]; total: number; page: number; perPage: number }> {
   const data = await loadCountryData(country.id);
   const axis = data.axis;
-  // shop filter runs on the raw aggregate (needs listings) before card mapping
+  // Apply catalog-only filters before computing price series and consensus.
   let aggItems = data.products.filter((p) => p.status === "ACTIVE");
   if (query.shop) {
     aggItems = aggItems.filter((p) => p.listings.some((l) => l.shop.slug === query.shop));
   }
-  let items = aggItems.map((p) => toCard(p, data, axis, consensusWindow, country.currencySymbol));
-
   const q = (query.q ?? "").trim().toLowerCase();
   if (q) {
-    items = items.filter(
+    aggItems = aggItems.filter(
       (p) =>
         p.name.toLowerCase().includes(q) ||
         (p.brand ?? "").toLowerCase().includes(q) ||
@@ -491,23 +498,24 @@ export async function getProductCards(
   // category filter matches the TOP-LEVEL slug — a product inside any
   // subcategory of that category is included
   if (query.category) {
-    items = items.filter(
+    aggItems = aggItems.filter(
       (p) => p.categorySlug === query.category || p.subSlug === query.category
     );
   }
   if (query.sub) {
-    items = items.filter((p) => (p.subSlug ?? p.categorySlug) === query.sub);
+    aggItems = aggItems.filter((p) => (p.subSlug ?? p.categorySlug) === query.sub);
   }
-  if (query.inStock) items = items.filter((p) => p.bestInStock);
-  if (query.hasCommunity) items = items.filter((p) => p.consensus);
   // meta-map facets — brand / unit / price range work TOGETHER with category
   if (query.brand) {
     const b = query.brand.toLowerCase();
-    items = items.filter((p) => (p.brand ?? "").toLowerCase() === b);
+    aggItems = aggItems.filter((p) => (p.brand ?? "").toLowerCase() === b);
   }
   if (query.unit) {
-    items = items.filter((p) => p.unit === query.unit);
+    aggItems = aggItems.filter((p) => p.unit === query.unit);
   }
+  let items = aggItems.map((p) => toCard(p, data, axis, consensusWindow, country.currencySymbol));
+  if (query.inStock) items = items.filter((p) => p.bestInStock);
+  if (query.hasCommunity) items = items.filter((p) => p.consensus);
   if (query.minPrice != null) items = items.filter((p) => p.bestPrice != null && p.bestPrice >= query.minPrice!);
   if (query.maxPrice != null) items = items.filter((p) => p.bestPrice != null && p.bestPrice <= query.maxPrice!);
 
@@ -776,7 +784,7 @@ export async function getProductDetail(
 
   const card = toCard(product, data, axis, consensusWindow, country.currencySymbol);
 
-  const productReports = data.reports.filter((r) => r.productId === product.id);
+  const productReports = data.reportsByProduct.get(product.id) ?? [];
   const shopById = new Map(data.shops.map((s) => [s.id, s]));
   const trust = await getReporterTrust(country);
   const reports: ReportRow[] = productReports.slice(0, 12).map((r) => ({
@@ -818,12 +826,16 @@ export async function getProductDetail(
     : null;
 
   // impression matrix + watch state
-  const [metricRow, favRows] = await Promise.all([
+  const [metricRow, watchers, viewerFav] = await Promise.all([
     db.productMetric.findUnique({ where: { productId: product.id } }),
-    db.favorite.findMany({ where: { productId: product.id }, select: { userId: true, targetPrice: true } }),
+    db.favorite.count({ where: { productId: product.id } }),
+    viewerId
+      ? db.favorite.findUnique({
+          where: { userId_productId: { userId: viewerId, productId: product.id } },
+          select: { targetPrice: true },
+        })
+      : null,
   ]);
-  const watchers = favRows.length;
-  const viewerFav = viewerId ? favRows.find((f) => f.userId === viewerId) : undefined;
   const isWatched = Boolean(viewerFav);
   const viewerTarget = viewerFav?.targetPrice ?? null;
 
@@ -2031,11 +2043,9 @@ export async function getCartSummary(country: CountryRow, slugs: string[]): Prom
 
   // delivery info per shop id
   const deliveryByShop = new Map<string, DeliveryInfo>();
-  for (const p of data.products) {
-    for (const l of p.listings) {
-      const d = toDelivery(l.shop);
-      if (d) deliveryByShop.set(l.shop.id, d);
-    }
+  for (const shop of data.shops) {
+    const delivery = toDelivery(shop);
+    if (delivery) deliveryByShop.set(shop.id, delivery);
   }
 
   const shopTotals: CartSummary["shopTotals"] = [...shopAgg.values()]

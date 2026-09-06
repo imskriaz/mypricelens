@@ -1,33 +1,54 @@
-// Tiny shared in-memory TTL cache used by data libs (meta map, market, …).
-const store = new Map<string, { data: unknown; expires: number }>();
-// Keep one in-flight loader per key so concurrent requests during a cold cache
-// miss do not fan out identical database queries.
-const pending = new Map<string, Promise<unknown>>();
+// Process-local, bounded TTL cache. Entries include in-flight work so eviction
+// and write invalidation also fence off loaders that finish after a write.
+export function createTtlCache(maxEntries = 128, now: () => number = Date.now) {
+  if (!Number.isInteger(maxEntries) || maxEntries < 1) throw new Error("Invalid cache capacity");
+  type Entry = { promise: Promise<unknown>; expires: number };
+  const entries = new Map<string, Entry>();
 
-export async function cache<T>(key: string, fn: () => Promise<T>, ttlMs = 30_000): Promise<T> {
-  const hit = store.get(key);
-  if (hit && hit.expires > Date.now()) return hit.data as T;
+  function sweep() {
+    const time = now();
+    for (const [key, entry] of entries) {
+      if (entry.expires <= time) entries.delete(key);
+    }
+  }
 
-  const existing = pending.get(key);
-  if (existing) return existing as Promise<T>;
-
-  const load = fn()
-    .then((data) => {
-      store.set(key, { data, expires: Date.now() + ttlMs });
+  function get<T>(key: string, fn: () => Promise<T>, ttlMs = 30_000): Promise<T> {
+    sweep();
+    const hit = entries.get(key);
+    if (hit) {
+      // Refresh recency without extending freshness.
+      entries.delete(key);
+      entries.set(key, hit);
+      return hit.promise as Promise<T>;
+    }
+    while (entries.size >= maxEntries) entries.delete(entries.keys().next().value!);
+    const entry: Entry = { promise: Promise.resolve(), expires: Infinity };
+    entry.promise = Promise.resolve().then(fn).then((data) => {
+      if (entries.get(key) === entry) {
+        if (ttlMs > 0) entry.expires = now() + ttlMs;
+        else entries.delete(key);
+      }
       return data;
-    })
-    .finally(() => {
-      pending.delete(key);
+    }, (error: unknown) => {
+      if (entries.get(key) === entry) entries.delete(key);
+      throw error;
     });
-  pending.set(key, load);
-  return load;
+    entries.set(key, entry);
+    return entry.promise as Promise<T>;
+  }
+
+  function invalidatePrefix(prefix: string) {
+    for (const key of entries.keys()) {
+      if (key.startsWith(prefix)) entries.delete(key);
+    }
+  }
+
+  return { get, invalidatePrefix, sweep, get size() { return entries.size; } };
 }
 
-export function invalidateCachePrefix(prefix: string) {
-  for (const key of [...store.keys()]) {
-    if (key.startsWith(prefix)) store.delete(key);
-  }
-  for (const key of [...pending.keys()]) {
-    if (key.startsWith(prefix)) pending.delete(key);
-  }
-}
+const shared = createTtlCache();
+// Reclaim idle expired values as well as expiring them on the next read.
+// One unreferenced timer does not prevent scripts or the server from exiting.
+setInterval(shared.sweep, 30_000).unref();
+export const cache = shared.get;
+export const invalidateCachePrefix = shared.invalidatePrefix;

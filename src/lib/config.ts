@@ -91,23 +91,24 @@ export function redactSecretConfig(config: SiteConfigMap): SiteConfigMap {
 }
 
 export async function getSiteConfig(): Promise<SiteConfigMap> {
-  return cache("site-config", () => loadSiteConfig(), 30_000);
+  try {
+    // Callers receive their own map; failed DB reads must not cache defaults.
+    return { ...await cache("site-config", loadSiteConfig, 30_000) };
+  } catch {
+    return Object.fromEntries(CONFIG_DEFS.map((def) => [def.key, def.default]));
+  }
 }
 
 async function loadSiteConfig(): Promise<SiteConfigMap> {
   const map: SiteConfigMap = {};
   for (const def of CONFIG_DEFS) map[def.key] = def.default;
-  try {
-    const rows = await db.siteConfig.findMany();
-    for (const row of rows) {
-      const def = CONFIG_DEFS.find((d) => d.key === row.key);
-      if (!def) continue;
-      if (def.type === "boolean") map[row.key] = row.value === "true";
-      else if (def.type === "number") map[row.key] = Number(row.value);
-      else map[row.key] = row.value;
-    }
-  } catch {
-    // DB not ready — fall back to defaults
+  const rows = await db.siteConfig.findMany();
+  for (const row of rows) {
+    const def = CONFIG_DEFS.find((d) => d.key === row.key);
+    if (!def) continue;
+    if (def.type === "boolean") map[row.key] = row.value === "true";
+    else if (def.type === "number") map[row.key] = Number(row.value);
+    else map[row.key] = row.value;
   }
   return map;
 }
@@ -202,4 +203,5 @@ export async function seedConfigIfEmpty(): Promise<void> {
       },
     });
   }
+  invalidateCachePrefix("site-config");
 }
