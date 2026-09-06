@@ -1,7 +1,11 @@
 "use client";
 
+import { useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowDownRight, ArrowUpRight, CalendarDays, CalendarRange, Minus, Sunrise } from "lucide-react";
+import { ArrowDownRight, ArrowUpRight, CalendarDays, ChevronDown, Minus } from "lucide-react";
+import type { DateRange } from "react-day-picker";
+import { Calendar } from "@/components/ui/calendar";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { fmtDateFull } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -32,6 +36,26 @@ export function ChangesFilters({
 }) {
   const router = useRouter();
   const params = useSearchParams();
+  const [calendarOpen, setCalendarOpen] = useState(false);
+  const [rangeAnchor, setRangeAnchor] = useState<Date | undefined>();
+
+  const dateFromKey = (key: string) => {
+    const [year, month, day] = key.split("-").map(Number);
+    return new Date(year, month - 1, day);
+  };
+
+  const keyFromDate = (value: Date) => {
+    const year = value.getFullYear();
+    const month = String(value.getMonth() + 1).padStart(2, "0");
+    const day = String(value.getDate()).padStart(2, "0");
+    return `${year}-${month}-${day}`;
+  };
+
+  const selectedRange: DateRange = {
+    from: dateFromKey(mode === "range" ? from : date),
+    to: mode === "range" ? dateFromKey(to) : undefined,
+  };
+  const [draftRange, setDraftRange] = useState<DateRange | undefined>(selectedRange);
 
   const push = (patch: Record<string, string | null>) => {
     const next = new URLSearchParams(params.toString());
@@ -44,13 +68,53 @@ export function ChangesFilters({
   };
 
   const sorted = [...dates].sort();
+  const availableDates = new Set(dates);
+  const firstAvailable = sorted[0] ? dateFromKey(sorted[0]) : undefined;
+  const lastAvailable = sorted.at(-1) ? dateFromKey(sorted.at(-1)!) : undefined;
+  const dateLabel = mode === "range"
+    ? `${fmtDateFull(from)} – ${fmtDateFull(to)}`
+    : fmtDateFull(date);
+
+  const applyDateSelection = () => {
+    if (!draftRange?.from) return;
+    const start = keyFromDate(draftRange.from);
+    const end = draftRange.to ? keyFromDate(draftRange.to) : undefined;
+
+    if (end && end !== start) {
+      push({ mode: "range", date: null, from: start, to: end });
+    } else {
+      push({ mode: null, date: start, from: null, to: null });
+    }
+    setCalendarOpen(false);
+  };
+
+  const handleDayClick = (candidate: Date) => {
+    if (!rangeAnchor) {
+      setRangeAnchor(candidate);
+      setDraftRange({ from: candidate });
+      return;
+    }
+
+    const anchorKey = keyFromDate(rangeAnchor);
+    const candidateKey = keyFromDate(candidate);
+    if (anchorKey === candidateKey) {
+      setDraftRange({ from: candidate });
+    } else {
+      setDraftRange(
+        anchorKey < candidateKey
+          ? { from: rangeAnchor, to: candidate }
+          : { from: candidate, to: rangeAnchor },
+      );
+    }
+    setRangeAnchor(undefined);
+  };
 
   return (
-    <div className="flex flex-wrap items-center gap-2 rounded-2xl border bg-card p-2 shadow-sm">
+    <div className="pl-scroll flex flex-nowrap items-center gap-2 overflow-x-auto rounded-2xl border bg-card p-2 shadow-sm">
       <select
         value={category}
         onChange={(e) => push({ category: e.target.value || null })}
-        className="h-9 min-w-36 max-w-full rounded-full border bg-background px-3 text-[12px] font-medium outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50"
+        className="h-9 min-w-36 shrink-0 rounded-full border bg-background px-3 text-[12px] font-medium outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50"
         aria-label="Filter by category"
       >
         <option value="">All categories</option>
@@ -59,71 +123,55 @@ export function ChangesFilters({
         ))}
       </select>
 
-      <div className="flex overflow-hidden rounded-full border bg-background p-0.5" role="group" aria-label="Comparison mode">
-        <button
-          type="button"
-          onClick={() => push({ mode: null, date: mode === "range" ? date : null, from: null, to: null })}
-          className={cn(
-            "flex items-center justify-center gap-1 rounded-full px-2.5 py-1.5 text-[11px] font-semibold",
-            mode === "day" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-accent"
-          )}
-          aria-pressed={mode === "day"}
-        >
-          <Sunrise className="size-3.5" /> Day
-        </button>
-        <button
-          type="button"
-          onClick={() => push({ mode: "range", date: null })}
-          className={cn(
-            "flex items-center justify-center gap-1 rounded-full px-2.5 py-1.5 text-[11px] font-semibold",
-            mode === "range" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-accent"
-          )}
-          aria-pressed={mode === "range"}
-        >
-          <CalendarRange className="size-3.5" /> Range
-        </button>
-      </div>
-
-      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
-        <CalendarDays className="ml-1 size-3.5 shrink-0 text-primary" aria-hidden />
-        {mode === "day" ? (
-          <select
-            value={date}
-            onChange={(e) => push({ date: e.target.value })}
-            className="h-9 min-w-40 max-w-full rounded-full border bg-background px-3 text-[12px] font-medium outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50"
-            aria-label="Pick date"
+      <Popover
+        open={calendarOpen}
+        onOpenChange={(open) => {
+          setCalendarOpen(open);
+          if (open) {
+            setDraftRange(selectedRange);
+            setRangeAnchor(undefined);
+          }
+        }}
+      >
+        <PopoverTrigger asChild>
+          <button
+            type="button"
+            className="flex h-9 min-w-52 flex-1 items-center gap-2 rounded-full border bg-background px-3 text-left text-[12px] font-medium outline-none hover:bg-accent focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50"
+            aria-label={`Choose date or date range. Current selection: ${dateLabel}`}
           >
-            {dates.slice(0, 30).map((d) => (
-              <option key={d} value={d}>{fmtDateFull(d)}</option>
-            ))}
-          </select>
-        ) : (
-          <div className="flex max-w-full flex-wrap items-center gap-1 rounded-full border bg-background pl-2.5 pr-1.5">
-            <span className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">from</span>
-            <select
-              value={from}
-              onChange={(e) => push({ from: e.target.value })}
-              className="h-7 max-w-[34vw] rounded-md bg-background px-1 text-[12px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-              aria-label="Range start date"
+            <CalendarDays className="size-3.5 shrink-0 text-primary" aria-hidden />
+            <span className="min-w-0 flex-1 truncate">{dateLabel}</span>
+            <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+          </button>
+        </PopoverTrigger>
+        <PopoverContent align="start" className="w-auto max-w-[calc(100vw-2rem)] p-0">
+          <Calendar
+            mode="range"
+            selected={draftRange}
+            onDayClick={handleDayClick}
+            defaultMonth={draftRange?.to ?? draftRange?.from ?? lastAvailable}
+            startMonth={firstAvailable}
+            endMonth={lastAvailable}
+            disabled={(candidate) => !availableDates.has(keyFromDate(candidate))}
+            aria-label="Choose one date or a date range"
+          />
+          <div className="flex items-center justify-between gap-3 border-t p-3">
+            <span className="text-[11px] text-muted-foreground">
+              {draftRange?.from && draftRange.to && keyFromDate(draftRange.from) !== keyFromDate(draftRange.to)
+                ? "Date range"
+                : "Single date"}
+            </span>
+            <button
+              type="button"
+              onClick={applyDateSelection}
+              disabled={!draftRange?.from}
+              className="h-8 rounded-full bg-primary px-3 text-[11px] font-semibold text-primary-foreground outline-none hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50"
             >
-              {sorted.map((d) => (
-                <option key={d} value={d}>{fmtDateFull(d)}</option>
-              ))}
-            </select>
-            <span className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">to</span>
-            <select
-              value={to}
-              onChange={(e) => push({ to: e.target.value })}
-              className="h-7 max-w-[34vw] rounded-md bg-background px-1 text-[12px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-              aria-label="Range end date"
-            >
-              {sorted.map((d) => (
-                <option key={d} value={d}>{fmtDateFull(d)}</option>
-              ))}
-            </select>
+              Apply
+            </button>
           </div>
-        )}
-      </div>
+        </PopoverContent>
+      </Popover>
 
       <div className="ml-auto flex shrink-0 overflow-hidden rounded-full border bg-background" role="group" aria-label="Price direction">
         {[

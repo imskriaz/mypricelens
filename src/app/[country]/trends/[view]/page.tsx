@@ -96,8 +96,8 @@ export default async function TrendsPage({ params, searchParams }: Params) {
           <h1 className="flex flex-wrap items-center gap-x-2 text-lg font-bold tracking-tight sm:text-xl">
             <CountryFlag flag={country.flag} code={country.code} slug={country.slug} /> Price changes
           </h1>
-          {/* ONE compact row: tabs left · comparing-the-latest right */}
-          <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+          {/* Desktop: tabs stay left while the filter and range picker sit right. */}
+          <div className="mt-2 flex min-w-0 flex-col gap-2 lg:flex-row lg:items-center lg:gap-3">
             <TrendTabs
               countrySlug={country.slug}
               tab="changes"
@@ -109,24 +109,25 @@ export default async function TrendsPage({ params, searchParams }: Params) {
                 category ? `category=${category}` : "",
               ].filter(Boolean).join("&")}
             />
-            <span className="flex min-w-0 items-center gap-1.5 rounded-full bg-muted/60 px-2.5 py-1 text-[11px] font-medium text-muted-foreground" title="What is being compared">
-              <LineChart className="size-3 shrink-0 text-primary" />
-              <span className="truncate">Comparing the latest · {rangeLabel}</span>
-            </span>
+            <div className="min-w-0 flex-1 lg:ml-auto">
+              <ChangesFilters
+                countrySlug={country.slug}
+                dates={data.availableDates}
+                date={data.date}
+                from={data.from}
+                to={data.to}
+                mode={mode}
+                dir={dir}
+                category={category}
+                categories={cats.map((x) => ({ slug: x.slug, name: x.name, emoji: x.emoji }))}
+              />
+            </div>
           </div>
+          <span className="mt-1 flex items-center justify-end gap-1.5 text-[11px] font-medium text-muted-foreground" title="What is being compared">
+            <LineChart className="size-3 shrink-0 text-primary" />
+            <span className="truncate">Comparing the latest · {rangeLabel}</span>
+          </span>
         </div>
-
-        <ChangesFilters
-          countrySlug={country.slug}
-          dates={data.availableDates}
-          date={data.date}
-          from={data.from}
-          to={data.to}
-          mode={mode}
-          dir={dir}
-          category={category}
-          categories={cats.map((x) => ({ slug: x.slug, name: x.name, emoji: x.emoji }))}
-        />
 
         <div className="grid grid-cols-3 gap-2.5">
           <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3 dark:border-emerald-900 dark:bg-emerald-950/30">
@@ -227,9 +228,9 @@ export default async function TrendsPage({ params, searchParams }: Params) {
       <div>
         <h1 className="flex items-center gap-2 text-lg font-bold tracking-tight sm:text-xl"><CountryFlag flag={country.flag} code={country.code} slug={country.slug} /> Market trends</h1>
         {/* ONE compact row: tabs left · comparing-the-latest right */}
-        <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+        <div className="mt-2 flex min-w-0 flex-nowrap items-center gap-2">
           <TrendTabs countrySlug={country.slug} tab="overview" />
-          <span className="flex min-w-0 items-center gap-1.5 rounded-full bg-muted/60 px-2.5 py-1 text-[11px] font-medium text-muted-foreground" title="Indexes are computed from daily best prices across every synced shop (first day = 100)">
+          <span className="ml-auto flex min-w-0 items-center gap-1.5 overflow-hidden rounded-full bg-muted/60 px-2.5 py-1 text-[11px] font-medium text-muted-foreground" title="Indexes are computed from daily best prices across every synced shop (first day = 100)">
             <Activity className="size-3 shrink-0 text-primary" />
             <span className="truncate">Comparing the latest · indexes (day 1 = 100)</span>
           </span>
