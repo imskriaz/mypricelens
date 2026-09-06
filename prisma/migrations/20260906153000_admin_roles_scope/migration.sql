@@ -10,3 +10,5 @@ CREATE UNIQUE INDEX "AdminCountry_userId_countryId_key" ON "AdminCountry"("userI
 CREATE INDEX "AdminCountry_countryId_idx" ON "AdminCountry"("countryId");
 ALTER TABLE "AdminCountry" ADD CONSTRAINT "AdminCountry_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 ALTER TABLE "AdminCountry" ADD CONSTRAINT "AdminCountry_countryId_fkey" FOREIGN KEY ("countryId") REFERENCES "Country"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+-- The seeded local operator is the initial global super admin.
+UPDATE "User" SET "role" = 'SUPER_ADMIN', "roles" = '["USER","SUPER_ADMIN","SHOP_OWNER","PRODUCER"]' WHERE "email" = 'admin@domain.com';
