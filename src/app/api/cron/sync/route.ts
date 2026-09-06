@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { runShopSync } from "@/lib/sync";
+import { runArticleHarvest } from "@/lib/articles";
 import { deliverQueuedEmails } from "@/lib/email";
 import { timingSafeEqual } from "node:crypto";
 
@@ -59,7 +60,8 @@ export async function GET(req: NextRequest) {
         : { ok: false, error: result.reason instanceof Error ? result.reason.message : "Sync failed" }),
     }));
     const email = await deliverQueuedEmails(25);
+    const articles = await runArticleHarvest();
 
-    return NextResponse.json({ ok: true, checked: shops.length, due: due.length, processed: results.length, results, email });
+    return NextResponse.json({ ok: true, checked: shops.length, due: due.length, processed: results.length, results, email, articles });
   } finally { running = false; }
 }

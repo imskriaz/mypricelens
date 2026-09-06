@@ -32,7 +32,7 @@ export function AuthPanel({ next, onDone, initialMode = "login", initialEmail, i
   const { toast } = useToast();
   const id = useId();
   const [mode, setMode] = useState<AuthMode>(initialMode);
-  const [step, setStep] = useState<"choose" | "details" | "code">(initialMode === "register" ? "details" : "choose");
+  const [step, setStep] = useState<"details" | "code">("details");
   const [method, setMethod] = useState<Method>("email-otp");
   const [email, setEmail] = useState(initialEmail ?? "");
   const [phone, setPhone] = useState("");
@@ -70,13 +70,13 @@ export function AuthPanel({ next, onDone, initialMode = "login", initialEmail, i
   }
 
   useEffect(() => {
-    panel.current?.querySelector<HTMLElement>(step === "choose" ? "[data-auth-method]" : "input")?.focus();
+    panel.current?.querySelector<HTMLElement>("input")?.focus();
   }, [step, mode, method]);
 
   function reset(nextMode: AuthMode) {
     if (pending.current) return;
     setMode(nextMode);
-    setStep(nextMode === "register" ? "details" : "choose");
+    setStep("details");
     setMethod("email-otp");
     setCode("");
     setPassword("");
@@ -172,21 +172,21 @@ export function AuthPanel({ next, onDone, initialMode = "login", initialEmail, i
       </button>)}
     </div>}
 
-    {step === "choose" ? <div className="space-y-3">
-      {savedAccounts.length ? <div className="space-y-2"><p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Continue as</p>{savedAccounts.map((account) => <button key={account.email} type="button" onClick={() => { setEmail(account.email); setMethod("email-password"); setError(""); setStep("details"); }} className="flex w-full items-center gap-3 rounded-xl border p-2.5 text-left hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><span className="flex size-9 items-center justify-center rounded-full bg-primary/10 text-sm font-bold text-primary">{account.name.slice(0, 2).toUpperCase()}</span><span className="min-w-0 flex-1"><span className="block truncate text-sm font-semibold">{account.name}</span><span className="block truncate text-[11px] text-muted-foreground">{account.email}</span></span><ChevronRight className="size-4 text-muted-foreground" /></button>)}</div> : null}
-      <p className="text-xs text-muted-foreground">Accounts you signed in with on this device. Use the form below for a different account.</p>
-      <div className="space-y-2 rounded-xl border bg-muted/30 p-2">
-        <div className="grid grid-cols-2 rounded-lg bg-muted p-1" role="group" aria-label="Sign-in identifier">
-          {[{ value: "email", label: "Email" }, { value: "phone", label: "Phone" }].map((item) => <button key={item.value} type="button" onClick={() => setMethod(item.value === "email" ? "email-otp" : "phone-otp")} className={cn("rounded-md px-3 py-2 text-xs font-semibold", (method.startsWith(item.value) ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground"))}>{item.label}</button>)}
+    <form onSubmit={step === "code" ? verify : submitDetails} className="space-y-3" aria-busy={busy}>
+      {step !== "code" && !isRegister ? <>
+        {savedAccounts.length ? <div className="space-y-2"><p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Continue as</p>{savedAccounts.map((account) => <button key={account.email} type="button" onClick={() => { setEmail(account.email); setMethod("email-password"); setError(""); }} className="flex w-full items-center gap-3 rounded-xl border p-2.5 text-left hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><span className="flex size-9 items-center justify-center rounded-full bg-primary/10 text-sm font-bold text-primary">{account.name.slice(0, 2).toUpperCase()}</span><span className="min-w-0 flex-1"><span className="block truncate text-sm font-semibold">{account.name}</span><span className="block truncate text-[11px] text-muted-foreground">{account.email}</span></span><ChevronRight className="size-4 text-muted-foreground" /></button>)}</div> : null}
+        <div className="space-y-2 rounded-xl border bg-muted/30 p-2">
+          <div className="grid grid-cols-2 rounded-lg bg-muted p-1" role="group" aria-label="Sign-in identifier">
+            {[{ value: "email", label: "Email" }, { value: "phone", label: "Phone" }].map((item) => <button key={item.value} type="button" disabled={busy} aria-pressed={method.startsWith(item.value)} onClick={() => setMethod(item.value === "email" ? "email-otp" : "phone-otp")} className={cn("rounded-md px-3 py-2 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50", (method.startsWith(item.value) ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground"))}>{item.label}</button>)}
+          </div>
+          <div className="grid grid-cols-2 rounded-lg bg-muted p-1" role="group" aria-label="Sign-in method">
+            {[{ value: "password", label: "Password" }, { value: "otp", label: "One-time code" }].map((item) => <button key={item.value} type="button" disabled={busy} aria-pressed={method.endsWith(item.value)} onClick={() => setMethod(`${method.startsWith("phone") ? "phone" : "email"}-${item.value}` as Method)} className={cn("rounded-md px-3 py-2 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50", (method.endsWith(item.value) ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground"))}>{item.label}</button>)}
+          </div>
         </div>
-        <div className="grid grid-cols-2 rounded-lg bg-muted p-1" role="group" aria-label="Sign-in method">
-          {[{ value: "password", label: "Password" }, { value: "otp", label: "One-time code" }].map((item) => <button key={item.value} type="button" onClick={() => setMethod(`${method.startsWith("phone") ? "phone" : "email"}-${item.value}` as Method)} className={cn("rounded-md px-3 py-2 text-xs font-semibold", (method.endsWith(item.value) ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground"))}>{item.label}</button>)}
-        </div>
-      </div>
-      <Button type="button" className="w-full rounded-full" onClick={() => { setError(""); setStep("details"); }}>Continue</Button>
-    </div> : <form onSubmit={step === "code" ? verify : submitDetails} className="space-y-3" aria-busy={busy}>
-      {!isRegister || step === "code" ? <Button type="button" variant="ghost" size="sm" disabled={busy} className="h-auto max-w-full justify-start px-0 text-xs text-muted-foreground" onClick={() => { setStep(step === "code" ? "details" : "choose"); setCode(""); setPassword(""); setPasswordConfirmation(""); setError(""); setDevelopmentCode(false); }}>
-        <ArrowLeft className="size-3 shrink-0" /> {step === "code" ? "Change sign-in details" : "Change sign-in method"}
+      </> : null}
+
+      {step === "code" ? <Button type="button" variant="ghost" size="sm" disabled={busy} className="h-auto max-w-full justify-start px-0 text-xs text-muted-foreground" onClick={() => { setStep("details"); setCode(""); setError(""); setDevelopmentCode(false); }}>
+        <ArrowLeft className="size-3 shrink-0" /> Change sign-in details
       </Button> : null}
 
       {step === "code" ? <>
@@ -222,6 +222,6 @@ export function AuthPanel({ next, onDone, initialMode = "login", initialEmail, i
         {busy ? <Loader2 className="size-4 animate-spin" aria-hidden /> : passwordMethod || step === "code" ? <KeyRound className="size-4" aria-hidden /> : <Send className="size-4" aria-hidden />}
         {busy ? "Please wait…" : step === "code" ? isRegister ? "Verify & create account" : "Verify & sign in" : passwordMethod ? "Sign in with password" : isRegister ? "Email me an activation code" : phoneMethod ? "Text me a sign-in code" : "Email me a sign-in code"}
       </Button>
-    </form>}
+    </form>
   </div>;
 }

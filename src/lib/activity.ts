@@ -28,7 +28,7 @@ export async function getPublicActivity(
   kinds?: PublicActivityItem["kind"][],
   focus?: { targetType: ActivityTargetType; targetId: string },
 ): Promise<PublicActivityItem[]> {
-  const [prices, reports, comments, products, providers, services, offers, posts] = await Promise.all([
+  const [prices, reports, comments, products, providers, services, offers, posts, articles] = await Promise.all([
     db.priceRecord.findMany({
       where: {
         source: { in: [...PUBLISHED_PRICE_SOURCES] },
@@ -92,6 +92,12 @@ export async function getPublicActivity(
       orderBy: { createdAt: "desc" },
       take: limit,
       include: { user: true, actorShop: { include: { country: { select: { slug: true } } } }, actorProvider: { include: { country: { select: { slug: true } } } } },
+    }),
+    db.harvestedArticle.findMany({
+      where: { status: "VISIBLE", source: { countryId, active: true } },
+      orderBy: { publishedAt: "desc" },
+      take: limit,
+      include: { source: true },
     }),
   ]);
 
@@ -231,9 +237,29 @@ export async function getPublicActivity(
       title: isArticle ? (row.title ?? "Community article") : "Shared a market update",
       detail: row.body,
       imageUrl: isArticle ? row.imageUrl : null,
-      href: `/${countrySlug}/activity?view=pulse#post-${row.id}`,
+      href: `/${countrySlug}/activity?view=articles#post-${row.id}`,
       emoji: actor.emoji,
       occurredAt: row.createdAt,
+      social: { comments: 0, reactions: { LIKE: 0, HELPFUL: 0, INSIGHTFUL: 0 }, viewerReactions: [] },
+    });
+  }
+
+  for (const row of articles) {
+    const actor = row.publisherName ?? row.source.name;
+    items.push({
+      id: `article-${row.id}`,
+      kind: "article",
+      targetType: "ARTICLE",
+      targetId: row.id,
+      actor,
+      actorHref: row.publisherUrl ?? row.source.homepageUrl,
+      title: row.title,
+      detail: row.summary ?? `Collected from ${row.source.name}`,
+      imageUrl: row.imageUrl,
+      proofHref: row.url,
+      href: row.url,
+      emoji: "📰",
+      occurredAt: row.publishedAt,
       social: { comments: 0, reactions: { LIKE: 0, HELPFUL: 0, INSIGHTFUL: 0 }, viewerReactions: [] },
     });
   }

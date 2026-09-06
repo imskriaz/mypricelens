@@ -92,12 +92,12 @@ async function readBounded(response: Response): Promise<string> {
   return new TextDecoder().decode(bytes);
 }
 
-async function fetchPage(start: URL, headers: Record<string, string>): Promise<{ url: URL; html: string; contentType: string }> {
+async function fetchPage(start: URL, headers: Record<string, string>, options: { allowFeeds?: boolean } = {}): Promise<{ url: URL; html: string; contentType: string }> {
   let url = start;
   for (let attempt = 0; attempt <= MAX_REDIRECTS; attempt++) {
     const response = await fetch(url, {
       redirect: "manual",
-      headers: { "user-agent": "MyPriceLensBot/1.0 (+https://pricelens.app)", accept: "text/html,application/xhtml+xml,application/json,text/plain;q=0.8", ...headers },
+      headers: { "user-agent": "MyPriceLensBot/1.0 (+https://pricelens.app)", accept: options.allowFeeds ? "application/rss+xml,application/atom+xml,application/xml,text/xml,application/xhtml+xml,text/html,application/json,text/plain;q=0.8" : "text/html,application/xhtml+xml,application/json,text/plain;q=0.8", ...headers },
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     });
     if (response.status >= 300 && response.status < 400) {
@@ -108,10 +108,18 @@ async function fetchPage(start: URL, headers: Record<string, string>): Promise<{
     }
     if (!response.ok) throw new Error(`Page returned HTTP ${response.status}`);
     const contentType = response.headers.get("content-type")?.toLowerCase() ?? "";
-    if (contentType && !/(html|xhtml|json|text\/plain)/.test(contentType)) throw new Error("Page is not an HTML or text document");
+    if (contentType && !(options.allowFeeds ? /(html|xhtml|json|xml|rss|atom|text\/plain)/.test(contentType) : /(html|xhtml|json|text\/plain)/.test(contentType))) throw new Error("Page is not an HTML or text document");
     return { url, html: await readBounded(response), contentType };
   }
   throw new Error("Could not fetch page");
+}
+
+/** Fetch a bounded public RSS/Atom document using the scraper's SSRF and
+ * redirect protections. Consumers should parse the returned text as XML. */
+export async function fetchPublicDocument(rawUrl: string): Promise<{ url: string; text: string; contentType: string }> {
+  const start = await safeUrl(rawUrl);
+  const fetched = await fetchPage(start, {}, { allowFeeds: true });
+  return { url: fetched.url.toString(), text: fetched.html, contentType: fetched.contentType };
 }
 
 function clean(value: string): string { return value.replace(/\s+/g, " ").trim(); }

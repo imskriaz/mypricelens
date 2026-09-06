@@ -65,7 +65,7 @@ export function CommunityPostForm({ country, signedIn, actors, onDone, kind = "P
       <Textarea
         value={body}
         onChange={(event) => setBody(event.target.value)}
-        maxLength={800}
+        maxLength={kind === "ARTICLE" ? 8000 : 800}
         rows={kind === "ARTICLE" ? 10 : 7}
         autoFocus={kind !== "ARTICLE"}
         placeholder={kind === "ARTICLE" ? "Write the article body, context, and what readers should know…" : "What changed in your market today? Share a price observation, local find, or useful context…"}

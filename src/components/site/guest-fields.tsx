@@ -16,10 +16,13 @@ export function GuestFields({
   guest,
   setGuest,
   idPrefix = "gf",
+  required = true,
 }: {
   guest: GuestState;
   setGuest: (g: GuestState) => void;
   idPrefix?: string;
+  /** Keep browser-native validation enabled unless the fields live in a hidden tab. */
+  required?: boolean;
 }) {
   const set = (k: keyof GuestState) => (e: React.ChangeEvent<HTMLInputElement>) =>
     setGuest({ ...guest, [k]: e.target.value });
@@ -37,7 +40,7 @@ export function GuestFields({
         <Label htmlFor={`${idPrefix}-email`}>Email *</Label>
         <div className="relative">
           <Mail className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-          <Input id={`${idPrefix}-email`} type="email" className="pl-8" placeholder="you@example.com" value={guest.email} onChange={set("email")} autoComplete="email" required />
+          <Input id={`${idPrefix}-email`} type="email" className="pl-8" placeholder="you@example.com" value={guest.email} onChange={set("email")} autoComplete="email" required={required} aria-required={required} />
         </div>
         <p className="text-[10px] text-muted-foreground">We&apos;ll send a one-time code before submitting.</p>
       </div>

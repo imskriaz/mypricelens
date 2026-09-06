@@ -36,7 +36,52 @@ model Country {
   offers         ProducerOffer[]
   providers      Provider[]
   communityPosts CommunityPost[]
+  articleSources ArticleSource[]
   createdAt      DateTime           @default(now())
+}
+
+// External article feeds are kept separate from user-authored CommunityPost
+// rows so publisher provenance and harvest state remain durable and auditable.
+model ArticleSource {
+  id            String            @id @default(cuid())
+  countryId     String
+  country       Country           @relation(fields: [countryId], references: [id], onDelete: Cascade)
+  name          String
+  feedUrl       String
+  homepageUrl   String?
+  active        Boolean           @default(true)
+  intervalHours Int               @default(6)
+  lastFetchedAt DateTime?
+  lastStatus    String?
+  lastError     String?
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+  articles      HarvestedArticle[]
+
+  @@unique([countryId, feedUrl])
+  @@index([countryId, active])
+}
+
+model HarvestedArticle {
+  id            String        @id @default(cuid())
+  sourceId      String
+  source        ArticleSource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  title         String
+  summary       String?
+  url           String        @unique
+  imageUrl      String?
+  author        String?
+  publisherName String?
+  publisherUrl  String?
+  publishedAt   DateTime
+  fetchedAt     DateTime      @default(now())
+  contentHash   String
+  status        String        @default("VISIBLE")
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  @@index([sourceId, status, publishedAt])
+  @@index([status, publishedAt])
 }
 
 // ---------------------------------------------------------------------------
@@ -87,6 +132,8 @@ model User {
   communityPosts        CommunityPost[]
   activityComments      ActivityComment[]
   activityReactions     ActivityReaction[]
+  offerConversationsAsBuyer OfferConversation[] @relation("OfferConversationBuyer")
+  offerMessages             OfferMessage[]
 }
 
 model Session {
@@ -203,6 +250,7 @@ model ProducerOffer {
   updatedAt   DateTime      @updatedAt
   bids        ProducerBid[]
   order       ExchangeOrder?
+  conversations OfferConversation[]
 
   @@index([countryId, status, createdAt])
   @@index([producerId, createdAt])
@@ -224,6 +272,37 @@ model ProducerBid {
 
   @@index([offerId, createdAt])
   @@index([bidderId, createdAt])
+}
+
+// Direct buyer ↔ producer conversations attached to a supply offer. A buyer
+// gets one conversation per offer; the producer can see every buyer thread.
+model OfferConversation {
+  id        String        @id @default(cuid())
+  offerId   String
+  offer     ProducerOffer @relation(fields: [offerId], references: [id], onDelete: Cascade)
+  buyerId   String
+  buyer     User          @relation("OfferConversationBuyer", fields: [buyerId], references: [id], onDelete: Cascade)
+  messages  OfferMessage[]
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+
+  @@unique([offerId, buyerId])
+  @@index([buyerId, updatedAt])
+  @@index([offerId, updatedAt])
+}
+
+model OfferMessage {
+  id             String            @id @default(cuid())
+  conversationId String
+  conversation   OfferConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  authorId       String
+  author         User              @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  body           String
+  readAt         DateTime?
+  createdAt      DateTime          @default(now())
+
+  @@index([conversationId, createdAt])
+  @@index([authorId, readAt])
 }
 
 model ExchangeOrder {

@@ -48,19 +48,15 @@ export default async function ActivityPage({ params, searchParams }: Params) {
   if (!country) notFound();
   const viewer = await getCurrentUser();
   const requestedView = read(query.view);
-  const view = requestedView === "news" || requestedView === "reviews" ? requestedView : "pulse";
+  const view = requestedView === "articles" ? "articles" : "pulse";
   const requestedKind = read(query.kind) ?? "all";
-  const viewKinds: PublicActivityItem["kind"][] | undefined = view === "news"
-    ? ["price", "product", "provider", "service", "offer", "article"]
-    : view === "reviews"
-      ? ["report", "comment"]
-      : undefined;
+  const viewKinds: PublicActivityItem["kind"][] | undefined = view === "articles" ? ["article"] : undefined;
   const allowedKinds = viewKinds ?? Object.keys(kindMeta) as PublicActivityItem["kind"][];
   const kind = requestedKind === "all" || allowedKinds.includes(requestedKind as PublicActivityItem["kind"])
     ? requestedKind
     : "all";
   const focusValue = read(query.item);
-  const focusMatch = focusValue?.match(/^(PRICE|REPORT|COMMENT|PRODUCT|PROVIDER|SERVICE|OFFER|POST):(.+)$/);
+  const focusMatch = focusValue?.match(/^(PRICE|REPORT|COMMENT|PRODUCT|PROVIDER|SERVICE|OFFER|POST|ARTICLE):(.+)$/);
   const focus = focusMatch ? { targetType: focusMatch[1] as PublicActivityItem["targetType"], targetId: focusMatch[2] } : undefined;
   const queryKinds = kind === "all" ? viewKinds : [kind as PublicActivityItem["kind"]];
   const [items, activityActors] = await Promise.all([
@@ -68,7 +64,7 @@ export default async function ActivityPage({ params, searchParams }: Params) {
     viewer ? listActivityActors(viewer.id, country.id, country.slug) : Promise.resolve([]),
   ]);
   const articleItems = items.filter((item) => item.kind === "article");
-  const feedItems = kind === "all" ? items.filter((item) => item.kind !== "article") : items;
+  const feedItems = view === "articles" ? [] : kind === "all" ? items.filter((item) => item.kind !== "article") : items;
 
   return (
     <div className="w-full min-w-0 space-y-5">
@@ -89,13 +85,13 @@ export default async function ActivityPage({ params, searchParams }: Params) {
           <div className="flex items-end justify-between gap-3">
             <div>
               <h2 id="activity-articles-heading" className="flex items-center gap-2 text-base font-bold"><BookOpen className="size-4 text-primary" /> Articles</h2>
-              <p className="mt-0.5 text-xs text-muted-foreground">Long-form notes and market context from the community.</p>
+              <p className="mt-0.5 text-xs text-muted-foreground">User submitted and automatically collected market articles.</p>
             </div>
-            {kind === "all" ? <Link href={`/${country.slug}/activity?kind=article`} className="text-xs font-semibold text-primary hover:underline">See all</Link> : null}
+            {view !== "articles" && kind === "all" ? <Link href={`/${country.slug}/activity?view=articles`} className="text-xs font-semibold text-primary hover:underline">See all</Link> : null}
           </div>
           <div className="grid gap-3 md:grid-cols-3">
-            {articleItems.slice(0, 3).map((item) => (
-              <Link key={item.id} id={item.id} href={item.href} className="group overflow-hidden rounded-xl border bg-card transition-shadow hover:shadow-md">
+            {articleItems.map((item) => (
+              <Link key={item.id} id={item.id} href={item.href} target={/^https?:\/\//.test(item.href) ? "_blank" : undefined} rel={/^https?:\/\//.test(item.href) ? "noopener noreferrer" : undefined} className="group overflow-hidden rounded-xl border bg-card transition-shadow hover:shadow-md">
                   {item.imageUrl ? <img src={item.imageUrl} alt="" width={400} height={128} className="h-32 w-full object-cover" loading="lazy" decoding="async" referrerPolicy="no-referrer" /> : <div className="flex h-20 items-center justify-center bg-primary/5"><BookOpen className="size-6 text-primary/60" /></div>}
                 <div className="p-3">
                   <p className="line-clamp-2 text-sm font-bold group-hover:text-primary">{item.title}</p>

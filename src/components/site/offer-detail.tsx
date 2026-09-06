@@ -11,6 +11,7 @@ import { useToast } from "@/hooks/use-toast";
 import { fmtMoney, timeAgo } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useAuthModal } from "./auth-store";
+import { OfferChat } from "./offer-chat";
 import type { Offer } from "./exchange-view";
 
 // Offer detail — full bid list, bid form (account required) and producer
@@ -140,11 +141,14 @@ export function OfferDetailClient({
           <Gavel className="size-4 text-primary" /> Bids
           <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold text-muted-foreground">{offer.bidCount}</span>
         </h2>
-        {offer.bestBid != null ? (
-          <span className="flex items-center gap-1 text-[11px] text-muted-foreground">
-            best so far <span className="font-bold text-emerald-600 dark:text-emerald-400">{fmtMoney(offer.bestBid, c)}</span>/{offer.unit}
-          </span>
-        ) : null}
+        <span className="flex items-center gap-2">
+          {offer.bestBid != null ? (
+            <span className="hidden items-center gap-1 text-[11px] text-muted-foreground sm:flex">
+              best so far <span className="font-bold text-emerald-600 dark:text-emerald-400">{fmtMoney(offer.bestBid, c)}</span>/{offer.unit}
+            </span>
+          ) : null}
+          <OfferChat offerId={offer.id} offerStatus={offer.status} producerId={offer.producer.id} producerName={offer.producer.name} signedIn={signedIn} viewerId={viewerId} />
+        </span>
       </div>
 
       {/* bid list — every bid, full detail */}

@@ -38,7 +38,7 @@ milestone.
   reactions. Multiple reaction kinds toggle independently.
 - Community root is `/{country}/community`. Country navigation stays compact.
   Account tabs use `/me/activity`, `/me/dashboard`, and `/me/tools/{budget|tracker}`.
-- Activity uses Pulse/News/Reviews, filtering before the composer, and a wide
+- Activity uses Pulse/Articles, filtering before the composer, and a wide
   Update / Shop-provider modal. `/submit/shop` opens the shared submission modal;
   retired redirect shells remain removed.
 - New account profile requires phone; name is optional. Keep registration and

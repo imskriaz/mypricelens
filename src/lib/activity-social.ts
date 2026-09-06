@@ -1,7 +1,7 @@
 import { db } from "@/lib/db";
 import { PUBLISHED_PRICE_SOURCES, publishedPriceCutoff } from "@/lib/price-provenance";
 
-export const ACTIVITY_TARGET_TYPES = ["PRICE", "REPORT", "COMMENT", "ACTIVITY_COMMENT", "PRODUCT", "PROVIDER", "SERVICE", "OFFER", "POST"] as const;
+export const ACTIVITY_TARGET_TYPES = ["PRICE", "REPORT", "COMMENT", "ACTIVITY_COMMENT", "PRODUCT", "PROVIDER", "SERVICE", "OFFER", "POST", "ARTICLE"] as const;
 // A root activity comment is level 1; replies stop at level 8. Reactions remain
 // available at every level. Bound ancestor reads even for malformed stored chains.
 export const MAX_ACTIVITY_COMMENT_DEPTH = 8;
@@ -148,6 +148,7 @@ async function rootActivityTargetExists(countryId: string, targetType: Exclude<A
     }));
     case "OFFER": return Boolean(await db.producerOffer.findFirst({ where: { id: targetId, countryId, producer: { active: true, profilePublic: true } }, select: { id: true } }));
     case "POST": return Boolean(await db.communityPost.findFirst({ where: { id: targetId, countryId, status: "VISIBLE", ...visibleActivityActorWhere }, select: { id: true } }));
+    case "ARTICLE": return Boolean(await db.harvestedArticle.findFirst({ where: { id: targetId, status: "VISIBLE", source: { countryId, active: true } }, select: { id: true } }));
   }
 }
 

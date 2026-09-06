@@ -28,6 +28,7 @@
     "audit:email-otp": "tsx .zscripts/audit-email-otp.ts",
     "audit:provenance": "tsx .zscripts/audit-provenance.ts",
     "audit:activity-social": "tsx .zscripts/audit-activity-social.ts",
+    "audit:articles": "tsx .zscripts/audit-articles.ts",
     "audit:seed": "tsx .zscripts/audit-seed.ts",
     "audit:artifact": "node .zscripts/audit-artifact.mjs",
     "audit:startup": "node .zscripts/audit-startup.mjs",

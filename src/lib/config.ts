@@ -18,6 +18,15 @@ export type ConfigDef = {
 
 export const REDACTED_CONFIG_VALUE = "__PRICE_LENS_SECRET_CONFIGURED__";
 
+// Public RSS search feeds keep the default installation useful without
+// coupling the app to a single publisher. Harvested rows retain each item's
+// publisher URL and feed source for attribution and auditability.
+export const DEFAULT_ARTICLE_FEEDS = [
+  { country: "bd", name: "Bangladesh market news", url: "https://news.google.com/rss/search?q=Bangladesh+food+prices+market&hl=en-BD&gl=BD&ceid=BD:en" },
+  { country: "in", name: "India market news", url: "https://news.google.com/rss/search?q=India+food+prices+market&hl=en-IN&gl=IN&ceid=IN:en" },
+  { country: "pk", name: "Pakistan market news", url: "https://news.google.com/rss/search?q=Pakistan+food+prices+market&hl=en-PK&gl=PK&ceid=PK:en" },
+] as const;
+
 export const CONFIG_DEFS: ConfigDef[] = [
   // general
   { key: "site.name", label: "Site name", type: "string", category: "general", default: "MyPriceLens" },
@@ -54,6 +63,8 @@ export const CONFIG_DEFS: ConfigDef[] = [
   { key: "community.consensusWindowDays", label: "Consensus window (days)", hint: "Only reports inside this window count toward the most-frequent base price", type: "number", category: "community", default: 30 },
   { key: "community.userProductsEnabled", label: "User product listings", hint: "Let users add products to the catalog themselves", type: "boolean", category: "community", default: true },
   { key: "community.commentsEnabled", label: "Product comments", hint: "Community discussion under each product", type: "boolean", category: "community", default: true },
+  { key: "articles.autoHarvestEnabled", label: "Auto-collected articles", hint: "Fetch configured public RSS/Atom feeds into the Articles activity tab", type: "boolean", category: "community", default: true },
+  { key: "articles.feedSources", label: "Article feed sources", hint: "JSON array of {country,name,url,homepageUrl?,intervalHours?}; feed URLs must be public HTTP(S)", type: "string", category: "community", default: JSON.stringify(DEFAULT_ARTICLE_FEEDS) },
   { key: "community.categoriesEnabled", label: "Community categories", hint: "Let users expand the category list when submitting products/sites", type: "boolean", category: "community", default: true },
   { key: "community.categoryModeration", label: "New categories need review", hint: "Community-added categories start PENDING until an admin approves them", type: "boolean", category: "community", default: true },
   { key: "feedback.enabled", label: "Feedback form", hint: "Feedback form in the shared support entry point and footer modal", type: "boolean", category: "community", default: true },

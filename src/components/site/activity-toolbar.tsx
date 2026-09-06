@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
-import { Newspaper, Radio, SlidersHorizontal, Star } from "lucide-react";
+import { BookOpen, Radio, SlidersHorizontal } from "lucide-react";
 import { IconRail } from "@/components/site/icon-rail";
 
 const ALL_FILTERS = [
@@ -12,8 +12,7 @@ const ALL_FILTERS = [
 
 const VIEW_KINDS: Record<string, readonly string[]> = {
   pulse: ALL_FILTERS.map(([value]) => value),
-  news: ["all", "price", "product", "provider", "service", "offer"],
-  reviews: ["all", "report", "comment"],
+  articles: ["all", "article"],
 };
 
 export function ActivityToolbar({ countrySlug, view, kind }: { countrySlug: string; view: string; kind: string }) {
@@ -38,8 +37,7 @@ export function ActivityToolbar({ countrySlug, view, kind }: { countrySlug: stri
           active={view}
           items={[
             { value: "pulse", label: "Pulse", href: href("pulse"), icon: <Radio className="size-4 shrink-0" aria-hidden /> },
-            { value: "news", label: "News", href: href("news"), icon: <Newspaper className="size-4 shrink-0" aria-hidden /> },
-            { value: "reviews", label: "Reviews", href: href("reviews"), icon: <Star className="size-4 shrink-0" aria-hidden /> },
+            { value: "articles", label: "Articles", href: href("articles"), icon: <BookOpen className="size-4 shrink-0" aria-hidden /> },
           ]}
         />
       </div>

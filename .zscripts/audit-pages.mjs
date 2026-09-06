@@ -537,26 +537,24 @@ async function inspectHeaderAndActivity(browser) {
     if (!filterBeforeComposer) finding("/bd/activity", "activity filter does not precede composer in DOM reading order");
     const views = page.getByRole("navigation", { name: "Activity views" });
     const pulse = views.getByRole("link", { name: "Pulse" });
-    const news = views.getByRole("link", { name: "News" });
+    const articles = views.getByRole("link", { name: "Articles" });
     if ((await pulse.getAttribute("aria-current")) !== "page") finding("/bd/activity", "Pulse is not the initial active view");
-    await news.hover();
-    if ((await news.locator("span").first().getAttribute("aria-hidden")) !== "false") finding("/bd/activity", "hovered News item did not expand");
-    if ((await pulse.locator("span").first().getAttribute("aria-hidden")) !== "true") finding("/bd/activity", "Pulse label did not collapse while News was hovered");
-    await news.click();
-    await page.waitForURL((url) => url.searchParams.get("view") === "news");
-    const newsKinds = await page.locator("[data-activity-kind]").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-activity-kind")));
-    if (newsKinds.some((kind) => !["price", "product", "provider", "service", "offer"].includes(kind))) finding("/bd/activity", `News rendered incompatible kinds: ${newsKinds.join(",")}`);
-    await views.getByRole("link", { name: "Reviews" }).click();
-    await page.waitForURL((url) => url.searchParams.get("view") === "reviews");
+    await articles.hover();
+    if ((await articles.locator("span").first().getAttribute("aria-hidden")) !== "false") finding("/bd/activity", "hovered Articles item did not expand");
+    if ((await pulse.locator("span").first().getAttribute("aria-hidden")) !== "true") finding("/bd/activity", "Pulse label did not collapse while Articles was hovered");
+    await articles.click();
+    await page.waitForURL((url) => url.searchParams.get("view") === "articles");
+    const articleKinds = await page.locator("[data-activity-kind]").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-activity-kind")));
+    if (articleKinds.some((kind) => kind !== "article")) finding("/bd/activity", `Articles rendered incompatible kinds: ${articleKinds.join(",")}`);
     const filter = page.getByRole("combobox", { name: "Filter activity type" });
-    await filter.selectOption("report");
-    await page.waitForURL((url) => url.searchParams.get("view") === "reviews" && url.searchParams.get("kind") === "report");
+    await filter.selectOption("article");
+    await page.waitForURL((url) => url.searchParams.get("view") === "articles" && url.searchParams.get("kind") === "article");
     await page.reload({ waitUntil: "domcontentloaded" });
-    if ((await filter.inputValue()) !== "report" || (await views.getByRole("link", { name: "Reviews" }).getAttribute("aria-current")) !== "page") {
-      finding("/bd/activity", "Reviews/filter URL state did not survive reload");
+    if ((await filter.inputValue()) !== "article" || (await views.getByRole("link", { name: "Articles" }).getAttribute("aria-current")) !== "page") {
+      finding("/bd/activity", "Articles/filter URL state did not survive reload");
     }
-    await views.getByRole("link", { name: "News" }).click();
-    await page.waitForURL((url) => url.searchParams.get("view") === "news" && !url.searchParams.has("kind"));
+    await views.getByRole("link", { name: "Pulse" }).click();
+    await page.waitForURL((url) => url.searchParams.get("view") !== "articles" && !url.searchParams.has("kind"));
 
     await page.goto(`${baseUrl}/bd/activity`, { waitUntil: "domcontentloaded" });
     await page.waitForTimeout(300);
