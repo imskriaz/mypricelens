@@ -44,12 +44,10 @@ export default async function OfferDetailPage({ params }: Params) {
   return (
     <div className="w-full min-w-0 space-y-5">
       {/* breadcrumbs */}
-      <nav aria-label="Breadcrumb" className="flex items-center gap-1 text-xs text-muted-foreground">
-        <Link href={`/${c.slug}`} className="inline-flex items-center gap-1 hover:text-foreground"><CountryFlag flag={country.flag} code={country.code} slug={country.slug} /> {country.name}</Link>
-        <ChevronRight className="size-3" />
-        <Link href={`/${c.slug}/marketplace/offers`} className="inline-flex items-center gap-1 hover:text-foreground"><CountryFlag flag={country.flag} code={country.code} slug={country.slug} /> Marketplace</Link>
-        <ChevronRight className="size-3" />
-        <span className="truncate text-foreground">{offer.product?.name ?? offer.title}</span>
+      <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
+        <Link href={`/${c.slug}`} className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap hover:text-foreground"><CountryFlag flag={country.flag} code={country.code} slug={country.slug} /> {country.name}</Link>
+        <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap"><ChevronRight className="size-3" /><Link href={`/${c.slug}/marketplace/offers`} className="inline-flex items-center gap-1 hover:text-foreground"><CountryFlag flag={country.flag} code={country.code} slug={country.slug} /> Marketplace</Link></span>
+        <span className="inline-flex min-w-0 max-w-full items-center gap-1"><ChevronRight className="size-3 shrink-0" /><span className="truncate whitespace-nowrap text-foreground">{offer.product?.name ?? offer.title}</span></span>
       </nav>
 
       {/* header */}

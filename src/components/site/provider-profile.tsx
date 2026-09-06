@@ -25,12 +25,10 @@ export async function ProviderProfile({ countrySlug, providerSlug }: { countrySl
   return (
     <div className="mx-auto max-w-3xl space-y-5">
       {/* breadcrumbs */}
-      <nav aria-label="Breadcrumb" className="flex items-center gap-1 text-xs text-muted-foreground">
-        <Link href={`/${country.slug}`} className="inline-flex items-center gap-1 hover:text-foreground"><CountryFlag flag={country.flag} slug={country.slug} /> {country.name}</Link>
-        <ChevronRight className="size-3" />
-        <Link href={`/${country.slug}/community/shops`} className="hover:text-foreground">Community</Link>
-        <ChevronRight className="size-3" />
-        <span className="truncate text-foreground">{page.name}</span>
+      <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
+        <Link href={`/${country.slug}`} className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap hover:text-foreground"><CountryFlag flag={country.flag} slug={country.slug} /> {country.name}</Link>
+        <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap"><ChevronRight className="size-3" /><Link href={`/${country.slug}/community/shops`} className="hover:text-foreground">Community</Link></span>
+        <span className="inline-flex min-w-0 max-w-full items-center gap-1"><ChevronRight className="size-3 shrink-0" /><span className="truncate whitespace-nowrap text-foreground">{page.name}</span></span>
       </nav>
 
       {/* provider header */}

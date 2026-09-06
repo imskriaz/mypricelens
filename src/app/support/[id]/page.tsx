@@ -31,12 +31,10 @@ export default async function TicketDetailPage({ params }: Params) {
   return (
     <SiteFrame><div className="w-full min-w-0 space-y-5">
       {/* breadcrumbs */}
-      <nav aria-label="Breadcrumb" className="mb-4 flex items-center gap-1 text-xs text-muted-foreground">
-        <Link href="/" className="hover:text-foreground">MyPriceLens</Link>
-        <ChevronRight className="size-3" />
-        <Link href="/support" className="hover:text-foreground">Support</Link>
-        <ChevronRight className="size-3" />
-        <span className="truncate text-foreground">#{ticket.id.slice(-8).toUpperCase()}</span>
+      <nav aria-label="Breadcrumb" className="mb-4 flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
+        <Link href="/" className="shrink-0 whitespace-nowrap hover:text-foreground">MyPriceLens</Link>
+        <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap"><ChevronRight className="size-3" /><Link href="/support" className="hover:text-foreground">Support</Link></span>
+        <span className="inline-flex min-w-0 max-w-full items-center gap-1"><ChevronRight className="size-3 shrink-0" /><span className="truncate whitespace-nowrap text-foreground">#{ticket.id.slice(-8).toUpperCase()}</span></span>
       </nav>
 
       {/* header */}

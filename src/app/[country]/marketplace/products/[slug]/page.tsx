@@ -116,20 +116,14 @@ export default async function ProductPage({ params }: Params) {
       <ViewTracker productId={p.id} />
 
       {/* breadcrumbs */}
-      <nav aria-label="Breadcrumb" className="flex items-center gap-1 text-xs text-muted-foreground">
-        <Link href={`/${c.slug}`} className="inline-flex items-center gap-1 hover:text-foreground"><CountryFlag flag={country.flag} code={country.code} slug={country.slug} /> {country.name}</Link>
-        <ChevronRight className="size-3" />
-        <Link href={`/${c.slug}/marketplace/products`} className="hover:text-foreground">Products</Link>
-        <ChevronRight className="size-3" />
-        <Link href={`/${c.slug}/marketplace/products?category=${p.categorySlug}`} className="hover:text-foreground">{p.categoryName}</Link>
+      <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
+        <Link href={`/${c.slug}`} className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap hover:text-foreground"><CountryFlag flag={country.flag} code={country.code} slug={country.slug} /> {country.name}</Link>
+        <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap"><ChevronRight className="size-3" /><Link href={`/${c.slug}/marketplace/products`} className="hover:text-foreground">Products</Link></span>
+        <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap"><ChevronRight className="size-3" /><Link href={`/${c.slug}/marketplace/products?category=${p.categorySlug}`} className="hover:text-foreground">{p.categoryName}</Link></span>
         {p.subSlug ? (
-          <>
-            <ChevronRight className="size-3" />
-            <Link href={`/${c.slug}/marketplace/products?category=${p.categorySlug}&sub=${p.subSlug}`} className="hover:text-foreground">{p.subName}</Link>
-          </>
+          <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap"><ChevronRight className="size-3" /><Link href={`/${c.slug}/marketplace/products?category=${p.categorySlug}&sub=${p.subSlug}`} className="hover:text-foreground">{p.subName}</Link></span>
         ) : null}
-        <ChevronRight className="size-3" />
-        <span className="truncate text-foreground">{p.name}</span>
+        <span className="inline-flex min-w-0 max-w-full items-center gap-1"><ChevronRight className="size-3 shrink-0" /><span className="truncate whitespace-nowrap text-foreground">{p.name}</span></span>
       </nav>
 
       {/* header */}
