@@ -86,12 +86,12 @@ const BD_SHOPS: ShopSeed[] = [
     delivery: { mode: "PER_KG", amount: 6, minOrder: 300, freeOver: 2500, note: "৳6 per kg of basket weight · free over ৳2,500" } },
   { key: "bd-chaldal", slug: "chaldal", name: "Chaldal", tagline: "Grocery delivered in an hour", website: "https://chaldal.com/", color: "#6BAF3F", adapterKey: "chaldal", adapterConfig: { priceLevel: 1.04, volatilityPct: 0.55, catalogSize: 47 }, multiplier: 1.04, volatility: 0.55, missing: [], intervalHours: 24,
     delivery: { mode: "FIXED", amount: 29, minOrder: 100, freeOver: 700, note: "Flat ৳29 · free over ৳700 · 30–60 min slots" } },
-  { key: "bd-othoba", slug: "othoba", name: "Othoba", tagline: "Pran-RFL group online shop", website: "https://othoba.com/food-grocer", color: "#9B5DE5", adapterKey: "othoba", adapterConfig: { priceLevel: 0.99, volatilityPct: 1.1, catalogSize: 40 }, multiplier: 0.99, volatility: 1.1, missing: ["chinigura-rice", "radhuni-ghee", "hilsa-fish", "imported-orange", "imported-apple", "pran-cheese-slices", "nescafe-classic"], intervalHours: 24,
+  { key: "bd-othoba", slug: "othoba", name: "Othoba", tagline: "Pran-RFL group online shop", website: "https://othoba.com/food-grocery", color: "#9B5DE5", adapterKey: "othoba", adapterConfig: { priceLevel: 0.99, volatilityPct: 1.1, catalogSize: 40 }, multiplier: 0.99, volatility: 1.1, missing: ["chinigura-rice", "radhuni-ghee", "hilsa-fish", "imported-orange", "imported-apple", "pran-cheese-slices", "nescafe-classic"], intervalHours: 24,
     delivery: { mode: "PERCENT", amount: 2, minOrder: 250, freeOver: 3000, note: "2% of subtotal (min ৳250) · free over ৳3,000" } },
 ];
 
 const BD_MEENA: ShopSeed = {
-  key: "bd-meena", slug: "meena-bazar", name: "Meena Bazar", tagline: "Neighborhood supermarket online", website: "https://www.meenabazar.com.bd/", color: "#14B8A6",
+  key: "bd-meena", slug: "meena-bazar", name: "Meena Bazar", tagline: "Neighborhood supermarket online", website: "https://meenabazaronline.com/", color: "#14B8A6",
   adapterKey: "meena", adapterConfig: { priceLevel: 1.0, volatilityPct: 1.0, catalogSize: 10 },
   multiplier: 1.0, volatility: 1.0, missing: [], intervalHours: 24,
   delivery: { mode: "FIXED", amount: 60, minOrder: 500, note: "Flat ৳60 inside Dhaka · min ৳500" },
@@ -1793,6 +1793,45 @@ async function seedAll(passwordHash: string) {
   console.log("   New emails create an account after a delivered one-time code (local development may display it only when explicitly enabled).");
 }
 
+// Real-data baseline: this is intentionally non-synthetic. It creates only
+// the country taxonomy, the five Bangladesh provider targets, site defaults,
+// and the single super-admin account. Products, listings, snapshots, reports,
+// and additional users must enter through the real importer or user flows.
+async function seedRealBaseline(passwordHash: string) {
+  console.log("🌱 Seeding real-data baseline (no demo catalog)");
+  const countries: Record<string, { id: string }> = {};
+  for (const country of COUNTRIES) {
+    const row = await db.country.upsert({
+      where: { slug: country.slug },
+      update: { name: country.name, code: country.code, currency: country.currency, currencySymbol: country.currencySymbol, flag: country.flag, isDefault: country.isDefault, active: true, sortOrder: country.sortOrder },
+      create: country,
+    });
+    countries[country.slug] = { id: row.id };
+  }
+
+  await db.user.upsert({
+    where: { email: LOCAL_ACCOUNT_EMAIL },
+    update: { name: "MyPriceLens Admin", role: "SUPER_ADMIN", roles: JSON.stringify(["USER", "SUPER_ADMIN"]), passwordHash, active: true },
+    create: { email: LOCAL_ACCOUNT_EMAIL, name: "MyPriceLens Admin", role: "SUPER_ADMIN", roles: JSON.stringify(["USER", "SUPER_ADMIN"]), passwordHash, active: true },
+  });
+
+  const shops = [...BD_SHOPS, BD_MEENA];
+  for (const shop of shops) {
+    await db.shop.upsert({
+      where: { key: shop.key },
+      update: { countryId: countries.bd.id, slug: shop.slug, name: shop.name, tagline: shop.tagline, website: shop.website, color: shop.color, adapterKey: shop.adapterKey, adapterMode: "live", adapterConfig: null, syncEnabled: false, syncIntervalHours: shop.intervalHours, lastSyncAt: null, lastSyncStatus: null, lastSyncMessage: null },
+      create: { countryId: countries.bd.id, key: shop.key, slug: shop.slug, name: shop.name, tagline: shop.tagline, website: shop.website, color: shop.color, siteCategory: "grocery", status: "ACTIVE", adapterKey: shop.adapterKey, adapterMode: "live", adapterConfig: null, syncEnabled: false, syncIntervalHours: shop.intervalHours },
+    });
+  }
+
+  const { CONFIG_DEFS } = await import("../src/lib/config");
+  for (const def of CONFIG_DEFS) {
+    await db.siteConfig.upsert({ where: { key: def.key }, update: {}, create: { key: def.key, value: String(def.default), type: def.type, category: def.category, label: def.label, hint: def.hint } });
+  }
+  await db.siteConfig.updateMany({ where: { key: "sync.adapterMode" }, data: { value: "live" } });
+  console.log(`✅ Real baseline ready: ${shops.length} Bangladesh importer targets; no synthetic products or snapshots created.`);
+}
+
 async function main() {
   const rawUrl = process.env.DATABASE_URL;
   if (!rawUrl) throw new Error("DATABASE_URL is required for the local seed");
@@ -1811,7 +1850,7 @@ async function main() {
   const passwordHash = await hashPassword(seedPassword);
   await rootDb.$transaction(async (transaction) => {
     db = transaction;
-    await seedAll(passwordHash);
+    await seedRealBaseline(passwordHash);
   }, { maxWait: 15_000, timeout: 10 * 60_000 });
 }
 

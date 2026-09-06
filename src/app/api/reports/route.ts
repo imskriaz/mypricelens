@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { getCurrentUser, resolveGuestUser } from "@/lib/auth";
 import { getSiteConfig, isOtpDevDisplayEnabled } from "@/lib/config";
 import { invalidateMarketCache } from "@/lib/market";
+import { inventorySourceKey, validatePublicInventoryUrl } from "@/lib/harvest/core/inventory";
 
 // POST — submit a community price report (user-submitted; stored in UserReport,
 // never mixed with provider PriceRecords).
@@ -30,6 +31,7 @@ export async function POST(req: NextRequest) {
     const location = String(body.location ?? "").trim().slice(0, 120) || null;
     const shopId = body.shopId ? String(body.shopId) : null;
     const note = body.note ? String(body.note).slice(0, 200) : null;
+    const submittedSourceUrl = channel === "online" ? String(body.sourceUrl ?? "").trim() : "";
 
     if (!productId) return NextResponse.json({ error: "Missing product" }, { status: 400 });
     if (!isFinite(price) || price <= 0 || price > 10_000_000) {
@@ -39,10 +41,28 @@ export async function POST(req: NextRequest) {
 
     const product = await db.product.findUnique({ where: { id: productId } });
     if (!product) return NextResponse.json({ error: "Product not found" }, { status: 404 });
+    let selectedShop: { id: string; website: string } | null = null;
     if (shopId) {
-      const shop = await db.shop.findUnique({ where: { id: shopId } });
+      const shop = await db.shop.findUnique({ where: { id: shopId }, select: { id: true, countryId: true, website: true } });
       if (!shop || shop.countryId !== product.countryId) {
         return NextResponse.json({ error: "Invalid shop for this product" }, { status: 400 });
+      }
+      selectedShop = shop;
+    }
+    if (submittedSourceUrl && !selectedShop) {
+      return NextResponse.json({ error: "Choose the tracked shop for this product link" }, { status: 400 });
+    }
+    let canonicalSourceUrl: string | null = null;
+    if (submittedSourceUrl && selectedShop) {
+      try {
+        canonicalSourceUrl = await validatePublicInventoryUrl(submittedSourceUrl);
+      } catch (error) {
+        return NextResponse.json({ error: error instanceof Error ? error.message : "Enter a valid public product link" }, { status: 400 });
+      }
+      const sourceHost = new URL(canonicalSourceUrl).hostname.replace(/^www\./, "").toLowerCase();
+      const shopHost = new URL(selectedShop.website).hostname.replace(/^www\./, "").toLowerCase();
+      if (sourceHost !== shopHost && !sourceHost.endsWith(`.${shopHost}`) && !shopHost.endsWith(`.${sourceHost}`)) {
+        return NextResponse.json({ error: "The product link must belong to the selected shop" }, { status: 400 });
       }
     }
 
@@ -68,18 +88,56 @@ export async function POST(req: NextRequest) {
       user = { id: guest.user.id, name: guest.user.name, email: guest.user.email, role: guest.user.role, roles: guest.user.roles ?? [guest.user.role], phone: null, handle: null, avatarEmoji: "🙂", locale: "en" };
       accountCreated = guest.created;
     }
+    if (!user) return NextResponse.json({ error: "Sign in to submit this report" }, { status: 401 });
+    const authenticatedUser = user;
 
-    const report = await db.userReport.create({
-      data: {
-        productId,
-        userId: user.id,
-        shopId: channel === "online" ? shopId : null,
-        price: Math.round(price * 100) / 100,
-        channel,
-        storeName,
-        location,
-        note,
-      },
+    const roundedPrice = Math.round(price * 100) / 100;
+    const report = await db.$transaction(async (tx) => {
+      const created = await tx.userReport.create({
+        data: {
+          productId,
+          userId: authenticatedUser.id,
+          shopId: channel === "online" ? shopId : null,
+          price: roundedPrice,
+          channel,
+          storeName,
+          location,
+          note,
+          sourceUrl: canonicalSourceUrl,
+        },
+      });
+      if (canonicalSourceUrl && selectedShop) {
+        const listing = await tx.listing.findFirst({ where: { shopId: selectedShop.id, productId }, select: { id: true } });
+        const sourceKey = inventorySourceKey(selectedShop.id, canonicalSourceUrl);
+        await tx.listingSource.upsert({
+          where: { sourceKey },
+          create: {
+            shopId: selectedShop.id,
+            listingId: listing?.id,
+            productId,
+            url: canonicalSourceUrl,
+            canonicalUrl: canonicalSourceUrl,
+            sourceKey,
+            status: "PENDING",
+            origin: "USER",
+            candidateName: product.name,
+            candidateUnit: product.unit,
+            candidateBrand: product.brand,
+            candidatePrice: roundedPrice,
+            candidateInStock: true,
+            submittedById: authenticatedUser.id,
+          },
+          update: {
+            listingId: listing?.id ?? undefined,
+            productId,
+            candidatePrice: roundedPrice,
+            candidateInStock: true,
+            submittedById: authenticatedUser.id,
+            lastSeenAt: new Date(),
+          },
+        });
+      }
+      return created;
     });
     invalidateMarketCache();
     return NextResponse.json({ ok: true, reportId: report.id, accountCreated });

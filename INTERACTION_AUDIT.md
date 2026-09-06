@@ -20,7 +20,7 @@ artifact checks completed successfully.
 The later user requests add a common header/footer, consistent content/tab
 widths and sidebar ads, plus staged email/phone OTP and password login. The
 corrective milestone proves all four methods and uses the requested
-`admin@domain.com` seeded local account. Seeded development data remains the
+`info@mypricelens.com` local super-admin account. Real provider data is added by
 disposable source of truth until live providers are connected.
 
 Social identities use one accountable user with distinct country-level shop and

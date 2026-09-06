@@ -70,6 +70,12 @@ async function safeUrl(raw: string): Promise<URL> {
   return url;
 }
 
+// Browser proof capture uses the same public-network boundary as HTTP
+// harvesting so provider-controlled redirects can never reach loopback/LAN.
+export async function assertPublicUrl(raw: string): Promise<URL> {
+  return safeUrl(raw);
+}
+
 async function readBounded(response: Response): Promise<string> {
   if (!response.body) return "";
   const reader = response.body.getReader();
@@ -167,7 +173,7 @@ function jsonLdItems(jsonLd: unknown[], pageUrl: URL): Record<string, string>[] 
       const rawUrl = String(node.url ?? "");
       const resolve = (raw: string) => { try { return new URL(raw, pageUrl).toString(); } catch { return raw; } };
       out.push({
-        name: clean(String(node.name ?? "")), price: clean(String(offers.price ?? node.price ?? "")),
+        name: clean(String(node.name ?? "")), price: clean(String(offers.sale_price ?? offers.price ?? node.price ?? "")),
         unit: clean(String(node.unit ?? "")), brand: clean(typeof node.brand === "object" && node.brand ? String((node.brand as Record<string, unknown>).name ?? "") : String(node.brand ?? "")),
         availability: clean(String(offers.availability ?? node.availability ?? "")),
         image: image ? resolve(String(image)) : "", url: rawUrl ? resolve(rawUrl) : pageUrl.toString(),

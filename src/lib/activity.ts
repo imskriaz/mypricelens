@@ -37,7 +37,10 @@ export async function getPublicActivity(
       },
       orderBy: { recordedAt: "desc" },
       take: limit,
-      include: { listing: { include: { product: true, shop: true } } },
+      include: {
+        listing: { include: { product: true, shop: true } },
+        changes: { orderBy: { createdAt: "desc" }, take: 1 },
+      },
     }),
     db.userReport.findMany({
       where: { product: { countryId, status: "ACTIVE" }, user: { profilePublic: true, active: true } },
@@ -108,6 +111,7 @@ export async function getPublicActivity(
   const items: PublicActivityItem[] = [];
 
   for (const row of prices) {
+    const change = row.changes[0];
     items.push({
       id: `price-${row.id}`,
       kind: "price",
@@ -116,9 +120,11 @@ export async function getPublicActivity(
       actor: row.listing.shop.name,
       actorHref: `/${countrySlug}/community/${row.listing.shop.slug}`,
       title: `Updated ${row.listing.product.name}`,
-      detail: `${currencySymbol}${row.price.toLocaleString()} per ${row.listing.product.unit}${row.inStock ? "" : " · out of stock"}`,
+      detail: change && change.oldPrice !== change.newPrice
+        ? `${currencySymbol}${change.oldPrice.toLocaleString()} → ${currencySymbol}${change.newPrice.toLocaleString()} per ${row.listing.product.unit}${row.inStock ? "" : " · out of stock"}`
+        : `${currencySymbol}${row.price.toLocaleString()} per ${row.listing.product.unit}${row.inStock ? "" : " · out of stock"}`,
       href: `/${countrySlug}/marketplace/products/${row.listing.product.slug}`,
-      proofHref: row.listing.shop.website ? `https://web.archive.org/web/*/${row.listing.shop.website}` : null,
+      proofHref: change?.archiveUrl ?? (change?.screenshot ? `/api/proof/${change.id}` : null),
       emoji: row.listing.product.emoji,
       occurredAt: row.recordedAt,
       social: { comments: 0, reactions: { LIKE: 0, HELPFUL: 0, INSIGHTFUL: 0 }, viewerReactions: [] },
@@ -135,7 +141,6 @@ export async function getPublicActivity(
       title: `Reported a price for ${row.product.name}`,
       detail: `${currencySymbol}${row.price.toLocaleString()} per ${row.product.unit}${row.shop ? ` · ${row.shop.name}` : row.location ? ` · ${row.location}` : ""}`,
       href: `/${countrySlug}/marketplace/products/${row.product.slug}`,
-      proofHref: row.shop?.website ? `https://web.archive.org/web/*/${row.shop.website}` : null,
       emoji: row.user.avatarEmoji,
       occurredAt: row.createdAt,
       social: { comments: 0, reactions: { LIKE: 0, HELPFUL: 0, INSIGHTFUL: 0 }, viewerReactions: [] },

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Loader2, MapPin, Send, ShoppingCart, Store } from "lucide-react";
+import { Link2, Loader2, MapPin, Send, ShoppingCart, Store } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -49,6 +49,7 @@ export function ReportPriceForm({
   const [location, setLocation] = useState("");
   // online
   const [shopId, setShopId] = useState<string>(shops[0]?.id ?? "none");
+  const [sourceUrl, setSourceUrl] = useState("");
   // OTP challenge state for guest email confirmation.
   const [otp, setOtp] = useState<{ email: string; devCode: string | null; code: string } | null>(null);
 
@@ -66,6 +67,7 @@ export function ReportPriceForm({
       body.location = location.trim() || null;
     } else {
       body.shopId = shopId === "none" ? null : shopId;
+      body.sourceUrl = sourceUrl.trim() || null;
     }
     return { value, body };
   };
@@ -110,6 +112,7 @@ export function ReportPriceForm({
       setNote("");
       setStoreName("");
       setLocation("");
+      setSourceUrl("");
       setGuest(emptyGuest);
       setOtp(null);
       // full reload so guests see their signed-in header state and fresh consensus
@@ -202,7 +205,8 @@ export function ReportPriceForm({
         </TabsContent>
 
         <TabsContent value="online" className="mt-3 space-y-0">
-          <div className="space-y-1">
+          <div className="space-y-3">
+            <div className="space-y-1">
             <Label htmlFor="rp-shop">Which website / shop?</Label>
             <Select value={shopId} onValueChange={setShopId}>
               <SelectTrigger id="rp-shop" className="w-full"><SelectValue /></SelectTrigger>
@@ -216,6 +220,27 @@ export function ReportPriceForm({
             <p className="text-[10px] text-muted-foreground">
               Your report appears with community prices, separate from prices listed by shops.
             </p>
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="rp-source-url">
+                Product link <span className="font-normal text-muted-foreground">(recommended)</span>
+              </Label>
+              <div className="relative">
+                <Link2 className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  id="rp-source-url"
+                  type="url"
+                  className="pl-8"
+                  placeholder="https://shop.example/product-or-list-page"
+                  value={sourceUrl}
+                  onChange={(event) => setSourceUrl(event.target.value)}
+                  maxLength={2_000}
+                />
+              </div>
+              <p className="text-[10px] text-muted-foreground">
+                After review, this becomes a fetchable inventory link. List/category pages are accepted when the shop has no detail page.
+              </p>
+            </div>
           </div>
         </TabsContent>
       </Tabs>

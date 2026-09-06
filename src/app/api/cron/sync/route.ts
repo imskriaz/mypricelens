@@ -4,6 +4,8 @@ import { runShopSync } from "@/lib/sync";
 import { runArticleHarvest } from "@/lib/articles";
 import { deliverQueuedEmails } from "@/lib/email";
 import { timingSafeEqual } from "node:crypto";
+import { isWithinScheduleWindow } from "@/lib/harvest/core/schedule";
+import { mapConcurrent } from "@/lib/harvest/core/helpers";
 
 let running = false;
 
@@ -30,11 +32,20 @@ export async function GET(req: NextRequest) {
   running = true;
 
   try {
-    const now = Date.now();
+    const now = new Date();
     const shops = await db.shop.findMany({
       where: { status: "ACTIVE", syncEnabled: true, adapterMode: "live" },
-      select: { id: true, name: true, syncIntervalHours: true },
-      orderBy: { name: "asc" },
+      select: {
+        id: true,
+        name: true,
+        syncIntervalHours: true,
+        nextSyncAt: true,
+        scheduleTimezone: true,
+        scheduleWindowStart: true,
+        scheduleWindowEnd: true,
+        schedulePriority: true,
+      },
+      orderBy: [{ schedulePriority: "desc" }, { name: "asc" }],
       take: 100,
     });
     const lastLiveRuns = shops.length
@@ -46,19 +57,27 @@ export async function GET(req: NextRequest) {
         })
       : [];
     const lastLiveByShop = new Map(lastLiveRuns.map((run) => [run.shopId, run.startedAt]));
-    const due = shops.filter((shop) =>
-      !lastLiveByShop.has(shop.id)
-      || now - lastLiveByShop.get(shop.id)!.getTime() >= Math.max(1, shop.syncIntervalHours) * 3_600_000
-    );
+    const due = shops
+      .filter((shop) => {
+        const elapsedDue = !lastLiveByShop.has(shop.id)
+          || now.getTime() - lastLiveByShop.get(shop.id)!.getTime() >= Math.max(1, shop.syncIntervalHours) * 3_600_000;
+        const timeDue = shop.nextSyncAt ? shop.nextSyncAt <= now : elapsedDue;
+        return timeDue && isWithinScheduleWindow(now, shop);
+      })
+      .sort((a, b) => b.schedulePriority - a.schedulePriority || (a.nextSyncAt?.getTime() ?? 0) - (b.nextSyncAt?.getTime() ?? 0))
+      .slice(0, 20);
 
-    const settled = await Promise.allSettled(due.slice(0, 20).map((shop) => runShopSync(shop.id, "SCHEDULED")));
-    const results = settled.map((result, index) => ({
-      shopId: due[index].id,
-      shopName: due[index].name,
-      ...(result.status === "fulfilled"
-        ? { ok: true, status: result.value.status, runId: result.value.runId, message: result.value.message }
-        : { ok: false, error: result.reason instanceof Error ? result.reason.message : "Sync failed" }),
-    }));
+    // Each shop can perform a few bounded HTTP requests internally. Keeping
+    // provider concurrency at two prevents a scheduled tick from launching a
+    // browser/request storm while still allowing independent shops to progress.
+    const results = await mapConcurrent(due, 2, async (shop) => {
+      try {
+        const result = await runShopSync(shop.id, "SCHEDULED");
+        return { shopId: shop.id, shopName: shop.name, ok: true, status: result.status, runId: result.runId, message: result.message };
+      } catch (error) {
+        return { shopId: shop.id, shopName: shop.name, ok: false, error: error instanceof Error ? error.message : "Sync failed" };
+      }
+    });
     const email = await deliverQueuedEmails(25);
     const articles = await runArticleHarvest();
 

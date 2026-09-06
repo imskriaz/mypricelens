@@ -22,7 +22,7 @@ export default async function AdminProductsPage({
   const countryIds = await getAdminCountryIds(admin);
   const countryFilter = countryIds ? { countryId: { in: countryIds } } : {};
 
-  const [products, categories] = await Promise.all([
+  const [products, categories, countries] = await Promise.all([
     db.product.findMany({
       where: {
         ...countryFilter,
@@ -33,7 +33,7 @@ export default async function AdminProductsPage({
         country: { select: { slug: true, flag: true } },
         category: { select: { name: true } },
         submitter: { select: { name: true } },
-        listings: { where: { status: "ACTIVE" }, select: { id: true } },
+        listings: { where: { status: "ACTIVE" }, select: { id: true, shopId: true, shop: { select: { name: true, color: true } }, sources: { where: { status: { in: ["ACTIVE", "PENDING"] } }, select: { id: true, url: true, kind: true, status: true, isPrimary: true, candidatePrice: true, itemLocator: true } } } },
         reports: { select: { id: true } },
       },
       orderBy: { createdAt: "desc" },
@@ -47,6 +47,7 @@ export default async function AdminProductsPage({
       },
       orderBy: [{ origin: "desc" }, { sortOrder: "asc" }],
     }),
+    db.country.findMany({ where: countryIds ? { id: { in: countryIds } } : {}, select: { id: true, name: true, flag: true }, orderBy: { name: "asc" } }),
   ]);
 
   const pendingCats = categories.filter((c) => c.status === "PENDING").length;
@@ -78,6 +79,8 @@ export default async function AdminProductsPage({
             <ProductsTable
               products={products.map((p) => ({
                 id: p.id,
+                countryId: p.countryId,
+                categoryId: p.categoryId,
                 slug: p.slug,
                 name: p.name,
                 emoji: p.emoji,
@@ -91,8 +94,11 @@ export default async function AdminProductsPage({
                 listings: p.listings.length,
                 reports: p.reports.length,
                 submittedByName: p.submitter?.name ?? null,
+                shopLinks: p.listings.map((listing) => ({ shopId: listing.shopId, shopName: listing.shop.name, shopColor: listing.shop.color, links: listing.sources })),
               }))}
               filters={{ origin, status }}
+              countries={countries}
+              categories={categories.map((category) => ({ id: category.id, countryId: category.countryId, name: category.name }))}
             />
           </Suspense>
         </TabsContent>
@@ -101,6 +107,7 @@ export default async function AdminProductsPage({
           <CategoriesTable
             categories={categories.map((c) => ({
               id: c.id,
+              countryId: c.countryId,
               name: c.name,
               emoji: c.emoji,
               slug: c.slug,

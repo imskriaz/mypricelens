@@ -1,10 +1,12 @@
 import { db } from "@/lib/db";
 import { SyncConsole } from "@/components/admin/sync-console";
 import { ProviderAdapters } from "@/components/admin/provider-adapters";
+import { ScheduleManager } from "@/components/admin/schedule-manager";
+import { ListingInventory } from "@/components/admin/listing-inventory";
 import { TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { UrlTabs } from "@/components/ui/url-tabs";
 import { timeAgo } from "@/lib/format";
-import { RefreshCw, Workflow } from "lucide-react";
+import { CalendarClock, Link2, RefreshCw, Workflow } from "lucide-react";
 import { requireAdmin, getAdminCountryIds } from "@/lib/auth";
 
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
@@ -29,6 +31,24 @@ export default async function AdminSyncPage({
     },
     orderBy: { name: "asc" },
   });
+
+  const [inventorySources, inventoryProducts] = await Promise.all([
+    db.listingSource.findMany({
+      where: { shop: countryFilter },
+      include: {
+        shop: { select: { name: true, countryId: true, country: { select: { flag: true } } } },
+        product: { select: { name: true } },
+      },
+      orderBy: [{ status: "desc" }, { lastSeenAt: "desc" }],
+      take: 500,
+    }),
+    db.product.findMany({
+      where: { status: "ACTIVE", ...(countryIds ? { countryId: { in: countryIds } } : {}) },
+      select: { id: true, countryId: true, name: true, unit: true },
+      orderBy: { name: "asc" },
+      take: 1_000,
+    }),
+  ]);
 
   const [totalRuns, failed7, updates7] = await Promise.all([
     db.syncRun.count({ where: { shop: countryFilter } }),
@@ -74,16 +94,22 @@ export default async function AdminSyncPage({
 
       <UrlTabs
         defaultValue={initialShopId ? "adapters" : "runs"}
-        values={["runs", "adapters"]}
+        values={["runs", "adapters", "inventory", "schedule"]}
         param="view"
         className="space-y-4"
       >
-        <TabsList className="h-10 rounded-full p-1">
+        <TabsList className="h-10 max-w-full justify-start overflow-x-auto rounded-full p-1">
           <TabsTrigger value="runs" className="rounded-full px-4 text-[13px] font-medium">
             <RefreshCw className="mr-1.5 size-3.5" /> History &amp; details
           </TabsTrigger>
           <TabsTrigger value="adapters" className="rounded-full px-4 text-[13px] font-medium">
             <Workflow className="mr-1.5 size-3.5" /> Shop connections
+          </TabsTrigger>
+          <TabsTrigger value="inventory" className="rounded-full px-4 text-[13px] font-medium">
+            <Link2 className="mr-1.5 size-3.5" /> Product links
+          </TabsTrigger>
+          <TabsTrigger value="schedule" className="rounded-full px-4 text-[13px] font-medium">
+            <CalendarClock className="mr-1.5 size-3.5" /> Schedule manager
           </TabsTrigger>
         </TabsList>
 
@@ -113,6 +139,72 @@ export default async function AdminSyncPage({
               lastSyncMessage: s.lastSyncMessage,
               listings: s._count.listings,
             }))}
+          />
+        </TabsContent>
+
+        <TabsContent value="inventory" className="space-y-0">
+          <ListingInventory
+            sources={inventorySources.map((source) => ({
+              id: source.id,
+              shopId: source.shopId,
+              shopName: source.shop.name,
+              shopFlag: source.shop.country.flag,
+              countryId: source.shop.countryId,
+              listingId: source.listingId,
+              productId: source.productId,
+              productName: source.product?.name ?? null,
+              url: source.url,
+              kind: source.kind,
+              itemLocator: source.itemLocator,
+              status: source.status,
+              origin: source.origin,
+              decision: source.decision,
+              candidateName: source.candidateName,
+              candidateUnit: source.candidateUnit,
+              candidatePrice: source.candidatePrice,
+              isPrimary: source.isPrimary,
+              lastSeenAt: source.lastSeenAt.toISOString(),
+            }))}
+            products={inventoryProducts}
+          />
+        </TabsContent>
+
+        <TabsContent value="schedule" className="space-y-0">
+          <ScheduleManager
+            shops={shops.map((s) => {
+              // The schedule columns are added by the scheduler migration. Keep
+              // this page type-safe while older generated Prisma clients remain
+              // available during the rollout.
+              const schedule = s as unknown as {
+                scheduleTimezone?: string | null;
+                scheduleWindowStart?: string | null;
+                scheduleWindowEnd?: string | null;
+                scheduleJitterMinutes?: number | null;
+                scheduleMaxRetries?: number | null;
+                scheduleBackoffMinutes?: number | null;
+                schedulePriority?: number | null;
+                scheduleProofLimit?: number | null;
+                scheduleMaxItems?: number | null;
+                nextSyncAt?: Date | null;
+              };
+              return {
+                id: s.id,
+                name: s.name,
+                flag: s.country.flag,
+                syncEnabled: s.syncEnabled,
+                syncIntervalHours: s.syncIntervalHours,
+                scheduleTimezone: schedule.scheduleTimezone ?? "Asia/Dhaka",
+                scheduleWindowStart: schedule.scheduleWindowStart ?? "00:00",
+                scheduleWindowEnd: schedule.scheduleWindowEnd ?? "23:59",
+                scheduleJitterMinutes: schedule.scheduleJitterMinutes ?? 15,
+                scheduleMaxRetries: schedule.scheduleMaxRetries ?? 3,
+                scheduleBackoffMinutes: schedule.scheduleBackoffMinutes ?? 30,
+                schedulePriority: schedule.schedulePriority ?? 50,
+                scheduleProofLimit: schedule.scheduleProofLimit ?? 2,
+                scheduleMaxItems: schedule.scheduleMaxItems ?? 80,
+                nextSyncAt: schedule.nextSyncAt?.toISOString() ?? null,
+              };
+            })}
           />
         </TabsContent>
       </UrlTabs>

@@ -60,24 +60,19 @@ stable across every web and worker process and never reuse the SMTP password.
 `npm run db:seed` loads deterministic seed data and is destructive. Use it
 only with a new or explicitly disposable database—never with production data.
 
-### Seeded development accounts
+### Local administrator account
 
 Set `DEV_SEED_PASSWORD` in the ignored `.env.local` file before running the
-seed. The seed hashes that value and enables password sign-in for these stable
-fixtures:
+seed. The seed hashes that value and enables password sign-in for the single
+local administrator:
 
 | Email | Password | Roles |
 | --- | --- | --- |
-| `admin@domain.com` | `PriceLensDemo!2026` | Customer, admin, shop owner, producer |
-| `rahim@example.com` | `PriceLensDemo!2026` | Customer |
-| `meena@example.com` | `PriceLensDemo!2026` | Customer, shop owner |
-| `karim@example.com` | `PriceLensDemo!2026` | Customer, producer |
+| `info@mypricelens.com` | value of `DEV_SEED_PASSWORD` | Super admin |
 
-These credentials are only for the disposable loopback development database.
-The seed hashes the password and does not print it. To reset all fixture
-passwords, change `DEV_SEED_PASSWORD` in `.env.local` and rerun
-`npm run db:seed`. That command resets the complete disposable seed database,
-so do not use it to reset one account in a database whose data must be retained.
+The seed hashes the password and does not print it. The real-data baseline does
+not create demo products, prices, reports, or customer accounts; provider data
+must enter through the reviewed real importer and user flows.
 
 ## Database workflow
 
