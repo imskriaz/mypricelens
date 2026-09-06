@@ -73,6 +73,9 @@
 - Build artifacts must contain the app and migration history, never a database
   file or environment file. Startup must fail clearly when `DATABASE_URL` is
   missing, is not PostgreSQL, or does not target loopback.
+- If the local UI server returns an error, becomes unresponsive, or cannot
+  serve the requested page, restart it automatically and continue validation.
+  Confirm the intended project port and preserve unrelated user-owned processes.
 - Apply migrations before serving traffic. Seed only the explicitly disposable
   local database.
 - Serve the project on port `3012` by default; keep `PORT` configurable for

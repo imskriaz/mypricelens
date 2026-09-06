@@ -8,6 +8,7 @@ import {
   Search, Globe, ChevronDown, Menu, X, Sun, Moon, Monitor, LogIn, LogOut,
   User, TrendingUp, ShoppingCart, Store, LayoutDashboard, Boxes, Wheat, Bell, Check, LifeBuoy, UserRoundPlus,
   LayoutGrid, Flame, ChevronRight, Calculator, Users, Megaphone, Sparkles, Plus, Activity,
+  BookOpen, MessageCircle, PackageSearch, Radio,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -228,8 +229,8 @@ function NotificationsBell() {
 function TrendsPanel({ country, mega, t }: { country: string; mega: NonNullable<MegaMenu>; t: ReturnType<typeof makeT> }) {
   const c = country;
   return (
-    <div className="grid max-h-[min(64vh,460px)] grid-cols-1 overflow-y-auto sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr]">
-      <div className="p-4">
+    <div className="grid h-[340px] max-h-[min(76vh,540px)] overflow-y-auto lg:grid-cols-[1.4fr_1fr_1fr]">
+      <section className="flex min-h-0 flex-col overflow-y-auto p-4">
         <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
           <TrendingUp className="size-3.5 text-primary" /> {t("mega.trendsTitle")}
         </p>
@@ -250,8 +251,8 @@ function TrendsPanel({ country, mega, t }: { country: string; mega: NonNullable<
         <Link href={`/${c}/trends/changes`} className="mt-3 flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline">
           See all price changes <ChevronRight className="size-3" />
         </Link>
-      </div>
-      <div className="border-t p-4 sm:border-t-0 sm:border-l">
+      </section>
+      <section className="flex min-h-0 flex-col overflow-y-auto border-l p-4">
         <p className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground">Category heat · 7d</p>
         <ul className="mt-2 space-y-1.5">
           {mega.trends.heat.slice(0, 5).map((h) => (
@@ -264,8 +265,8 @@ function TrendsPanel({ country, mega, t }: { country: string; mega: NonNullable<
             </li>
           ))}
         </ul>
-      </div>
-      <div className="flex flex-col justify-between gap-3 border-t bg-muted/30 p-4 sm:border-t-0 sm:border-l">
+      </section>
+      <section className="flex min-h-0 flex-col justify-between gap-3 overflow-y-auto border-l bg-muted/30 p-4">
         <div>
           <p className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground">Market index · 7d</p>
           <div className="mt-1.5 flex items-baseline gap-2">
@@ -284,7 +285,7 @@ function TrendsPanel({ country, mega, t }: { country: string; mega: NonNullable<
             Price changes
           </Link>
         </div>
-      </div>
+      </section>
     </div>
   );
 }
@@ -293,8 +294,8 @@ function ProvidersPanel({ country, mega, t }: { country: string; mega: NonNullab
   const c = country;
   const { openUiModal } = useUiModal();
   return (
-    <div className="grid max-h-[min(64vh,460px)] grid-cols-1 overflow-y-auto sm:grid-cols-[1.6fr_1fr]">
-      <div className="p-4">
+    <div className="grid h-[340px] max-h-[min(76vh,540px)] overflow-y-auto lg:grid-cols-[1.6fr_1fr]">
+      <section className="flex min-h-0 flex-col overflow-y-auto p-4">
         <p className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground">{t("mega.providersTitle")}</p>
         <div className="mt-2 grid grid-cols-2 gap-1.5 xl:grid-cols-3">
           <Link href={`/${c}/community/shops`} className="flex items-center gap-2 rounded-lg border bg-card px-2.5 py-2 hover:bg-accent">
@@ -318,8 +319,8 @@ function ProvidersPanel({ country, mega, t }: { country: string; mega: NonNullab
           <Sparkles className="size-3 text-primary" />
           {mega.providers.verified} verified · {mega.providers.services} services listed across the network
         </p>
-      </div>
-      <div className="flex flex-col justify-between gap-3 border-t bg-muted/30 p-4 sm:border-t-0 sm:border-l">
+      </section>
+      <section className="flex min-h-0 flex-col justify-between gap-3 overflow-y-auto border-l bg-muted/30 p-4">
         <p className="text-[11px] leading-snug text-muted-foreground">
           Every provider gets a public page — services, coverage, contact and delivery models. Claim yours to manage it.
         </p>
@@ -334,7 +335,7 @@ function ProvidersPanel({ country, mega, t }: { country: string; mega: NonNullab
             <Users className="size-3" /> Community
           </Link>
         </div>
-      </div>
+      </section>
     </div>
   );
 }
@@ -396,6 +397,96 @@ function MarketplaceMegaPanel({ country, currencySymbol, mega }: { country: stri
   );
 }
 
+function ActivityPanel({ country, mega }: { country: string; mega: NonNullable<MegaMenu> }) {
+  const { openUiModal } = useUiModal();
+  const views = [
+    { label: "Pulse", detail: "Everything happening now", href: `/${country}/activity`, icon: Radio },
+    { label: "Articles", detail: "Stories from the community", href: `/${country}/activity?view=articles`, icon: BookOpen },
+    { label: "Provider prices", detail: "Published price updates", href: `/${country}/activity?kind=price`, icon: TrendingUp },
+    { label: "Community reports", detail: "Prices reported by people", href: `/${country}/activity?kind=report`, icon: Users },
+  ];
+
+  return (
+    <div className="grid h-[340px] max-h-[min(76vh,540px)] overflow-y-auto lg:grid-cols-[1.15fr_1fr_1fr]">
+      <section className="flex min-h-0 flex-col overflow-y-auto p-4">
+        <p className="mb-2 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-muted-foreground">
+          <Activity className="size-3.5 text-primary" /> Browse activity
+        </p>
+        <div className="grid gap-1.5">
+          {views.map(({ label, detail, href, icon: Icon }) => (
+            <Link key={href} href={href} className="group flex items-center gap-2.5 rounded-xl border bg-background px-2.5 py-2 hover:border-primary/25 hover:bg-accent/60">
+              <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                <Icon className="size-4" aria-hidden />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-[11px] font-bold">{label}</span>
+                <span className="block truncate text-[9px] text-muted-foreground">{detail}</span>
+              </span>
+              <ChevronRight className="size-3 text-muted-foreground transition-transform group-hover:translate-x-0.5" aria-hidden />
+            </Link>
+          ))}
+        </div>
+      </section>
+
+      <section className="flex min-h-0 flex-col overflow-y-auto border-l bg-muted/20 p-4">
+        <p className="mb-2 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-muted-foreground">
+          <Flame className="size-3.5 text-orange-500" /> Moving now
+        </p>
+        <ul className="min-h-0 space-y-1 overflow-y-auto">
+          {mega.trends.movers.slice(0, 5).map((item) => (
+            <li key={item.slug}>
+              <Link href={`/${country}/marketplace/products/${item.slug}`} className="flex items-center gap-2 rounded-xl p-1.5 hover:bg-accent">
+                <span className="text-base" aria-hidden>{item.emoji}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[11px] font-bold">{item.name}</span>
+                  <span className="block text-[9px] text-muted-foreground">{item.unit}</span>
+                </span>
+                <DeltaBadge pct={item.dayPct} currency={{ currencySymbol: "" }} />
+              </Link>
+            </li>
+          ))}
+        </ul>
+        <Link href={`/${country}/trends/changes`} className="mt-3 flex items-center gap-1 text-[10px] font-semibold text-primary hover:underline">
+          See all price changes <ChevronRight className="size-3" aria-hidden />
+        </Link>
+      </section>
+
+      <section className="flex min-h-0 flex-col justify-between gap-3 overflow-y-auto border-l p-4">
+        <div>
+          <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-muted-foreground">
+            <MessageCircle className="size-3.5 text-primary" /> Join the conversation
+          </p>
+          <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
+            Share a market update or publish an article for people following this country.
+          </p>
+          <div className="mt-3 grid grid-cols-2 gap-1.5">
+            <div className="rounded-xl border bg-muted/20 p-2.5">
+              <span className="block text-lg font-bold tabular-nums">{mega.providers.verified}</span>
+              <span className="text-[9px] text-muted-foreground">verified providers</span>
+            </div>
+            <div className="rounded-xl border bg-muted/20 p-2.5">
+              <span className="block text-lg font-bold tabular-nums">{mega.market.services}</span>
+              <span className="text-[9px] text-muted-foreground">listed services</span>
+            </div>
+          </div>
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <button
+            type="button"
+            onClick={() => openUiModal("community-post", { country, tab: "update" })}
+            className="flex items-center justify-center gap-1 rounded-full bg-primary px-3 py-1.5 text-[11px] font-semibold text-primary-foreground hover:opacity-90"
+          >
+            <Plus className="size-3" aria-hidden /> Post an update
+          </button>
+          <Link href={`/${country}/marketplace/products`} className="flex items-center justify-center gap-1 rounded-full border bg-card px-3 py-1.5 text-[11px] font-semibold hover:bg-accent">
+            <PackageSearch className="size-3" aria-hidden /> Browse products
+          </Link>
+        </div>
+      </section>
+    </div>
+  );
+}
+
 export function Header({
   countries,
   activeCountry,
@@ -437,7 +528,7 @@ export function Header({
 
   // mega menu state (desktop): hover + click, closes on navigation.
   // WHICH panel is open — every nav item is a mega trigger now.
-  type Panel = "trends" | "marketplace" | "community";
+  type Panel = "trends" | "marketplace" | "community" | "activity";
   const [megaPanel, setMegaPanel] = useState<Panel | null>(null);
   const [navReveal, setNavReveal] = useState<string | null>(null);
   const megaTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -562,7 +653,7 @@ export function Header({
     { panel: "trends", href: `/${c}/trends/overview`, activePath: `/${c}/trends`, label: t("nav.trends"), icon: TrendingUp },
     { panel: "marketplace", href: `/${c}/marketplace/products`, activePath: `/${c}/marketplace`, label: t("nav.market"), icon: Store },
     { panel: "community", href: `/${c}/community`, activePath: `/${c}/community`, label: t("nav.community"), icon: Users },
-    { panel: null, href: `/${c}/activity`, activePath: `/${c}/activity`, label: t("nav.activity"), icon: Activity },
+    { panel: "activity", href: `/${c}/activity`, activePath: `/${c}/activity`, label: t("nav.activity"), icon: Activity },
   ];
 
   const panelBody = (panel: Panel) => {
@@ -573,6 +664,7 @@ export function Header({
         <MarketplaceMegaPanel country={c} currencySymbol={activeCountry.currencySymbol ?? ""} mega={mega} />
       );
       case "community": return <ProvidersPanel country={c} mega={mega} t={t} />;
+      case "activity": return <ActivityPanel country={c} mega={mega} />;
     }
   };
 
@@ -706,7 +798,7 @@ export function Header({
         >
           {nav.map((n) => {
             const active = isActive(n.activePath);
-            const expanded = navReveal ? navReveal === n.href : active;
+            const expanded = active || navReveal === n.href;
             return (
               <div
                 key={n.href}
@@ -717,6 +809,7 @@ export function Header({
               >
                 <Link
                   href={n.href}
+                  aria-current={active ? "page" : undefined}
                   aria-label={n.label}
                   title={n.label}
                   aria-expanded={n.panel ? megaPanel === n.panel : undefined}
@@ -734,7 +827,7 @@ export function Header({
                   <div
                     className={cn(
                       "fixed left-1/2 top-14 z-50 -translate-x-1/2 pt-2",
-                      n.panel === "marketplace" ? "w-[min(92vw,920px)]" : n.panel === "trends" ? "w-[min(90vw,720px)]" : "w-[min(90vw,680px)]",
+                      n.panel === "marketplace" ? "w-[min(92vw,920px)]" : n.panel === "activity" ? "w-[min(90vw,780px)]" : n.panel === "trends" ? "w-[min(90vw,720px)]" : "w-[min(90vw,680px)]",
                     )}
                     onMouseEnter={() => { setNavReveal(n.href); openMegaNow(n.panel!); }}
                     onMouseLeave={closeMegaSoon}

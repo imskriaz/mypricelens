@@ -29,8 +29,6 @@ export function IconRail({
   // expanding hit area. Without a small grace period, the rail can collapse
   // between mouseleave/mouseenter events (most noticeably on the last item).
   const revealTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const visible = revealed ?? active;
-
   const cancelRevealClose = () => {
     if (revealTimer.current) {
       clearTimeout(revealTimer.current);
@@ -62,7 +60,10 @@ export function IconRail({
     >
       {items.map(({ value, label: itemLabel, href, icon, count }) => {
         const selected = active === value;
-        const expanded = visible === value;
+        // The selected tab is the stable context anchor. Keep its label visible
+        // while another item is previewed so the rail does not appear to swap
+        // or jump underneath the pointer.
+        const expanded = selected || revealed === value;
         return (
           <Link
             key={value}
