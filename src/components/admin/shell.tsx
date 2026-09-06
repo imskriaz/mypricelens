@@ -3,12 +3,10 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
-  LayoutDashboard, RefreshCw, Inbox, Store, Package, Settings2, Users, ExternalLink, LogOut,
+  LayoutDashboard, RefreshCw, Inbox, Store, Package, Settings2, Users,
   MessageSquareHeart, Shapes, LifeBuoy, Megaphone,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { Button } from "@/components/ui/button";
-import { BrandMark } from "@/components/site/brand-mark";
 
 const NAV = [
   { href: "/admin", label: "Dashboard", icon: LayoutDashboard, exact: true },
@@ -25,69 +23,39 @@ const NAV = [
 
 export function AdminShell({
   children,
-  adminName,
-  scopeLabel = "all countries",
   badges = {},
 }: {
   children: React.ReactNode;
-  adminName: string;
-  scopeLabel?: string;
   badges?: Record<string, number>;
 }) {
   const pathname = usePathname();
 
   return (
     <div className="flex min-w-0 flex-col rounded-xl border bg-muted/30">
-      {/* top bar */}
-      <div className="border-b bg-background">
-        <div className="flex h-13 items-center gap-3 px-4 py-2">
-          <Link href="/admin" className="flex items-center gap-2 font-bold">
-            <BrandMark className="size-7 shrink-0" />
-            MyPriceLens <span className="rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-bold uppercase text-primary">admin</span>
-          </Link>
-          <span className="hidden text-[11px] text-muted-foreground sm:inline">manage {scopeLabel}</span>
-          <div className="ml-auto flex items-center gap-2">
-            <Button asChild variant="ghost" size="sm" className="rounded-full text-[13px]">
-              <Link href="/bd"><ExternalLink className="mr-1 size-3.5" /> View site</Link>
-            </Button>
-            <span className="hidden items-center gap-1.5 rounded-full border bg-card px-2.5 py-1 text-xs font-medium sm:flex">
-              <span className="flex size-5 items-center justify-center rounded-full bg-primary text-[10px] font-bold text-primary-foreground">
-                {adminName.slice(0, 1).toUpperCase()}
-              </span>
-              {adminName}
-            </span>
-            <form action="/api/auth/logout" method="post">
-              <button className="flex size-8 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground" aria-label="Sign out">
-                <LogOut className="size-4" />
-              </button>
-            </form>
-          </div>
-        </div>
-        {/* mobile nav */}
-        <nav className="flex gap-1 overflow-x-auto border-t px-3 py-1.5 lg:hidden" aria-label="Admin mobile">
-          {NAV.map((n) => {
-            const active = n.exact ? pathname === n.href : pathname.startsWith(n.href);
-            const badge = badges[n.href] ?? 0;
-            return (
-              <Link
-                key={n.href}
-                href={n.href}
-                className={cn(
-                  "flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium",
-                  active ? "bg-primary text-primary-foreground" : "bg-card hover:bg-accent"
-                )}
-              >
-                <n.icon className="size-3.5" /> {n.label}
-                {badge ? <span className="rounded-full bg-rose-500 px-1 text-[9px] font-bold text-white">{badge}</span> : null}
-              </Link>
-            );
-          })}
-        </nav>
-      </div>
+      {/* mobile nav */}
+      <nav className="flex gap-1 overflow-x-auto border-b bg-background px-3 py-1.5 lg:hidden" aria-label="Admin mobile">
+        {NAV.map((n) => {
+          const active = n.exact ? pathname === n.href : pathname.startsWith(n.href);
+          const badge = badges[n.href] ?? 0;
+          return (
+            <Link
+              key={n.href}
+              href={n.href}
+              className={cn(
+                "flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium",
+                active ? "bg-primary text-primary-foreground" : "bg-card hover:bg-accent"
+              )}
+            >
+              <n.icon className="size-3.5" /> {n.label}
+              {badge ? <span className="rounded-full bg-rose-500 px-1 text-[9px] font-bold text-white">{badge}</span> : null}
+            </Link>
+          );
+        })}
+      </nav>
 
       <div className="flex flex-1">
         {/* sidebar — fixed while the content scrolls */}
-        <aside className="sticky top-[76px] hidden h-[calc(100vh-76px)] w-52 shrink-0 overflow-y-auto border-r bg-background p-3 lg:block">
+        <aside className="sticky top-14 hidden h-[calc(100vh-3.5rem)] w-52 shrink-0 overflow-y-auto border-r bg-background p-3 lg:block">
           <nav className="space-y-1" aria-label="Admin">
             {NAV.map((n) => {
               const active = n.exact ? pathname === n.href : pathname.startsWith(n.href);

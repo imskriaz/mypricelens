@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import type { Metadata } from "next";
 import { db } from "@/lib/db";
-import { getCurrentUser, requireAdmin, getAdminCountryIds, isSuperAdmin } from "@/lib/auth";
+import { requireAdmin, getAdminCountryIds } from "@/lib/auth";
 import { AdminShell } from "@/components/admin/shell";
 import { SiteFrame } from "@/components/site/site-frame";
 
@@ -11,7 +11,6 @@ export const metadata: Metadata = {
 };
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
-  const user = await getCurrentUser();
   const admin = await requireAdmin();
   if (!admin) {
     redirect("/login?next=/admin");
@@ -35,5 +34,5 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     "/admin/support": activeTickets,
   };
 
-  return <SiteFrame><AdminShell adminName={admin.name} scopeLabel={isSuperAdmin(admin) ? "all countries" : "assigned countries"} badges={badges}>{children}</AdminShell></SiteFrame>;
+  return <SiteFrame><AdminShell badges={badges}>{children}</AdminShell></SiteFrame>;
 }

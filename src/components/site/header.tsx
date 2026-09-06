@@ -273,7 +273,7 @@ function TrendsPanel({ country, mega, t }: { country: string; mega: NonNullable<
             <DeltaBadge pct={mega.trends.marketChange7} currency={{ currencySymbol: "" }} />
           </div>
           <p className="mt-1 text-[11px] leading-snug text-muted-foreground">
-            Day 1 = 100 across every tracked staple. Watch the full index &amp; volatility on the Trends page.
+            Day 1 = 100 across everyday staples. See the full index and changes on the Trends page.
           </p>
         </div>
         <div className="flex flex-col gap-1.5">
@@ -556,6 +556,7 @@ export function Header({
   const isActive = (href: string) => pathname === href || pathname.startsWith(href + "/");
   const roles = user?.roles ?? [];
   const has = (r: string) => roles.includes(r);
+  const isAdminRoute = has("ADMIN") && (pathname === "/admin" || pathname.startsWith("/admin/"));
 
   const nav: { panel: Panel | null; href: string; activePath: string; label: string; icon: typeof ShoppingCart }[] = [
     { panel: "trends", href: `/${c}/trends/overview`, activePath: `/${c}/trends`, label: t("nav.trends"), icon: TrendingUp },
@@ -587,6 +588,11 @@ export function Header({
         <Link href={`/${c}`} className="flex items-center gap-2 font-bold tracking-tight">
           <BrandMark className="size-8 shrink-0 drop-shadow-sm" />
           <span className="hidden text-[15px] sm:inline">{siteName}</span>
+          {isAdminRoute ? (
+            <span className="rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-primary" title="Administration">
+              Admin
+            </span>
+          ) : null}
         </Link>
 
         {/* country switcher */}
