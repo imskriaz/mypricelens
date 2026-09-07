@@ -44,8 +44,8 @@
 *.cache
 .cache/
 .turbo/
-.zscripts/*.pid
-.zscripts/*.log
+scripts/*.pid
+scripts/*.log
 
 # Deployment and local tooling metadata
 .vercel/

@@ -1,6 +1,6 @@
 // Offline behavior/performance comparison against the pre-optimization market
 // engine. Keep this baseline pinned: changing it would invalidate the comparison.
-// Run from the repository root: npx tsx .zscripts/audit-market-performance.ts
+// Run from the repository root: npx tsx scripts/audit-market-performance.ts
 // Requires local Git history containing fc1fef2; no database or network is used.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";

@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve, sep } from "node:path";
 
-const start = resolve(process.cwd(), ".zscripts", "start.mjs");
+const start = resolve(process.cwd(), "scripts", "start.mjs");
 const temporaryRoot = resolve(tmpdir());
 const auditDirectory = mkdtempSync(resolve(temporaryRoot, "pricelens-startup-"));
 assert(auditDirectory.startsWith(`${temporaryRoot}${sep}`));
