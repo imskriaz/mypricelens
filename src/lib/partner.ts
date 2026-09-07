@@ -4,7 +4,7 @@
 // once at creation and stored hashed (sha256).
 import { createHash, randomBytes } from "crypto";
 import { db } from "./db";
-import { invalidateMarketCache } from "./market";
+import { enqueueImportJob } from "./import-queue";
 
 export const API_SCOPES = ["prices.push", "offers.push", "sync.trigger"] as const;
 export type ApiScope = (typeof API_SCOPES)[number];
@@ -92,74 +92,25 @@ export async function pushShopPrices(
   userId: string,
   shopKey: string,
   items: PricePushItem[]
-): Promise<{ ok: true; updated: number; created: number; errors: string[] } | { ok: false; error: string; status: number }> {
+): Promise<{ ok: true; updated: number; created: number; errors: string[]; queued: true; jobId: string } | { ok: false; error: string; status: number }> {
   const user = await db.user.findUnique({ where: { id: userId } });
   const roles = JSON.parse(user?.roles ?? '["USER"]') as string[];
   const shop = await db.shop.findUnique({ where: { key: shopKey } });
   if (!shop) return { ok: false, error: "Unknown shop", status: 404 };
-  if (!roles.includes("ADMIN") && shop.ownerId !== userId) {
-    return { ok: false, error: "You do not own this shop", status: 403 };
-  }
+  if (!roles.includes("ADMIN") && !roles.includes("SUPER_ADMIN") && shop.ownerId !== userId) return { ok: false, error: "You do not own this shop", status: 403 };
   if (!Array.isArray(items) || !items.length) return { ok: false, error: "Empty items array", status: 400 };
-
-  const today = new Date();
-  today.setUTCHours(0, 0, 0, 0);
-  const now = new Date();
-  let updated = 0;
-  let created = 0;
-  const errors: string[] = [];
-
-  for (const item of items.slice(0, 500)) {
-    const price = Number(item.price);
-    if (!(price > 0) || price > 1_000_000) { errors.push(`invalid price for ${item.slug ?? item.matchKey}`); continue; }
-    const key = item.matchKey ?? item.slug;
-    if (!key) { errors.push("missing slug/matchKey"); continue; }
-
-    // find the listing for this shop by matchKey (deterministic matching)
-    const listing = await db.listing.findUnique({
-      where: { shopId_matchKey: { shopId: shop.id, matchKey: key } },
-    });
-    if (listing) {
-      await db.priceRecord.upsert({
-        where: { listingId_recordedAt: { listingId: listing.id, recordedAt: today } },
-        create: { listingId: listing.id, price, inStock: item.inStock ?? true, recordedAt: today, source: "API" },
-        update: { price, inStock: item.inStock ?? true, source: "API" },
-      });
-      if (item.imageUrl && /^https?:\/\//.test(item.imageUrl)) {
-        await db.listing.update({
-          where: { id: listing.id },
-          data: { imageUrl: item.imageUrl },
-        }).catch(() => {});
-      }
-      await db.listing.update({ where: { id: listing.id }, data: { lastSeenAt: now, inStock: item.inStock ?? true } });
-      updated++;
-    } else {
-      // unknown listing → create it against the canonical product (if any)
-      const product = await db.product.findFirst({
-        where: { countryId: shop.countryId, matchKey: key, status: "ACTIVE" },
-      });
-      if (!product) { errors.push(`no product matches "${key}"`); continue; }
-      const newListing = await db.listing.create({
-        data: {
-          productId: product.id, shopId: shop.id, matchKey: key,
-          shopProductName: product.name, url: shop.website,
-          imageUrl: item.imageUrl && /^https?:\/\//.test(item.imageUrl) ? item.imageUrl : null,
-          inStock: item.inStock ?? true, status: "ACTIVE",
-        },
-      });
-      await db.priceRecord.create({
-        data: { listingId: newListing.id, price, inStock: item.inStock ?? true, recordedAt: today, source: "API" },
-      });
-      created++;
-    }
-  }
-
-  invalidateMarketCache();
-  if (updated + created > 0) {
-    await db.shop.update({
-      where: { id: shop.id },
-      data: { lastSyncAt: now, lastSyncStatus: "SUCCESS", lastSyncMessage: `API push by ${user?.name ?? "partner"} — ${updated} updated, ${created} new` },
-    }).catch(() => {});
-  }
-  return { ok: true, updated, created, errors };
+  const sanitized = items.slice(0, 500).map((item) => ({
+    slug: typeof item.slug === "string" ? item.slug.trim().slice(0, 180) : undefined,
+    matchKey: typeof item.matchKey === "string" ? item.matchKey.trim().slice(0, 240) : undefined,
+    price: Number(item.price),
+    inStock: item.inStock == null ? undefined : Boolean(item.inStock),
+    imageUrl: typeof item.imageUrl === "string" ? item.imageUrl.trim().slice(0, 2_000) : undefined,
+  }));
+  const invalid = sanitized.findIndex((item) =>
+    (!item.slug && !item.matchKey) || !Number.isFinite(item.price) || item.price <= 0 || item.price > 10_000_000,
+  );
+  if (invalid >= 0) return { ok: false, error: `Invalid item at index ${invalid}; provide slug or matchKey and a finite positive price`, status: 400 };
+  if (Buffer.byteLength(JSON.stringify(sanitized)) > 500_000) return { ok: false, error: "Price payload is too large", status: 413 };
+  const { job } = await enqueueImportJob({ shopId: shop.id, trigger: "MANUAL", operation: "PARTNER_PRICE_PUSH", payload: { userId, shopKey, items: sanitized } });
+  return { ok: true, updated: 0, created: 0, errors: [], queued: true, jobId: job.id };
 }
