@@ -698,10 +698,9 @@ export function Header({
         {/* country switcher */}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <button className="flex size-9 shrink-0 items-center justify-center gap-1 rounded-full border bg-card text-sm font-medium hover:bg-accent xl:w-auto xl:px-2" aria-label={t("nav.country")} title={t("nav.country")}>
-              <CountryFlag flag={activeCountry.flag} code={activeCountry.code} slug={activeCountry.slug} className="size-[18px]" />
-              <span className="hidden xl:inline">{activeCountry.code}</span>
-              <ChevronDown className="size-3 text-muted-foreground" />
+            <button className="flex h-9 min-w-11 shrink-0 items-center justify-center gap-1 rounded-full border border-primary/20 bg-card px-2 text-foreground shadow-sm transition-colors hover:border-primary/40 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label={`${t("nav.country")}: ${activeCountry.name}`} title={`${t("nav.country")}: ${activeCountry.name}`}>
+              <CountryFlag flag={activeCountry.flag} code={activeCountry.code} slug={activeCountry.slug} className="size-[18px] shrink-0" />
+              <ChevronDown className="size-3 shrink-0 text-muted-foreground" />
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" className="w-44">
