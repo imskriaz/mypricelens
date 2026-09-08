@@ -25,6 +25,12 @@ async function main() {
   let postId: string | null = null;
   let productCommentId: string | null = null;
   let cleanupError: Error | null = null;
+  let temporaryProductId: string | null = null;
+  const temporaryProviderIds: string[] = [];
+  let chaldalOwnerBeforeAudit: string | null | undefined;
+  let chaldalId: string | null = null;
+  let foreignShopId: string | null = null;
+  let foreignShopOwnerBeforeAudit: string | null | undefined;
 
   try {
     const [user, country, india] = await Promise.all([
@@ -46,6 +52,50 @@ async function main() {
     assert(country?.active, "The bd country is missing or inactive; run the deterministic seed first");
     assert(india?.active, "The in country is missing or inactive; run the deterministic seed first");
 
+    // The disposable seed deliberately contains catalog and directory shells,
+    // not live demo identities. Build only the minimum short-lived fixtures
+    // this social authorization audit needs, then restore/delete them below.
+    const chaldal = await db.shop.findFirst({ where: { countryId: country.id, slug: "chaldal" }, select: { id: true, ownerId: true } });
+    assert(chaldal, "The seeded Chaldal shop shell is missing");
+    chaldalId = chaldal.id;
+    chaldalOwnerBeforeAudit = chaldal.ownerId;
+    if (chaldal.ownerId !== user.id) await db.shop.update({ where: { id: chaldal.id }, data: { ownerId: user.id } });
+    const foreignOwner = await db.user.findFirst({ where: { id: { not: user.id }, active: true }, select: { id: true } });
+    assert(foreignOwner, "A second active account is required for the actor authorization audit");
+    const foreignShopShell = await db.shop.findFirst({ where: { countryId: country.id, slug: { not: "chaldal" }, status: "ACTIVE" }, select: { id: true, ownerId: true } });
+    assert(foreignShopShell, "A second active BD shop shell is required for the actor authorization audit");
+    foreignShopId = foreignShopShell.id;
+    foreignShopOwnerBeforeAudit = foreignShopShell.ownerId;
+    if (foreignShopShell.ownerId !== foreignOwner.id) await db.shop.update({ where: { id: foreignShopShell.id }, data: { ownerId: foreignOwner.id } });
+
+    const providerFixtures = [
+      { countryId: country.id, name: "PRAN audit provider", slug: `activity-audit-pran-${tag}`, type: "MANUFACTURER" },
+      { countryId: india.id, name: "Tata Consumer audit provider", slug: `activity-audit-tata-${tag}`, type: "MANUFACTURER" },
+    ] as const;
+    for (const fixture of providerFixtures) {
+      const existing = await db.provider.findFirst({ where: { countryId: fixture.countryId, claimedById: user.id, status: "ACTIVE" }, select: { id: true } });
+      if (existing) continue;
+      const created = await db.provider.create({ data: {
+        countryId: fixture.countryId, type: fixture.type, slug: fixture.slug, name: fixture.name,
+        website: "https://example.invalid", status: "ACTIVE", claimedById: user.id,
+        claimStatus: "APPROVED", verifiedAt: new Date(), claimedAt: new Date(),
+      } });
+      temporaryProviderIds.push(created.id);
+    }
+
+    let product = await db.product.findFirst({ where: { countryId: country.id, status: "ACTIVE" }, orderBy: { slug: "asc" }, select: { id: true } });
+    if (!product) {
+      const category = await db.category.findFirst({ where: { countryId: country.id, status: "ACTIVE" }, select: { id: true } });
+      assert(category, "An active BD category is required for the product-comment actor audit");
+      const created = await db.product.create({ data: {
+        countryId: country.id, categoryId: category.id, slug: `activity-audit-product-${tag}`,
+        name: "Activity audit product", unit: "1 kg", emoji: "🥕", matchKey: `activity-audit-${tag}`,
+        origin: "PROVIDER", status: "ACTIVE",
+      } });
+      temporaryProductId = created.id;
+      product = created;
+    }
+
     const actors = await listActivityActors(user.id, country.id, country.slug);
     const personalActor = actors.find((actor) => actor.type === "USER" && actor.id === user.id);
     const shopActor = actors.find((actor) => actor.type === "SHOP" && actor.name === "Chaldal");
@@ -58,7 +108,6 @@ async function main() {
     assert(actors.filter((actor) => actor.type === "SHOP").length === 1, "The local account must deterministically own exactly one active BD shop identity");
     assert(actors.filter((actor) => actor.type === "PROVIDER").length === 2, "The local account must deterministically have separate active approved BD and IN provider identities");
 
-    const product = await db.product.findFirst({ where: { countryId: country.id, status: "ACTIVE" }, orderBy: { slug: "asc" }, select: { id: true } });
     assert(product, "An active BD product is required for the product-comment actor audit");
     const productComment = await createProductComment({ userId: user.id, productId: product.id, body: `${tag}: provider product comment`, actorType: providerActor.type, actorId: providerActor.id });
     assert(productComment.ok, `Provider product comment failed: ${"error" in productComment ? productComment.error : "unknown error"}`);
@@ -242,6 +291,14 @@ async function main() {
         db.communityPost.count({ where: { id: postId } }),
       ]).catch(() => [-1, -1, -1]);
       if (residue.some((count) => count !== 0)) cleanupError = new Error(`Activity social audit cleanup failed: residue ${residue.join("/")}`);
+    }
+    if (temporaryProductId) await db.product.delete({ where: { id: temporaryProductId } }).catch(() => {});
+    if (temporaryProviderIds.length) await db.provider.deleteMany({ where: { id: { in: temporaryProviderIds } } }).catch(() => {});
+    if (chaldalId && chaldalOwnerBeforeAudit !== undefined) {
+      await db.shop.update({ where: { id: chaldalId }, data: { ownerId: chaldalOwnerBeforeAudit } }).catch(() => {});
+    }
+    if (foreignShopId && foreignShopOwnerBeforeAudit !== undefined) {
+      await db.shop.update({ where: { id: foreignShopId }, data: { ownerId: foreignShopOwnerBeforeAudit } }).catch(() => {});
     }
     await db.$disconnect();
     if (cleanupError) throw cleanupError;

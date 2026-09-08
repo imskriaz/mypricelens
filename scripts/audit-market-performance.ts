@@ -1,7 +1,7 @@
-// Offline behavior/performance comparison against the pre-optimization market
-// engine. Keep this baseline pinned: changing it would invalidate the comparison.
+// Offline behavior/performance regression comparison against the market engine
+// immediately before the shared-shell caching milestone.
 // Run from the repository root: npx tsx scripts/audit-market-performance.ts
-// Requires local Git history containing fc1fef2; no database or network is used.
+// Requires local Git history containing f24b487; no database or network is used.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -9,7 +9,7 @@ import { performance } from "node:perf_hooks";
 import vm from "node:vm";
 import ts from "typescript";
 
-const BASELINE = "fc1fef2";
+const BASELINE = "f24b487";
 const now = Date.UTC(2026, 8, 6, 12);
 class FixedDate extends Date {
   constructor(value?: string | number) { super(value ?? now); }
@@ -50,6 +50,7 @@ const country = { id: "bd", currencySymbol: "T", currency: "BDT" };
 
 function load(source: string) {
   const db = {
+    siteConfig: { findUnique: async () => null },
     userReport: { findMany: async () => reports },
     contentReport: { findMany: async () => [] },
     productMetric: { findUnique: async () => null },

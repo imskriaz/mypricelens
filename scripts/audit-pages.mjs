@@ -416,25 +416,16 @@ async function inspectBrowserOtp(browser) {
     }
     await page.goto(`${baseUrl}/login`, { waitUntil: "domcontentloaded" });
     await page.getByRole("button", { name: "Create account", exact: true }).click();
-    if (await page.getByLabel(/Your name/).getAttribute("required") !== null) finding("/login", "registration still requires a name");
+    if (await page.getByLabel(/Your name/).getAttribute("required") === null) finding("/login", "password registration name is not required");
     if (await page.getByLabel(/^Phone/).getAttribute("required") === null) finding("/login", "registration phone is not required");
-    await page.getByLabel("Email", { exact: true }).fill(email);
+    await page.getByLabel(/Your name/).fill("Web audit registration");
+    await page.getByLabel(/^Email/).fill(email);
     await page.getByLabel(/^Phone/).fill("+8801998765432");
-    const requestPromise = page.waitForResponse((response) => response.url().endsWith("/api/auth/otp/request") && response.request().method() === "POST");
-    await page.getByRole("button", { name: "Email me an activation code", exact: true }).click();
-    const response = await requestPromise;
-    const result = await response.json();
-    if (!response.ok() || !result.sent || result.devCode) throw new Error("Production browser OTP request did not deliver privately");
-    const received = await waitForDb(async () => messages.find((message) => message.includes(email)));
-    const code = received?.match(/sign-in code is\s+(\d{6})/)?.[1];
-    if (!code) throw new Error("Local SMTP fixture did not receive a sign-in code");
-    if (await page.getByLabel("One-time code", { exact: true }).inputValue()) finding("/login", "OTP entry was prefilled");
-    if ((await page.locator("body").innerText()).includes(code)) finding("/login", "production page exposed its OTP");
-    const verifiedPromise = page.waitForResponse((candidate) => candidate.url().endsWith("/api/auth/otp/verify") && candidate.request().method() === "POST");
-    await page.getByLabel("One-time code", { exact: true }).fill(code);
-    const verifyButton = page.getByRole("button", { name: "Verify & create account", exact: true });
-    if (await verifyButton.isVisible() && await verifyButton.isEnabled()) await verifyButton.click();
-    if (!(await verifiedPromise).ok()) throw new Error("Browser OTP entry did not create the account");
+    await page.getByLabel(/^Password/).fill("audit-password");
+    await page.getByLabel(/^Confirm password/).fill("audit-password");
+    const registrationResponse = page.waitForResponse((response) => response.url().endsWith("/api/auth/password") && response.request().method() === "POST");
+    await page.locator("form").getByRole("button", { name: "Create account", exact: true }).click();
+    if (!(await registrationResponse).ok()) throw new Error("Browser password registration did not create the account");
     await page.waitForURL(`${baseUrl}/me/activity`);
     const user = await db.user.findUnique({ where: { email } });
     if (!user?.phone || !user.name) finding("/login", "phone-only registration was not persisted with a fallback display name");
@@ -447,7 +438,7 @@ async function inspectBrowserOtp(browser) {
     await page.getByRole("navigation", { name: "Mobile account", exact: true }).locator('a[href="/me/activity"]').waitFor({ state: "visible" });
   } catch {
     // Do not echo browser exceptions: action logs may contain the entered code.
-    finding("/login", "browser SMTP OTP request, private entry, or registration workflow failed");
+    finding("/login", "browser SMTP/registration workflow failed");
   } finally {
     await context.close();
     for (const socket of sockets) socket.destroy();

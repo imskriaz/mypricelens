@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
-import { db } from "../src/lib/db";
-import { parseArticleFeed, parseArticleFeedDefinitions } from "../src/lib/articles";
+import { config as loadEnv } from "dotenv";
+loadEnv({ path: ".env.local", quiet: true });
+import { parseArticleFeed, parseArticleFeedDefinitions } from "../imports/src/articles";
 
 const fixture = `<?xml version="1.0"?><rss><channel><item><title>Rice prices ease</title><link>https://publisher.example/rice</link><description><![CDATA[<p>Market update.</p>]]></description><pubDate>Sun, 06 Sep 2026 08:00:00 GMT</pubDate><source url="https://publisher.example">Publisher</source><enclosure type="image/jpeg" url="https://publisher.example/rice.jpg" /></item></channel></rss>`;
 const parsed = parseArticleFeed(fixture, "https://feed.example/rss");
@@ -13,6 +14,7 @@ assert.match(parsed[0].contentHash, /^[a-f0-9]{64}$/);
 assert.equal(parseArticleFeedDefinitions("invalid").length, 3);
 
 async function main() {
+  const { db } = await import("../src/lib/db");
   const country = await db.country.findFirst({ where: { active: true }, select: { id: true } });
   if (!country) throw new Error("No active country available for article audit");
   const feedUrl = `https://example.invalid/article-audit-${Date.now()}.xml`;

@@ -174,7 +174,7 @@ async function requestPage(url: URL, headers: Record<string, string>, method = "
 
 /** Probe a public resource while pinning each request to the address already
  * validated by the SSRF guard. Redirect targets are revalidated independently. */
-export async function probePublicResource(raw: string, options: { timeoutMs?: number; maxBytes?: number } = {}) {
+export async function probePublicResource(raw: string, options: { timeoutMs?: number; maxBytes?: number; contentTypePrefix?: string } = {}) {
   let url = await safeUrl(raw);
   for (let redirect = 0; redirect <= MAX_REDIRECTS; redirect++) {
     for (const method of ["HEAD", "GET"] as const) {
@@ -185,7 +185,8 @@ export async function probePublicResource(raw: string, options: { timeoutMs?: nu
         break;
       }
       const oversized = response.contentLength != null && response.contentLength > (options.maxBytes ?? 12 * 1024 * 1024);
-      if (response.status >= 200 && response.status < 300 && !oversized) return { url: url.toString(), status: response.status, contentType: response.contentType, bytes: response.contentLength, method };
+      const expectedType = !options.contentTypePrefix || response.contentType.startsWith(options.contentTypePrefix);
+      if (response.status >= 200 && response.status < 300 && !oversized && expectedType) return { url: url.toString(), status: response.status, contentType: response.contentType, bytes: response.contentLength, method };
       if (method === "GET") return { url: url.toString(), status: response.status, contentType: response.contentType, bytes: response.contentLength, method };
     }
   }
