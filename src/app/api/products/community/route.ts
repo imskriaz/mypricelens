@@ -5,6 +5,7 @@ import { getSiteConfig, isOtpDevDisplayEnabled } from "@/lib/config";
 import { makeMatchKey, slugify } from "@/lib/matching";
 import { invalidateMarketCache } from "@/lib/market";
 import { findOrCreateCategory } from "@/lib/community";
+import { inventorySourceKey, validatePublicInventoryUrl } from "@/lib/harvest/core/inventory";
 
 // POST — a user lists their own product (origin COMMUNITY).
 // It gets a deterministic matchKey so a later provider sync of the same item
@@ -30,11 +31,22 @@ export async function POST(req: NextRequest) {
     const description = String(body.description ?? "").trim() || null;
     const emoji = String(body.emoji ?? "📦").slice(0, 4) || "📦";
     const countrySlug = String(body.countrySlug ?? "");
+    const shopId = String(body.shopId ?? "").trim();
+    const submittedSourceUrl = String(body.sourceUrl ?? "").trim();
 
     if (name.length < 2) return NextResponse.json({ error: "Product name is too short" }, { status: 400 });
 
     const country = await db.country.findFirst({ where: { slug: countrySlug, active: true } });
     if (!country) return NextResponse.json({ error: "Invalid country" }, { status: 400 });
+    if (!shopId || !submittedSourceUrl) return NextResponse.json({ error: "Choose a shop and add its public product link" }, { status: 400 });
+    const selectedShop = await db.shop.findFirst({ where: { id: shopId, countryId: country.id, status: "ACTIVE" }, select: { id: true, website: true } });
+    if (!selectedShop) return NextResponse.json({ error: "Choose an active shop from this country" }, { status: 400 });
+    let canonicalSourceUrl: string;
+    try { canonicalSourceUrl = await validatePublicInventoryUrl(submittedSourceUrl); }
+    catch (error) { return NextResponse.json({ error: error instanceof Error ? error.message : "Enter a valid public product link" }, { status: 400 }); }
+    const sourceHost = new URL(canonicalSourceUrl).hostname.replace(/^www\./, "").toLowerCase();
+    const shopHost = new URL(selectedShop.website).hostname.replace(/^www\./, "").toLowerCase();
+    if (sourceHost !== shopHost && !sourceHost.endsWith(`.${shopHost}`) && !shopHost.endsWith(`.${sourceHost}`)) return NextResponse.json({ error: "The product link must belong to the selected shop" }, { status: 400 });
 
     // category: existing slug, subcategory slug, or a brand-new community
     // category/subcategory (newSubCategory nests under the picked parent)
@@ -111,9 +123,9 @@ export async function POST(req: NextRequest) {
     // category pending → product also starts PENDING so it stays private until approved
     const status = categoryStatus === "PENDING" ? "PENDING" : "ACTIVE";
 
-    const canonicalProduct = await db.productIdentity.create({ data: { canonicalKey: `country:${country.id}:${matchKey}`, canonicalName: name, canonicalBrand: brand, canonicalUnit: unit, countryId: country.id } });
-    const product = await db.product.create({
-      data: {
+    const product = await db.$transaction(async (tx) => {
+      const canonicalProduct = await tx.productIdentity.upsert({ where: { canonicalKey: `product:${matchKey}` }, create: { canonicalKey: `product:${matchKey}`, canonicalName: name, canonicalBrand: brand, canonicalUnit: unit }, update: { countryId: null } });
+      const created = await tx.product.create({ data: {
         canonicalProductId: canonicalProduct.id,
         countryId: country.id,
         categoryId,
@@ -126,8 +138,15 @@ export async function POST(req: NextRequest) {
         matchKey,
         origin: "COMMUNITY",
         status,
-        submittedById: user.id,
-      },
+        submittedById: user!.id,
+      } });
+      const sourceKey = inventorySourceKey(selectedShop.id, canonicalSourceUrl);
+      await tx.listingSource.upsert({
+        where: { sourceKey },
+        create: { shopId: selectedShop.id, productId: created.id, url: canonicalSourceUrl, canonicalUrl: canonicalSourceUrl, sourceKey, kind: "DETAIL_PAGE", status: "PENDING", origin: "USER", candidateName: name, candidateUnit: unit, candidateBrand: brand, submittedById: user!.id },
+        update: { productId: created.id, candidateName: name, candidateUnit: unit, candidateBrand: brand, submittedById: user!.id, lastSeenAt: new Date() },
+      });
+      return created;
     });
 
     // optional first community price report
@@ -140,16 +159,16 @@ export async function POST(req: NextRequest) {
         const storeName = String(body.storeName ?? "").trim().slice(0, 80) || null;
         const location = String(body.location ?? "").trim().slice(0, 120) || null;
         if (storeName || body.shopId) {
-          const shopId = body.shopId ? String(body.shopId) : null;
           const report = await db.userReport.create({
             data: {
               productId: product.id,
               userId: user.id,
-              shopId: shopId && shopId !== "none" ? shopId : null,
+              shopId: selectedShop.id,
               price: Math.round(firstPrice * 100) / 100,
               channel: storeName ? "store" : "online",
               storeName,
               location,
+              sourceUrl: canonicalSourceUrl,
             },
           });
           reportId = report.id;

@@ -85,6 +85,10 @@ export function ReportPriceForm({
       toast({ title: "No shop prices yet", description: "Use the In-store tab to report a local price.", variant: "destructive" });
       return;
     }
+    if (tab === "online" && (shopId === "none" || !/^https?:\/\//i.test(sourceUrl.trim()))) {
+      toast({ title: "Shop and product link are required", description: "Choose the tracked shop and paste the public page where you saw this price.", variant: "destructive" });
+      return;
+    }
     setBusy(true);
     try {
       const res = await fetch("/api/reports", {
@@ -211,7 +215,6 @@ export function ReportPriceForm({
             <Select value={shopId} onValueChange={setShopId}>
               <SelectTrigger id="rp-shop" className="w-full"><SelectValue /></SelectTrigger>
               <SelectContent>
-                <SelectItem value="none">Other / not listed</SelectItem>
                 {shops.map((s) => (
                   <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>
                 ))}
@@ -223,7 +226,7 @@ export function ReportPriceForm({
             </div>
             <div className="space-y-1">
               <Label htmlFor="rp-source-url">
-                Product link <span className="font-normal text-muted-foreground">(recommended)</span>
+                Product link *
               </Label>
               <div className="relative">
                 <Link2 className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
@@ -235,6 +238,7 @@ export function ReportPriceForm({
                   value={sourceUrl}
                   onChange={(event) => setSourceUrl(event.target.value)}
                   maxLength={2_000}
+                  required={tab === "online"}
                 />
               </div>
               <p className="text-[10px] text-muted-foreground">

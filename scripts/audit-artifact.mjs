@@ -3,10 +3,21 @@ import { basename, relative, resolve } from "node:path";
 import { parse } from "dotenv";
 
 const workspace = process.cwd();
-const artifact = resolve(workspace, ".next", "standalone");
+const distDir = process.env.NEXT_DIST_DIR?.trim() || ".next";
+const artifact = resolve(workspace, distDir, "standalone");
 const failures = [];
 for (const required of ["server.js", "prisma/schema.prisma", "prisma/migrations/migration_lock.toml", ".next/static", "public"]) {
   if (!existsSync(resolve(artifact, required))) failures.push(`Missing ${required}`);
+}
+const packagedServer = resolve(artifact, "server.js");
+if (existsSync(packagedServer)) {
+  const configLine = readFileSync(packagedServer, "utf8").split(/\r?\n/).find((line) => line.startsWith("const nextConfig = "));
+  try {
+    const packagedConfig = JSON.parse(configLine?.slice("const nextConfig = ".length) ?? "null");
+    if (packagedConfig?.distDir !== ".next") failures.push("Standalone server does not resolve its packaged .next directory");
+  } catch {
+    failures.push("Standalone server configuration is invalid");
+  }
 }
 
 const envFile = resolve(workspace, ".env.local");

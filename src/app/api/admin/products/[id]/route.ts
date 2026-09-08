@@ -40,8 +40,15 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   for (const field of ["name", "slug", "unit", "matchKey", "emoji", "brand", "description", "note", "imageUrl"] as const) if (body[field] != null) data[field] = String(body[field]).trim() || (field === "brand" || field === "description" || field === "note" || field === "imageUrl" ? null : "");
   if (body.status != null && ["ACTIVE", "PENDING", "HIDDEN"].includes(String(body.status))) data.status = String(body.status);
   if (body.origin != null && ["PROVIDER", "COMMUNITY"].includes(String(body.origin))) data.origin = String(body.origin);
-  if (body.categoryId != null) data.categoryId = String(body.categoryId);
-  if (body.countryId != null) { const countryId = String(body.countryId); if (!await canManageCountry(admin, countryId)) return NextResponse.json({ error: "Country outside your scope" }, { status: 403 }); data.countryId = countryId; }
+  if (body.countryId != null && String(body.countryId) !== product.countryId) {
+    return NextResponse.json({ error: "A product cannot be moved between countries. Create the country product and map both to one shared identity." }, { status: 409 });
+  }
+  if (body.categoryId != null) {
+    const categoryId = String(body.categoryId);
+    const category = await db.category.findFirst({ where: { id: categoryId, countryId: product.countryId, status: "ACTIVE" }, select: { id: true } });
+    if (!category) return NextResponse.json({ error: "Choose an active category from this product's country" }, { status: 400 });
+    data.categoryId = categoryId;
+  }
   const updated = await db.product.update({ where: { id }, data }); invalidateMarketCache();
   return NextResponse.json({ ok: true, id: updated.id });
 }

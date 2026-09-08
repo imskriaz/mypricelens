@@ -1,7 +1,7 @@
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { resolve } from "node:path";
+import { resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { config } from "dotenv";
 import { requireLocalPostgresUrl } from "../src/lib/database-url.mjs";
@@ -13,7 +13,13 @@ process.env.DATABASE_URL = requireLocalPostgresUrl();
 process.env.PORT ||= "3012";
 process.env.HOSTNAME ||= "0.0.0.0";
 
-const server = resolve(workspace, ".next", "standalone", "server.js");
+const releaseRoot = resolve(workspace, ".next-releases");
+const releases = existsSync(releaseRoot)
+  ? readdirSync(releaseRoot, { withFileTypes: true }).filter((entry) => entry.isDirectory() && /^release-/.test(entry.name)).map((entry) => entry.name).sort().reverse()
+  : [];
+const release = releases.find((name) => existsSync(resolve(releaseRoot, name, "standalone", "server.js")));
+const distDir = release ? `.next-releases/${release}` : ".next";
+const server = resolve(workspace, distDir, "standalone", "server.js");
 if (!existsSync(server)) {
   throw new Error("Production server is missing; run npm run build first.");
 }
@@ -27,7 +33,7 @@ const migration = spawnSync(process.execPath, [
 if (migration.error || migration.status !== 0) {
   throw new Error("PostgreSQL migrations failed; the production server was not started. Check the local cluster and migration history.");
 }
-console.log("PostgreSQL migrations applied before startup.");
+console.log(`PostgreSQL migrations applied before startup. Serving release ${distDir}.`);
 
 const internalSchedulerEnabled = process.env.INTERNAL_SCHEDULER_ENABLED?.toLowerCase() === "true";
 if (internalSchedulerEnabled) {
@@ -42,6 +48,16 @@ if (internalSchedulerEnabled) {
 
 await import(pathToFileURL(server).href);
 
+if (release) {
+  writeFileSync(resolve(releaseRoot, ".active-release"), `${release}\n`);
+  for (const entry of readdirSync(releaseRoot, { withFileTypes: true })) {
+    if (!entry.isDirectory() || !/^release-[0-9-]+$/.test(entry.name) || entry.name === release) continue;
+    const target = resolve(releaseRoot, entry.name);
+    if (!target.startsWith(`${releaseRoot}${sep}`)) throw new Error("Release cleanup target escaped its root");
+    rmSync(target, { recursive: true, force: true });
+  }
+}
+
 if (internalSchedulerEnabled) {
   const secret = process.env.CRON_SECRET;
   if (!secret) throw new Error("Internal scheduler credential initialization failed");
@@ -55,7 +71,7 @@ if (internalSchedulerEnabled) {
       const response = await fetch(endpoint, { headers: { "x-cron-secret": secret }, signal: AbortSignal.timeout(15 * 60_000) });
       const summary = await response.json().catch(() => ({}));
       if (!response.ok) console.error(`Scheduled sync failed: HTTP ${response.status}`);
-      else console.log(`Scheduled sync: checked=${summary.checked ?? 0} due=${summary.due ?? 0} processed=${summary.processed ?? 0}`);
+      else console.log(`Scheduled sync: checked=${summary.checked ?? 0} due=${summary.due ?? 0} queued=${summary.queued ?? 0}`);
     } catch (error) {
       console.error(`Scheduled sync failed: ${error instanceof Error ? error.message : "unknown error"}`);
     } finally { running = false; }

@@ -1,11 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { runShopSync } from "@/lib/sync";
-import { runArticleHarvest } from "@/lib/articles";
-import { deliverQueuedEmails } from "@/lib/email";
+import { enqueueImportJob } from "@/lib/import-queue";
 import { timingSafeEqual } from "node:crypto";
 import { isWithinScheduleWindow } from "@/lib/harvest/core/schedule";
-import { mapConcurrent } from "@/lib/harvest/core/helpers";
 
 let running = false;
 
@@ -46,11 +43,11 @@ export async function GET(req: NextRequest) {
         schedulePriority: true,
       },
       orderBy: [{ schedulePriority: "desc" }, { name: "asc" }],
-      take: 100,
     });
+    const coordinator = await db.shop.findFirst({ where: { status: "ACTIVE", adapterMode: "live" }, select: { id: true } });
     const lastLiveRuns = shops.length
       ? await db.syncRun.findMany({
-          where: { shopId: { in: shops.map((shop) => shop.id) }, mode: "live" },
+          where: { shopId: { in: shops.map((shop) => shop.id) }, mode: "live", operation: "PRICE_REFRESH" },
           select: { shopId: true, startedAt: true },
           distinct: ["shopId"],
           orderBy: [{ shopId: "asc" }, { startedAt: "desc" }],
@@ -67,20 +64,31 @@ export async function GET(req: NextRequest) {
       .sort((a, b) => b.schedulePriority - a.schedulePriority || (a.nextSyncAt?.getTime() ?? 0) - (b.nextSyncAt?.getTime() ?? 0))
       .slice(0, 20);
 
-    // Each shop can perform a few bounded HTTP requests internally. Keeping
-    // provider concurrency at two prevents a scheduled tick from launching a
-    // browser/request storm while still allowing independent shops to progress.
-    const results = await mapConcurrent(due, 2, async (shop) => {
+    // Control-plane only: this route queues durable work and returns. A
+    // separately deployed worker owns every network and persistence step.
+    const results = await Promise.all(due.map(async (shop) => {
       try {
-        const result = await runShopSync(shop.id, "SCHEDULED");
-        return { shopId: shop.id, shopName: shop.name, ok: true, status: result.status, runId: result.runId, message: result.message };
+        const { job, deduplicated } = await enqueueImportJob({ shopId: shop.id, trigger: "SCHEDULED", operation: "PRICE_REFRESH", priority: shop.schedulePriority });
+        return { shopId: shop.id, shopName: shop.name, ok: true, status: job.status, jobId: job.id, deduplicated, message: "Price refresh queued" };
       } catch (error) {
         return { shopId: shop.id, shopName: shop.name, ok: false, error: error instanceof Error ? error.message : "Sync failed" };
       }
-    });
-    const email = await deliverQueuedEmails(25);
-    const articles = await runArticleHarvest();
+    }));
 
-    return NextResponse.json({ ok: true, checked: shops.length, due: due.length, processed: results.length, results, email, articles });
+    // Article feeds share the durable worker queue; the worker itself checks
+    // per-feed due times and preserves the last trusted rows on failures.
+    const articleCoordinator = coordinator;
+    const articleJob = articleCoordinator
+      ? await enqueueImportJob({ shopId: articleCoordinator.id, trigger: "SCHEDULED", operation: "ARTICLE_HARVEST", payload: { force: false }, priority: 10 }).catch(() => null)
+      : null;
+
+    // FX is one daily worker-owned snapshot, shared by cross-country
+    // comparison only. Never convert or rewrite native country prices.
+    const latestFx = await db.exchangeRateSnapshot.findFirst({ orderBy: { observedAt: "desc" }, select: { observedAt: true } });
+    const fxJob = coordinator && (!latestFx || now.getTime() - latestFx.observedAt.getTime() >= 20 * 3_600_000)
+      ? await enqueueImportJob({ shopId: coordinator.id, trigger: "SCHEDULED", operation: "FX_REFRESH", payload: { baseCurrency: "USD" }, priority: 5 }).catch(() => null)
+      : null;
+
+    return NextResponse.json({ ok: true, checked: shops.length, due: due.length, queued: results.filter((result) => result.ok).length, articleJobId: articleJob?.job.id ?? null, fxJobId: fxJob?.job.id ?? null, results });
   } finally { running = false; }
 }

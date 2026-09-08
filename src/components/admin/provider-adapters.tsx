@@ -143,7 +143,7 @@ export function ProviderAdapters({ shops }: { shops: ProviderShop[] }) {
                   </div>
                   <button
                     onClick={() => runOne(s.id, s.name)}
-                    disabled={running || (s.adapterMode === "live" && !s.syncEnabled)}
+                    disabled={running}
                     className="flex items-center gap-1.5 rounded-full bg-primary px-3.5 py-1.5 text-xs font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
                   >
                     {running ? <Loader2 className="size-3.5 animate-spin" /> : <Play className="size-3.5" />} {s.adapterMode === "simulation" ? "Run private test" : "Run this shop"}
@@ -260,8 +260,16 @@ function ScrapeConfigEditor({ shop, onSaved }: { shop: ProviderShop; onSaved: ()
   const fetchPreview = async () => {
     setBusy(true);
     try {
-      const res = await fetch("/api/scrape/preview", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ url: shop.website, config: { itemSelector: itemSelector.trim() || undefined, selectors: Object.fromEntries(Object.entries(fields).filter(([, v]) => v.trim())) } }) });
-      const json = await res.json(); if (!res.ok) throw new Error(json.error); setPreview({ text: json.result.text, mapSample: json.result.mapSample, items: json.result.items });
+      const res = await fetch("/api/scrape/preview", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ shopId: shop.id, url: shop.website, config: { itemSelector: itemSelector.trim() || undefined, selectors: Object.fromEntries(Object.entries(fields).filter(([, v]) => v.trim())) } }) });
+      const json = await res.json(); if (!res.ok) throw new Error(json.error);
+      let completed: { status?: string; result?: { text: string; mapSample: string; items: Record<string, string>[] }; error?: string } = json;
+      for (let attempt = 0; attempt < 30 && !["SUCCESS", "FAILED"].includes(String(completed.status)); attempt += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        const poll = await fetch(`/api/scrape/preview?jobId=${encodeURIComponent(json.jobId)}`, { cache: "no-store" });
+        completed = await poll.json();
+      }
+      if (completed.status !== "SUCCESS" || !completed.result) throw new Error(completed.error || "Preview worker did not finish in time");
+      setPreview(completed.result);
     } catch (e) { toast({ title: "Preview failed", description: (e as Error).message, variant: "destructive" }); }
     finally { setBusy(false); }
   };

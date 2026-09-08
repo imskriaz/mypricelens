@@ -116,13 +116,15 @@ export async function getOwnerDashboard(userId: string): Promise<DashShop[]> {
     for (const l of listings) {
       const mine = latestByListing.get(l.id) ?? null;
       const rivalsForProduct = (rivalByProduct.get(l.productId) ?? []).sort((a, b) => a.price - b.price);
-      const inStockRivals = rivalsForProduct.filter((r) => r.inStock);
-      const pool = inStockRivals.length ? inStockRivals : rivalsForProduct;
+      // An unavailable offer is not a comparable market price. In particular,
+      // never fall back to an out-of-stock price when every rival is sold out:
+      // many retailers leave a stale/placeholder amount on unavailable items.
+      const pool = rivalsForProduct.filter((r) => r.inStock);
       const marketBest = pool.length ? pool[0].price : null;
       const marketBestShop = pool.length ? pool[0].shopName : null;
 
       let gapPct: number | null = null;
-      if (mine && marketBest != null && marketBest > 0) {
+      if (mine?.inStock && marketBest != null && marketBest > 0) {
         gapPct = +(((mine.price - marketBest) / marketBest) * 100).toFixed(1);
         if (gapPct <= 0) cheapestOn += 1;
         else {
@@ -130,7 +132,7 @@ export async function getOwnerDashboard(userId: string): Promise<DashShop[]> {
           gaps.push(gapPct);
           potentialSavings += mine.price - marketBest;
         }
-      } else if (mine && !pool.length) {
+      } else if (mine?.inStock && !pool.length) {
         cheapestOn += 1; // only carrier
       }
 
@@ -146,7 +148,7 @@ export async function getOwnerDashboard(userId: string): Promise<DashShop[]> {
         marketBest,
         marketBestShop,
         gapPct,
-        competitors: rivalsForProduct.slice(0, 5),
+        competitors: pool.slice(0, 5),
       });
     }
 

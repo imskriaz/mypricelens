@@ -21,9 +21,39 @@ export async function stopWorker(id: string) {
 export type ClaimedImportJob = Pick<ImportJob, "id" | "shopId" | "trigger" | "operation" | "payload" | "attempts" | "maxAttempts" | "assignedWorkerId"> & { leaseToken: string };
 
 export async function claimImportJob(workerId: string, capabilities: string[] = ["PRICE_REFRESH", "CATALOG_DISCOVERY", "PARTNER_PRICE_PUSH"]): Promise<ClaimedImportJob | null> {
-  await db.$executeRaw(Prisma.sql`UPDATE "ImportJob" SET "status"='FAILED', "finishedAt"=(CURRENT_TIMESTAMP AT TIME ZONE 'UTC'), "lockedBy"=NULL, "leaseToken"=NULL, "error"=COALESCE("error", 'Worker lease expired after final attempt'), "updatedAt"=(CURRENT_TIMESTAMP AT TIME ZONE 'UTC') WHERE "status"='RUNNING' AND "heartbeatAt" < (CURRENT_TIMESTAMP AT TIME ZONE 'UTC') - INTERVAL '5 minutes' AND "attempts" >= "maxAttempts"`);
   const token = randomUUID();
-  const rows = await db.$queryRaw<ClaimedImportJob[]>(Prisma.sql`
+  return db.$transaction(async (tx) => {
+    await tx.$executeRaw(Prisma.sql`
+      UPDATE "SyncRun" AS run
+      SET "status"='FAILED', "finishedAt"=COALESCE(run."finishedAt", (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')),
+          "durationMs"=GREATEST(run."durationMs", (EXTRACT(EPOCH FROM ((CURRENT_TIMESTAMP AT TIME ZONE 'UTC') - run."startedAt")) * 1000)::integer),
+          "errorsCount"=GREATEST(run."errorsCount", 1), "message"='Worker lease expired before the import completed'
+      FROM "ImportJob" AS job
+      WHERE job."syncRunId"=run."id" AND job."status"='RUNNING'
+        AND job."heartbeatAt" < (CURRENT_TIMESTAMP AT TIME ZONE 'UTC') - INTERVAL '5 minutes'
+        AND run."status"='RUNNING'
+    `);
+    await tx.$executeRaw(Prisma.sql`
+      UPDATE "ImportJob"
+      SET "status"='FAILED', "finishedAt"=(CURRENT_TIMESTAMP AT TIME ZONE 'UTC'), "lockedBy"=NULL,
+          "leaseToken"=NULL, "error"=COALESCE("error", 'Worker lease expired after final attempt'),
+          "updatedAt"=(CURRENT_TIMESTAMP AT TIME ZONE 'UTC')
+      WHERE "status"='RUNNING' AND "heartbeatAt" < (CURRENT_TIMESTAMP AT TIME ZONE 'UTC') - INTERVAL '5 minutes'
+        AND "attempts">="maxAttempts"
+    `);
+    // A retry gets a new SyncRun. The expired run was closed above, so release
+    // the one-to-one job link before the next worker creates its run.
+    await tx.$executeRaw(Prisma.sql`
+      UPDATE "ImportJob" SET "syncRunId"=NULL
+      WHERE "status"='RUNNING' AND "heartbeatAt" < (CURRENT_TIMESTAMP AT TIME ZONE 'UTC') - INTERVAL '5 minutes'
+        AND "attempts"<"maxAttempts"
+    `);
+    await tx.$executeRaw(Prisma.sql`
+      UPDATE "ImportWorker" SET "status"='OFFLINE', "stoppedAt"=COALESCE("stoppedAt", (CURRENT_TIMESTAMP AT TIME ZONE 'UTC'))
+      WHERE "status" IN ('ONLINE','DRAINING')
+        AND "lastHeartbeatAt" < (CURRENT_TIMESTAMP AT TIME ZONE 'UTC') - INTERVAL '90 seconds'
+    `);
+    const rows = await tx.$queryRaw<ClaimedImportJob[]>(Prisma.sql`
     WITH candidate AS (
       SELECT j."id" FROM "ImportJob" j
       WHERE ((j."status"='QUEUED' AND j."scheduledFor" <= (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')) OR (j."status"='RUNNING' AND j."heartbeatAt" < (CURRENT_TIMESTAMP AT TIME ZONE 'UTC') - INTERVAL '5 minutes'))
@@ -45,7 +75,9 @@ export async function claimImportJob(workerId: string, capabilities: string[] = 
       ORDER BY j."priority" DESC, j."scheduledFor" ASC, j."createdAt" ASC FOR UPDATE SKIP LOCKED LIMIT 1
     )
     UPDATE "ImportJob" j SET "status"='RUNNING', "lockedBy"=${workerId}, "lockedAt"=(CURRENT_TIMESTAMP AT TIME ZONE 'UTC'), "heartbeatAt"=(CURRENT_TIMESTAMP AT TIME ZONE 'UTC'), "leaseToken"=${token}, "startedAt"=COALESCE(j."startedAt", (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')), "attempts"=j."attempts"+1, "updatedAt"=(CURRENT_TIMESTAMP AT TIME ZONE 'UTC') FROM candidate WHERE j."id"=candidate."id" RETURNING j."id",j."shopId",j."trigger",j."operation",j."payload",j."attempts",j."maxAttempts",j."assignedWorkerId",j."leaseToken"`);
-  return rows[0] ?? null;
+    if (rows[0]) await tx.importWorker.update({ where: { id: workerId }, data: { lastJobAt: new Date(), status: "ONLINE", lastHeartbeatAt: new Date() } });
+    return rows[0] ?? null;
+  });
 }
 
 export async function heartbeatImportJob(jobId: string, workerId: string, leaseToken: string) {
@@ -65,7 +97,7 @@ export async function completeImportJob(job: ClaimedImportJob, workerId: string,
       });
     }
     if (!continuation) return null;
-    return tx.importJob.create({ data: { shopId: job.shopId, trigger: job.trigger, operation: job.operation, priority: 50, maxAttempts: job.maxAttempts, assignedWorkerId: job.assignedWorkerId ?? null, scheduledFor: new Date() } });
+    return tx.importJob.create({ data: { shopId: job.shopId, trigger: job.trigger, operation: job.operation, priority: 50, maxAttempts: job.maxAttempts, assignedWorkerId: job.assignedWorkerId ?? null, payload: job.payload, scheduledFor: new Date() } });
   });
 }
 
@@ -73,7 +105,14 @@ export async function failImportJob(job: ClaimedImportJob, workerId: string, err
   const message = (error instanceof Error ? error.message : "Import worker failed").slice(0, 2_000);
   const retry = job.attempts < job.maxAttempts;
   const shop = await db.shop.findUnique({ where: { id: job.shopId }, select: { scheduleBackoffMinutes: true } });
-  const delay = Math.min(6 * 60, Math.max(1, shop?.scheduleBackoffMinutes ?? 5) * 2 ** Math.max(0, job.attempts - 1));
-  const updated = await db.importJob.updateMany({ where: { id: job.id, status: "RUNNING", lockedBy: workerId, leaseToken: job.leaseToken }, data: retry ? { status: "QUEUED", scheduledFor: new Date(Date.now() + delay * 60_000), lockedBy: null, leaseToken: null, lockedAt: null, heartbeatAt: null, error: message } : { status: "FAILED", finishedAt: new Date(), heartbeatAt: new Date(), lockedBy: null, leaseToken: null, error: message } });
-  if (updated.count !== 1) throw new Error("Import job lease was lost before failure handling");
+  const delay = Math.min(24 * 60, Math.max(1, shop?.scheduleBackoffMinutes ?? 5) * 2 ** Math.max(0, job.attempts - 1));
+  await db.$transaction(async (tx) => {
+    const current = await tx.importJob.findFirst({ where: { id: job.id, status: "RUNNING", lockedBy: workerId, leaseToken: job.leaseToken }, select: { syncRunId: true } });
+    if (!current) throw new Error("Import job lease was lost before failure handling");
+    if (current.syncRunId) {
+      await tx.syncRun.updateMany({ where: { id: current.syncRunId, status: "RUNNING" }, data: { status: "FAILED", finishedAt: new Date(), errorsCount: 1, message } });
+    }
+    const updated = await tx.importJob.updateMany({ where: { id: job.id, status: "RUNNING", lockedBy: workerId, leaseToken: job.leaseToken }, data: retry ? { status: "QUEUED", scheduledFor: new Date(Date.now() + delay * 60_000), lockedBy: null, leaseToken: null, lockedAt: null, heartbeatAt: null, syncRunId: null, error: message } : { status: "FAILED", finishedAt: new Date(), heartbeatAt: new Date(), lockedBy: null, leaseToken: null, error: message } });
+    if (updated.count !== 1) throw new Error("Import job lease was lost before failure handling");
+  });
 }

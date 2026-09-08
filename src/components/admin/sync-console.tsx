@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ChevronDown, Loader2, Play, ScrollText } from "lucide-react";
+import { ChevronDown, ListPlus, Loader2, Play, ScrollText } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import { StatusBadge } from "@/components/site/shared";
@@ -21,6 +21,7 @@ type Run = {
   status: string;
   adapter: string;
   mode: string;
+  operation: "PRICE_REFRESH" | "CATALOG_DISCOVERY";
   startedAt: string;
   finishedAt: string | null;
   durationMs: number;
@@ -34,10 +35,12 @@ type Run = {
 };
 
 type LogRow = { id: string; level: string; message: string; createdAt: string };
+type JobRow = { id: string; shopId: string; shopName: string; countryFlag: string; operation: string; trigger: string; status: string; attempts: number; maxAttempts: number; scheduledFor: string; createdAt: string; error: string | null };
 
 export function SyncConsole({ shops }: { shops: { id: string; name: string; flag: string; syncEnabled: boolean }[] }) {
   const [runs, setRuns] = useState<Run[]>([]);
   const [logs, setLogs] = useState<LogRow[]>([]);
+  const [jobs, setJobs] = useState<JobRow[]>([]);
   const [selectedRun, setSelectedRun] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [running, setRunning] = useState(false);
@@ -60,6 +63,7 @@ export function SyncConsole({ shops }: { shops: { id: string; name: string; flag
       const json = await res.json();
       setRuns(json.runs ?? []);
       setLogs(json.logs ?? []);
+      setJobs(json.jobs ?? []);
       if (json.runs?.length) setSelectedRun(runId ?? json.runs[0].id);
     } finally {
       setLoading(false);
@@ -75,18 +79,18 @@ export function SyncConsole({ shops }: { shops: { id: string; name: string; flag
     load(id);
   };
 
-  const runAll = async () => {
+  const runAll = async (operation: "PRICE_REFRESH" | "CATALOG_DISCOVERY" = "PRICE_REFRESH") => {
     setRunning(true);
     try {
       const res = await fetch("/api/admin/sync", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({}),
+        body: JSON.stringify({ operation }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error);
       toast({
-        title: `Synced ${json.results.length} shops`,
+        title: `Queued ${json.results.length} shops`,
         description: json.results.map((r: { shopName: string; status: string }) => `${r.shopName}: ${r.status}`).join(" · ") || "No active shops",
       });
       load();
@@ -98,19 +102,19 @@ export function SyncConsole({ shops }: { shops: { id: string; name: string; flag
     }
   };
 
-  const runOne = async (shopId: string, shopName: string) => {
+  const runOne = async (shopId: string, shopName: string, operation: "PRICE_REFRESH" | "CATALOG_DISCOVERY" = "PRICE_REFRESH") => {
     setRunning(true);
     try {
       const res = await fetch("/api/admin/sync", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ shopId }),
+        body: JSON.stringify({ shopId, operation }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error);
       const r = json.results[0];
-      toast({ title: `Synced ${shopName}`, description: `${r.status} — ${r.message}` });
-      load(r.runId);
+      toast({ title: `Queued ${shopName}`, description: `${r.status} — ${r.message}` });
+      load(r.runId || undefined);
       router.refresh();
     } catch (e) {
       toast({ title: "Could not update prices", description: (e as Error).message, variant: "destructive" });
@@ -118,8 +122,20 @@ export function SyncConsole({ shops }: { shops: { id: string; name: string; flag
       setRunning(false);
     }
   };
+
+  const refreshRates = async () => {
+    setRunning(true);
+    try {
+      const res = await fetch("/api/admin/sync", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ operation: "FX_REFRESH" }) });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error);
+      toast({ title: "Queued FX refresh", description: "A worker will store the next daily snapshot for cross-country comparisons." });
+      load();
+    } catch (e) { toast({ title: "Could not refresh rates", description: (e as Error).message, variant: "destructive" }); }
+    finally { setRunning(false); }
+  };
   const bulkRun = async () => {
-    for (const id of selection.selectedIds) { const run = runs.find((item) => item.id === id); const shop = run && shops.find((item) => item.id === run.shopId); if (run && shop) await runOne(shop.id, shop.name); }
+    for (const id of selection.selectedIds) { const run = runs.find((item) => item.id === id); const shop = run && shops.find((item) => item.id === run.shopId); if (run && shop) await runOne(shop.id, shop.name, run.operation); }
     selection.clear();
   };
 
@@ -152,15 +168,19 @@ export function SyncConsole({ shops }: { shops: { id: string; name: string; flag
             ))}
           </select>
         </div>
-        <Button onClick={runAll} disabled={running} className="rounded-full">
+        <div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => runAll("CATALOG_DISCOVERY")} disabled={running} className="rounded-full">
+          <ListPlus className="size-4" /> Discover catalogs
+        </Button><Button variant="outline" onClick={refreshRates} disabled={running} className="rounded-full">Refresh conversion rates</Button><Button onClick={() => runAll("PRICE_REFRESH")} disabled={running} className="rounded-full">
           {running ? <Loader2 className="size-4 animate-spin" /> : <Play className="size-4" />} Update all shops now
-        </Button>
+        </Button></div>
       </div>
-      <AdminListControls selectedCount={selection.selectedCount} totalCount={runs.length} allSelected={selection.allSelected} partiallySelected={selection.partiallySelected} onToggleAll={selection.toggleAll} onClear={selection.clear} actions={[{ value: "rerun", label: "Run selected shops" }]} onBulkAction={bulkRun} addLabel="Start sync" onAdd={runAll} busy={running} />
+      <AdminListControls selectedCount={selection.selectedCount} totalCount={runs.length} allSelected={selection.allSelected} partiallySelected={selection.partiallySelected} onToggleAll={selection.toggleAll} onClear={selection.clear} actions={[{ value: "rerun", label: "Run selected shops" }]} onBulkAction={bulkRun} addLabel="Queue price refresh" onAdd={() => runAll("PRICE_REFRESH")} busy={running} />
+
+      {jobs.some((job) => ["QUEUED", "RUNNING"].includes(job.status)) ? <div className="rounded-xl border bg-card p-3"><p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">Worker queue</p><div className="mt-2 flex flex-wrap gap-2">{jobs.filter((job) => ["QUEUED", "RUNNING"].includes(job.status)).map((job) => <span key={job.id} className="rounded-full bg-muted px-2.5 py-1 text-xs">{job.countryFlag} {job.shopName} · {job.operation === "PRICE_REFRESH" ? "prices" : job.operation === "CATALOG_DISCOVERY" ? "catalog" : job.operation === "FX_REFRESH" ? "conversion rates" : job.operation.toLowerCase()} · {job.status.toLowerCase()} {job.attempts}/{job.maxAttempts}</span>)}</div></div> : null}
 
       {/* quick run strip */}
       <div className="flex flex-wrap gap-1.5">
-        {shops.filter((s) => s.syncEnabled).map((s) => (
+        {shops.map((s) => (
           <button
             key={s.id}
             onClick={() => runOne(s.id, s.name)}
@@ -207,6 +227,7 @@ export function SyncConsole({ shops }: { shops: { id: string; name: string; flag
                     <td className="px-3 py-2.5 text-[11px] text-muted-foreground">
                       {timeAgo(r.startedAt)}
                       <span className="block text-muted-foreground/60">{r.durationMs}ms · {r.trigger}</span>
+                      <span className="block text-muted-foreground/60">{r.operation === "PRICE_REFRESH" ? "price refresh" : "catalog discovery"}</span>
                     </td>
                     <td className="px-3 py-2.5 text-right tabular-nums text-muted-foreground">
                       {r.itemsFound} / <span className="font-semibold text-foreground">{r.itemsUpdated}</span>
@@ -268,7 +289,7 @@ export function SyncConsole({ shops }: { shops: { id: string; name: string; flag
         description="Inspect run details and rerun this shop if needed."
         value={(editingRun ?? {}) as unknown as Record<string, unknown>}
         fields={[{ key: "status", label: "Status", disabled: true }, { key: "trigger", label: "Trigger", disabled: true }, { key: "adapter", label: "Adapter", disabled: true }, { key: "mode", label: "Mode", disabled: true }, { key: "itemsFound", label: "Items found", type: "number", disabled: true }, { key: "itemsUpdated", label: "Items updated", type: "number", disabled: true }, { key: "errorsCount", label: "Errors", type: "number", disabled: true }, { key: "message", label: "Message", type: "textarea", disabled: true }]}
-        footerActions={editingRun ? <Button type="button" onClick={() => { const shop = shops.find((item) => item.id === editingRun.shopId); if (shop) void runOne(shop.id, shop.name); }} disabled={running}>Run this shop again</Button> : null}
+        footerActions={editingRun ? <Button type="button" onClick={() => { const shop = shops.find((item) => item.id === editingRun.shopId); if (shop) void runOne(shop.id, shop.name, editingRun.operation); }} disabled={running}>Queue this operation again</Button> : null}
       />
     </div>
   );

@@ -8,7 +8,6 @@ import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { AdminListControls, useAdminSelection } from "@/components/admin/admin-list-controls";
-import { AdminRecordDialog } from "@/components/admin/admin-record-dialog";
 
 export type ScheduleShop = {
   id: string;
@@ -26,6 +25,7 @@ export type ScheduleShop = {
   scheduleProofLimit: number;
   scheduleMaxItems: number;
   nextSyncAt: string | null;
+  importWorkerId: string | null;
 };
 
 type ScheduleDraft = Omit<
@@ -46,6 +46,7 @@ function draftFromShop(shop: ScheduleShop): ScheduleDraft {
     schedulePriority: shop.schedulePriority ?? 50,
     scheduleProofLimit: shop.scheduleProofLimit ?? 2,
     scheduleMaxItems: shop.scheduleMaxItems ?? 80,
+    importWorkerId: shop.importWorkerId ?? null,
   };
 }
 
@@ -78,7 +79,7 @@ function Field({ id, label, hint, children }: { id: string; label: string; hint?
   );
 }
 
-export function ScheduleManager({ shops }: { shops: ScheduleShop[] }) {
+export function ScheduleManager({ shops, workers = [] }: { shops: ScheduleShop[]; workers?: { id: string; name: string; status: string }[] }) {
   const { toast } = useToast();
   const router = useRouter();
   const [openShopId, setOpenShopId] = useState<string | null>(shops[0]?.id ?? null);
@@ -87,7 +88,6 @@ export function ScheduleManager({ shops }: { shops: ScheduleShop[] }) {
   );
   const [savingShopId, setSavingShopId] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [editingShop, setEditingShop] = useState<ScheduleShop | null>(null);
   const selection = useAdminSelection(shops.map((shop) => shop.id));
 
   const updateDraft = <K extends keyof ScheduleDraft>(shopId: string, key: K, value: ScheduleDraft[K]) => {
@@ -126,14 +126,29 @@ export function ScheduleManager({ shops }: { shops: ScheduleShop[] }) {
   };
   const saveSchedule = async (event: FormEvent<HTMLFormElement>, shop: ScheduleShop) => { event.preventDefault(); await saveShop(shop); };
   const bulkAction = async (action: string) => {
+    const failures: string[] = [];
+    let saved = 0;
     for (const id of selection.selectedIds) {
       const shop = shops.find((item) => item.id === id); if (!shop) continue;
       const draft = drafts[id]; if (!draft) continue;
       if (action === "pause") updateDraft(id, "syncEnabled", false);
       if (action === "enable") updateDraft(id, "syncEnabled", true);
-      await fetch(`/api/admin/shops/${id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...draft, syncEnabled: action === "enable" }) });
+      try {
+        const response = await fetch(`/api/admin/shops/${id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...draft, syncEnabled: action === "enable" }) });
+        const payload = (await response.json().catch(() => null)) as { error?: string } | null;
+        if (!response.ok) throw new Error(payload?.error || "Could not update schedule");
+        saved += 1;
+        setErrors((current) => ({ ...current, [id]: "" }));
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "Could not update schedule";
+        failures.push(`${shop.name}: ${message}`);
+        setErrors((current) => ({ ...current, [id]: message }));
+      }
     }
-    selection.clear(); router.refresh();
+    selection.clear();
+    if (failures.length) toast({ title: `${saved} schedule${saved === 1 ? "" : "s"} updated, ${failures.length} failed`, description: failures.slice(0, 3).join(" · "), variant: "destructive" });
+    else toast({ title: `${saved} schedule${saved === 1 ? "" : "s"} updated` });
+    router.refresh();
   };
 
   if (!shops.length) {
@@ -169,16 +184,17 @@ export function ScheduleManager({ shops }: { shops: ScheduleShop[] }) {
 
           return (
             <section key={shop.id} className="overflow-hidden rounded-xl border bg-card">
+              <div className="flex min-w-0 items-center gap-2 p-3 hover:bg-muted/30">
+                <input type="checkbox" checked={selection.isSelected(shop.id)} onChange={() => selection.toggle(shop.id)} aria-label={`Select ${shop.name}`} className="size-4 shrink-0 rounded border" />
               <button
                 type="button"
                 id={headingId}
                 aria-expanded={isOpen}
                 aria-controls={panelId}
-                onClick={() => { setOpenShopId(isOpen ? null : shop.id); setEditingShop(shop); }}
-                className="flex w-full min-w-0 items-center justify-between gap-3 p-3 text-left hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                onClick={() => setOpenShopId(isOpen ? null : shop.id)}
+                className="flex min-w-0 flex-1 items-center justify-between gap-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
               >
                 <span className="flex min-w-0 items-center gap-2">
-                  <input type="checkbox" checked={selection.isSelected(shop.id)} onChange={(event) => { event.stopPropagation(); selection.toggle(shop.id); }} aria-label={`Select ${shop.name}`} className="size-4 rounded border" />
                   <span className="text-base" aria-hidden="true">{shop.flag}</span>
                   <span className="min-w-0">
                     <span className="flex flex-wrap items-center gap-1.5 text-sm font-bold">
@@ -200,6 +216,7 @@ export function ScheduleManager({ shops }: { shops: ScheduleShop[] }) {
                   <ChevronDown className={cn("size-4 transition-transform", isOpen && "rotate-180")} aria-hidden="true" />
                 </span>
               </button>
+              </div>
 
               {isOpen ? (
                 <div id={panelId} role="region" aria-labelledby={headingId} className="border-t bg-muted/10 p-3.5">
@@ -296,6 +313,12 @@ export function ScheduleManager({ shops }: { shops: ScheduleShop[] }) {
                           onChange={(event) => updateDraft(shop.id, "scheduleProofLimit", Number(event.target.value))}
                         />
                       </Field>
+                      <Field id={`${panelId}-worker`} label="Importer worker" hint="Blank lets any healthy worker claim this shop.">
+                        <select id={`${panelId}-worker`} value={draft.importWorkerId ?? ""} onChange={(event) => updateDraft(shop.id, "importWorkerId", event.target.value || null)} className="h-9 w-full rounded-md border bg-background px-2 text-xs">
+                          <option value="">Any available worker</option>
+                          {workers.map((worker) => <option key={worker.id} value={worker.id}>{worker.name} · {worker.status}</option>)}
+                        </select>
+                      </Field>
                       <Field id={`${panelId}-max-items`} label="Max items" hint="Stops an unexpectedly large crawl.">
                         <Input
                           id={`${panelId}-max-items`}
@@ -324,30 +347,6 @@ export function ScheduleManager({ shops }: { shops: ScheduleShop[] }) {
           );
         })}
       </div>
-      <AdminRecordDialog
-        open={Boolean(editingShop)}
-        onOpenChange={(open) => !open && setEditingShop(null)}
-        title={editingShop ? `Edit ${editingShop.name} schedule` : "Edit schedule"}
-        description="Configure every scheduler setting for this shop."
-        value={(editingShop ? drafts[editingShop.id] : draftFromShop(shops[0] ?? { id: "", name: "", flag: "", syncEnabled: true, syncIntervalHours: 24, scheduleTimezone: "Asia/Dhaka", scheduleWindowStart: "00:00", scheduleWindowEnd: "23:59", scheduleJitterMinutes: 15, scheduleMaxRetries: 3, scheduleBackoffMinutes: 30, schedulePriority: 50, scheduleProofLimit: 2, scheduleMaxItems: 80, nextSyncAt: null })) as unknown as Record<string, unknown>}
-        fields={[
-          { key: "syncEnabled", label: "Automatic updates", type: "checkbox" },
-          { key: "scheduleTimezone", label: "Time zone" },
-          { key: "syncIntervalHours", label: "Interval (hours)", type: "number" },
-          { key: "scheduleWindowStart", label: "Window starts" },
-          { key: "scheduleWindowEnd", label: "Window ends" },
-          { key: "scheduleJitterMinutes", label: "Jitter (minutes)", type: "number" },
-          { key: "scheduleMaxRetries", label: "Max retries", type: "number" },
-          { key: "scheduleBackoffMinutes", label: "Backoff (minutes)", type: "number" },
-          { key: "schedulePriority", label: "Priority", type: "number" },
-          { key: "scheduleProofLimit", label: "Proof limit", type: "number" },
-          { key: "scheduleMaxItems", label: "Max items", type: "number" },
-        ]}
-        onChange={(key, value) => { if (editingShop) updateDraft(editingShop.id, key as keyof ScheduleDraft, value as never); }}
-        onSubmit={() => editingShop ? saveShop(editingShop) : undefined}
-        submitLabel="Save schedule"
-        busy={savingShopId === editingShop?.id}
-      />
     </div>
   );
 }

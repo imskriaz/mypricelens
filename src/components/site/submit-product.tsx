@@ -19,6 +19,7 @@ import { GuestFields, OtpInlineChallenge, emptyGuest, type GuestState } from "./
 const EMOJIS = ["📦", "🍚", "🫗", "🫘", "🍞", "🥕", "🍎", "🥛", "🍗", "🥤", "🧼", "🍯", "🥚", "🧅", "🥔", "🍅"];
 
 type CategoryOption = { slug: string; name: string; emoji: string; subs?: { slug: string; name: string }[] };
+type ShopOption = { id: string; name: string };
 type ProductSection = "product" | "category" | "price" | "account";
 
 export function SubmitProductButton({
@@ -26,11 +27,13 @@ export function SubmitProductButton({
   categories,
   signedIn,
   currencySymbol,
+  shops,
 }: {
   countrySlug: string;
   categories: CategoryOption[];
   signedIn: boolean;
   currencySymbol: string;
+  shops: ShopOption[];
 }) {
   const { toast } = useToast();
   const [open, setOpen] = useState(false);
@@ -47,6 +50,8 @@ export function SubmitProductButton({
   const [firstPrice, setFirstPrice] = useState("");
   const [storeName, setStoreName] = useState("");
   const [location, setLocation] = useState("");
+  const [shopId, setShopId] = useState(shops[0]?.id ?? "");
+  const [sourceUrl, setSourceUrl] = useState("");
   const [section, setSection] = useState<ProductSection>("product");
   // OTP challenge for guest email ownership confirmation.
   const [otp, setOtp] = useState<{ email: string; devCode: string | null; code: string } | null>(null);
@@ -78,6 +83,11 @@ export function SubmitProductButton({
       toast({ title: "Give the new subcategory a name", variant: "destructive" });
       return;
     }
+    if (!shopId || !/^https?:\/\//i.test(sourceUrl.trim())) {
+      setSection("price");
+      toast({ title: "Shop and product link are required", description: "Choose where the item is sold and paste its public product page.", variant: "destructive" });
+      return;
+    }
     if (!signedIn && guest.name.trim().length < 2) {
       setSection("account");
       toast({ title: "Enter your name", variant: "destructive" });
@@ -93,6 +103,8 @@ export function SubmitProductButton({
       const payload: Record<string, unknown> = {
         ...form,
         countrySlug,
+        shopId,
+        sourceUrl: sourceUrl.trim(),
         ...((signedIn || retry) ? {} : guest),
         ...(isNewCategory
           ? { newCategory: { name: newCat.name.trim(), emoji: newCat.emoji } }
@@ -131,6 +143,8 @@ export function SubmitProductButton({
       setFirstPrice("");
       setStoreName("");
       setLocation("");
+      setShopId(shops[0]?.id ?? "");
+      setSourceUrl("");
       setGuest(emptyGuest);
       setOtp(null);
       setSection("product");
@@ -271,7 +285,12 @@ export function SubmitProductButton({
             </TabsContent>
 
             <TabsContent value="price" className="pt-1">
-              <div className="space-y-2 rounded-xl border bg-muted/20 p-3">
+              <div className="space-y-3 rounded-xl border bg-muted/20 p-3">
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <div className="space-y-1"><Label htmlFor="sp-shop">Shop *</Label><Select value={shopId} onValueChange={setShopId}><SelectTrigger id="sp-shop" className="w-full"><SelectValue placeholder="Choose shop" /></SelectTrigger><SelectContent>{shops.map((shop) => <SelectItem key={shop.id} value={shop.id}>{shop.name}</SelectItem>)}</SelectContent></Select></div>
+                  <div className="space-y-1"><Label htmlFor="sp-source-url">Product link *</Label><Input id="sp-source-url" type="url" inputMode="url" placeholder="https://shop.example/product/..." value={sourceUrl} onChange={(event) => setSourceUrl(event.target.value)} required /></div>
+                </div>
+                <p className="text-[11px] text-muted-foreground">The link enters the shop inventory for review, then powers future price checks after approval.</p>
                 <p className="text-xs font-semibold">First price <span className="font-normal text-muted-foreground">(optional — share the first community price)</span></p>
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                   <Input type="number" min="1" step="0.5" inputMode="decimal" placeholder={`Price (${currencySymbol})`} value={firstPrice} onChange={(e) => setFirstPrice(e.target.value)} aria-label="First price" />

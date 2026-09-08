@@ -17,28 +17,34 @@ export default async function AdminProductsPage({
   const sp = await searchParams;
   const origin = one(sp.origin) ?? "";
   const status = one(sp.status) ?? "";
+  const page = Math.max(1, Number(one(sp.page) ?? 1) || 1);
+  const pageSize = 100;
   const admin = await requireAdmin();
   if (!admin) return null;
   const countryIds = await getAdminCountryIds(admin);
   const countryFilter = countryIds ? { countryId: { in: countryIds } } : {};
 
-  const [products, categories, countries] = await Promise.all([
+  const productWhere = {
+    ...countryFilter,
+    ...(origin ? { origin } : {}),
+    ...(status ? { status } : {}),
+  };
+  const [products, productTotal, categories, countries, shops] = await Promise.all([
     db.product.findMany({
-      where: {
-        ...countryFilter,
-        ...(origin ? { origin } : {}),
-        ...(status ? { status } : {}),
-      },
+      where: productWhere,
       include: {
         country: { select: { slug: true, flag: true } },
         category: { select: { name: true } },
         submitter: { select: { name: true } },
-        listings: { where: { status: "ACTIVE" }, select: { id: true, shopId: true, shop: { select: { name: true, color: true } }, sources: { where: { status: { in: ["ACTIVE", "PENDING"] } }, select: { id: true, url: true, kind: true, status: true, isPrimary: true, candidatePrice: true, itemLocator: true } } } },
+        listings: { where: { status: "ACTIVE" }, select: { id: true } },
+        listingSources: { where: { status: { in: ["ACTIVE", "PENDING"] } }, select: { id: true, shopId: true, url: true, kind: true, status: true, isPrimary: true, candidatePrice: true, candidateBrand: true, candidateImageUrl: true, candidateInStock: true, candidateMeta: true, itemLocator: true } },
         reports: { select: { id: true } },
       },
       orderBy: { createdAt: "desc" },
-      take: 100,
+      skip: (page - 1) * pageSize,
+      take: pageSize,
     }),
+    db.product.count({ where: productWhere }),
     db.category.findMany({
       where: countryFilter,
       include: {
@@ -48,6 +54,7 @@ export default async function AdminProductsPage({
       orderBy: [{ origin: "desc" }, { sortOrder: "asc" }],
     }),
     db.country.findMany({ where: countryIds ? { id: { in: countryIds } } : {}, select: { id: true, name: true, flag: true }, orderBy: { name: "asc" } }),
+    db.shop.findMany({ where: countryIds ? { countryId: { in: countryIds } } : {}, select: { id: true, countryId: true, name: true, color: true }, orderBy: { name: "asc" } }),
   ]);
 
   const pendingCats = categories.filter((c) => c.status === "PENDING").length;
@@ -94,9 +101,10 @@ export default async function AdminProductsPage({
                 listings: p.listings.length,
                 reports: p.reports.length,
                 submittedByName: p.submitter?.name ?? null,
-                shopLinks: p.listings.map((listing) => ({ shopId: listing.shopId, shopName: listing.shop.name, shopColor: listing.shop.color, links: listing.sources })),
+                shopLinks: shops.filter((shop) => shop.countryId === p.countryId).map((shop) => ({ shopId: shop.id, shopName: shop.name, shopColor: shop.color, links: p.listingSources.filter((source) => source.shopId === shop.id) })),
               }))}
               filters={{ origin, status }}
+              pagination={{ page, pageSize, total: productTotal }}
               countries={countries}
               categories={categories.map((category) => ({ id: category.id, countryId: category.countryId, name: category.name }))}
             />

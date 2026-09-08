@@ -3,21 +3,7 @@ import { db } from "@/lib/db";
 import { requireAdmin, canManageCountry } from "@/lib/auth";
 import { invalidateMarketCache } from "@/lib/market";
 import { reviewShopClaim } from "@/lib/dash";
-import { hasBuiltInHarvestDriver } from "@/lib/harvest";
 import { isValidClock, isValidTimeZone } from "@/lib/harvest/core/schedule";
-
-function hasLiveMapping(raw: string | null | undefined): boolean {
-  if (!raw) return false;
-  try {
-    const parsed = JSON.parse(raw) as { selectors?: Record<string, unknown> };
-    return typeof parsed.selectors?.name === "string"
-      && parsed.selectors.name.trim().length > 0
-      && typeof parsed.selectors?.price === "string"
-      && parsed.selectors.price.trim().length > 0;
-  } catch {
-    return false;
-  }
-}
 
 // PATCH — update shop status / sync settings from /admin/shops
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -38,7 +24,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 
   const current = await db.shop.findUnique({
     where: { id },
-    select: { adapterKey: true, adapterMode: true, adapterConfig: true, syncEnabled: true },
+    select: { adapterKey: true, adapterMode: true, syncEnabled: true, harvestDefinition: { select: { enabled: true, adapterKey: true } } },
   });
   if (!current) return NextResponse.json({ error: "Shop not found" }, { status: 404 });
 
@@ -109,6 +95,14 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   for (const field of ["deliveryAmount", "deliveryMinOrder", "deliveryFreeOver"] as const) if (body[field] != null) data[field] = Number(body[field]);
   if (body.deliveryNote != null) data.deliveryNote = String(body.deliveryNote).slice(0, 300);
   if (body.color != null && /^#[0-9a-fA-F]{6}$/.test(String(body.color))) data.color = String(body.color);
+  if (body.importWorkerId !== undefined) {
+    const workerId = body.importWorkerId == null || String(body.importWorkerId).trim() === "" ? null : String(body.importWorkerId).trim();
+    if (workerId) {
+      const worker = await db.importWorker.findUnique({ where: { id: workerId }, select: { id: true } });
+      if (!worker) return NextResponse.json({ error: "Importer worker is not registered" }, { status: 400 });
+    }
+    data.importWorkerId = workerId;
+  }
 
   if (!Object.keys(data).length) {
     return NextResponse.json({ error: "Nothing to update" }, { status: 400 });
@@ -116,11 +110,10 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 
   const nextMode = typeof data.adapterMode === "string" ? data.adapterMode : current.adapterMode;
   const nextAdapterKey = typeof data.adapterKey === "string" ? data.adapterKey : current.adapterKey;
-  const nextConfig = typeof data.adapterConfig === "string" ? data.adapterConfig : current.adapterConfig;
   const nextSyncEnabled = typeof data.syncEnabled === "boolean" ? data.syncEnabled : current.syncEnabled;
-  if (nextMode === "live" && nextSyncEnabled && !hasBuiltInHarvestDriver(nextAdapterKey) && !hasLiveMapping(nextConfig)) {
+  if (nextMode === "live" && nextSyncEnabled && (!current.harvestDefinition?.enabled || current.harvestDefinition.adapterKey !== nextAdapterKey)) {
     return NextResponse.json(
-      { error: "Save a reviewed live mapping with name and price selectors before enabling sync." },
+      { error: "Assign an enabled database importer definition matching this adapter before enabling sync." },
       { status: 400 },
     );
   }
@@ -145,6 +138,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       scheduleProofLimit: shop.scheduleProofLimit,
       scheduleMaxItems: shop.scheduleMaxItems,
       nextSyncAt: shop.nextSyncAt?.toISOString() ?? null,
+      importWorkerId: shop.importWorkerId,
     },
   });
 }

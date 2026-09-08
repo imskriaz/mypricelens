@@ -16,7 +16,8 @@ export function invalidateMarketCache() {
   invalidateCachePrefix("trust:");
 }
 async function cached<T>(key: string, fn: () => Promise<T>, ttlMs = 30_000): Promise<T> {
-  return sharedCache(`market:${key}`, fn, ttlMs);
+  const revision = await db.siteConfig.findUnique({ where: { key: "runtime.importRevision" }, select: { value: true } }).then((row) => row?.value ?? "0");
+  return sharedCache(`market:${revision}:${key}`, fn, ttlMs);
 }
 
 // ---------------------------------------------------------------------------
@@ -128,6 +129,7 @@ type ListingAgg = {
 
 type ProductAgg = {
   id: string;
+  canonicalProductId: string | null;
   slug: string;
   name: string;
   brand: string | null;
@@ -221,7 +223,7 @@ async function loadCountryData(countryId: string): Promise<CountryData> {
         const leaf = p.category;
         const top = leaf.parent ?? leaf; // subcategory → its parent category
         productsMap.set(p.id, {
-          id: p.id, slug: p.slug, name: p.name, brand: p.brand, unit: p.unit, emoji: p.emoji,
+          id: p.id, canonicalProductId: p.canonicalProductId, slug: p.slug, name: p.name, brand: p.brand, unit: p.unit, emoji: p.emoji,
           imageUrl: p.imageUrl, // URL only (never the bytes); UI falls back to emoji if it fails to load
           description: p.description, note: p.note, origin: p.origin, status: p.status, createdAt: p.createdAt,
           categorySlug: top.slug, categoryName: top.name, categoryEmoji: top.emoji,
@@ -244,7 +246,7 @@ async function loadCountryData(countryId: string): Promise<CountryData> {
       const leaf = p.category;
       const top = leaf.parent ?? leaf;
       productsMap.set(p.id, {
-        id: p.id, slug: p.slug, name: p.name, brand: p.brand, unit: p.unit, emoji: p.emoji,
+        id: p.id, canonicalProductId: p.canonicalProductId, slug: p.slug, name: p.name, brand: p.brand, unit: p.unit, emoji: p.emoji,
         imageUrl: p.imageUrl,
         description: p.description, note: p.note, origin: p.origin, status: p.status, createdAt: p.createdAt,
         categorySlug: top.slug, categoryName: top.name, categoryEmoji: top.emoji,
@@ -313,17 +315,19 @@ function latestOf(agg: ListingAgg): { day: string; price: number; inStock: boole
 }
 
 function priceOn(agg: ListingAgg, day: string): number | null {
-  return agg.series.get(day)?.price ?? null;
+  const record = agg.series.get(day);
+  return record?.inStock ? record.price : null;
 }
 
 function valueOnOrBefore(agg: ListingAgg, day: string): number | null {
   // latest price on or before `day`
-  let best: number | null = null;
-  for (const d of agg.days) {
-    if (d > day) break;
-    best = agg.series.get(d)!.price;
+  for (let i = agg.days.length - 1; i >= 0; i -= 1) {
+    const d = agg.days[i];
+    if (d > day) continue;
+    const record = agg.series.get(d)!;
+    return record.inStock ? record.price : null;
   }
-  return best;
+  return null;
 }
 
 function bestSeriesFor(product: ProductAgg, axis: string[]): { d: string; v: number }[] {
@@ -391,7 +395,7 @@ function toCard(
     .filter((x) => x.v != null && isPublishedPriceFresh(x.v.day)) as { l: ListingAgg; v: { day: string; price: number; inStock: boolean } }[];
 
   const inStockLatest = latest.filter((x) => x.v.inStock);
-  const pool = inStockLatest.length ? inStockLatest : latest;
+  const pool = inStockLatest;
 
   let bestPrice: number | null = null;
   let bestShop: ShopBrief | null = null;
@@ -624,7 +628,7 @@ export async function getProductsFacets(
     .map((p) => {
       const latest = p.listings.map((l) => latestOf(l)).filter((x): x is NonNullable<typeof x> => x != null);
       const inStock = latest.filter((x) => x.inStock);
-      const pool = inStock.length ? inStock : latest;
+      const pool = inStock;
       return pool.length ? Math.min(...pool.map((x) => x.price)) : null;
     })
     .filter((x): x is number => x != null);
@@ -741,6 +745,28 @@ export type ProductDetail = {
     priceMin: number | null;
     priceMax: number | null;
   } | null;
+  countryComparisons: {
+    countrySlug: string;
+    countryName: string;
+    countryFlag: string;
+    currency: string;
+    currencySymbol: string;
+    productSlug: string;
+    bestPrice: number | null;
+    bestShopName: string | null;
+    providerCount: number;
+    observedAt: string | null;
+    conversion: {
+      targetCurrency: string;
+      targetSymbol: string;
+      value: number;
+      rate: number;
+      source: string;
+      sourceUrl: string;
+      observedAt: string;
+      stale: boolean;
+    } | null;
+  }[];
 };
 
 export async function getProductDetail(
@@ -760,7 +786,8 @@ export async function getProductDetail(
       if (!latest || !isPublishedPriceFresh(latest.day)) return null;
       const prevIdx = l.days.length - 2;
       const prevDay = prevIdx >= 0 ? l.days[prevIdx] : null;
-      const prevPrice = prevDay ? l.series.get(prevDay)!.price : null;
+      const prevRecord = prevDay ? l.series.get(prevDay)! : null;
+      const prevPrice = prevRecord?.inStock ? prevRecord.price : null;
       const series: { d: string; v: number }[] = [];
       for (const day of axis) {
         const p = priceOn(l, day);
@@ -780,7 +807,7 @@ export async function getProductDetail(
     .sort((a, b) => a.price - b.price);
 
   const inStockPool = providers.filter((p) => p.inStock);
-  const best = (inStockPool.length ? inStockPool : providers)[0] ?? null;
+  const best = inStockPool[0] ?? null;
 
   const card = toCard(product, data, axis, consensusWindow, country.currencySymbol);
 
@@ -918,6 +945,43 @@ export async function getProductDetail(
     .sort((a, b) => (b.consensus?.count ?? 0) - (a.consensus?.count ?? 0))
     .slice(0, 5);
 
+  const countryComparisons: ProductDetail["countryComparisons"] = [];
+  if (product.canonicalProductId) {
+    const fxSnapshot = await db.exchangeRateSnapshot.findFirst({ orderBy: { observedAt: "desc" } });
+    const fxRates = fxSnapshot && fxSnapshot.rates && typeof fxSnapshot.rates === "object" ? fxSnapshot.rates as Record<string, unknown> : null;
+    const fxStale = !fxSnapshot || Date.now() - fxSnapshot.observedAt.getTime() > 48 * 3_600_000;
+    const targetRate = fxRates?.[country.currency];
+    const variants = await db.product.findMany({
+      where: { canonicalProductId: product.canonicalProductId, status: "ACTIVE" },
+      select: { id: true, slug: true, country: { select: { id: true, slug: true, name: true, flag: true, currency: true, currencySymbol: true, active: true } } },
+      orderBy: { country: { sortOrder: "asc" } },
+    });
+    for (const variant of variants.filter((entry) => entry.country.active)) {
+      const variantData = variant.country.id === country.id ? data : await loadCountryData(variant.country.id);
+      const aggregate = variantData.products.find((entry) => entry.id === variant.id);
+      if (!aggregate) continue;
+      const card = toCard(aggregate, variantData, variantData.axis, consensusWindow, variant.country.currencySymbol);
+      const latestDays = aggregate.listings.flatMap((listing) => listing.days).sort();
+      const sourceRate = fxRates?.[variant.country.currency];
+      const rate = typeof sourceRate === "number" && typeof targetRate === "number" && sourceRate > 0 && targetRate > 0 ? targetRate / sourceRate : null;
+      countryComparisons.push({
+        countrySlug: variant.country.slug,
+        countryName: variant.country.name,
+        countryFlag: variant.country.flag,
+        currency: variant.country.currency,
+        currencySymbol: variant.country.currencySymbol,
+        productSlug: variant.slug,
+        bestPrice: card.bestPrice,
+        bestShopName: card.bestShop?.name ?? null,
+        providerCount: card.providerCount,
+        observedAt: latestDays.at(-1) ?? null,
+        conversion: !fxStale && rate != null && card.bestPrice != null && fxSnapshot
+          ? { targetCurrency: country.currency, targetSymbol: country.currencySymbol, value: card.bestPrice * rate, rate, source: fxSnapshot.source, sourceUrl: fxSnapshot.sourceUrl, observedAt: fxSnapshot.observedAt.toISOString(), stale: false }
+          : null,
+      });
+    }
+  }
+
   return {
     product: {
       id: product.id,
@@ -962,6 +1026,7 @@ export async function getProductDetail(
     viewerTarget,
     trace: traceLimited,
     meta,
+    countryComparisons,
   };
 }
 
@@ -1400,9 +1465,10 @@ export async function getShopsOverview(country: CountryRow): Promise<ShopOvervie
   for (const p of data.products.filter((p) => p.status === "ACTIVE" && p.listings.length > 1)) {
     const latest = p.listings
       .map((l) => ({ shopId: l.shop.id, price: latestOf(l)?.price ?? null, inStock: latestOf(l)?.inStock ?? false }))
-      .filter((x): x is { shopId: string; price: number; inStock: boolean } => x.price != null);
-    const market = Math.min(...latest.filter((x) => x.inStock).length ? latest.filter((x) => x.inStock).map((x) => x.price) : latest.map((x) => x.price));
-    if (!market) continue;
+      .filter((x): x is { shopId: string; price: number; inStock: boolean } => x.price != null && x.inStock);
+    if (!latest.length) continue;
+    const market = Math.min(...latest.map((x) => x.price));
+    if (!Number.isFinite(market) || market <= 0) continue;
     for (const x of latest) {
       const arr = relByShop.get(x.shopId) ?? [];
       arr.push(((x.price - market) / market) * 100);
@@ -2066,11 +2132,11 @@ export async function getCartSummary(country: CountryRow, slugs: string[]): Prom
     })
     .sort((a, b) => (a.grandTotal ?? a.total ?? 1e12) - (b.grandTotal ?? b.total ?? 1e12) || b.complete - a.complete);
 
-  // smart shopping list — per-item bests (in-stock preferred), savings vs
+  // smart shopping list — per-item bests (in-stock only), savings vs
   // buying the whole basket at the cheapest single shop
   const inStockBests = items.map((i) => {
     const pool = i.providers.filter((p) => p.inStock);
-    const use = pool.length ? pool : i.providers;
+    const use = pool;
     return use.length ? Math.min(...use.map((p) => p.price)) : null;
   });
   const smartTotal = inStockBests.every((v) => v != null) ? inStockBests.reduce((a, b) => a! + b!, 0) : null;
@@ -2082,15 +2148,15 @@ export async function getCartSummary(country: CountryRow, slugs: string[]): Prom
       : null;
 
   // ---- delivery-aware smart plan ------------------------------------------
-  // split: per-item cheapest provider (in-stock preferred) grouped by shop
+  // split: per-item cheapest in-stock provider grouped by shop
   const splitShops = new Map<string, { shopId: string; shopName: string; shopColor: string; subtotal: number; weight: number }>();
   let splitItemsTotal = 0;
   let splitOk = true;
   for (const it of items) {
     const pool = it.providers.filter((p) => p.inStock);
-    const use = pool.length ? pool : it.providers;
+    const use = pool;
     if (!use.length) { splitOk = false; continue; }
-    // prefer in-stock cheapest; also prefer shops already in the split (fewer
+    // Prefer the cheapest available offer; also prefer shops already in the split (fewer
     // stops) when the price difference is zero — deterministic tie-break
     let best = use[0];
     for (const pr of use) {

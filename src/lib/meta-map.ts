@@ -32,7 +32,8 @@ function parseJsonArray(raw: string): string[] {
 }
 
 export async function loadMetaMap(countryId: string): Promise<MetaEntry[]> {
-  return cache(`metamap:${countryId}`, async () => {
+  const revision = await db.siteConfig.findUnique({ where: { key: "runtime.importRevision" }, select: { value: true } }).then((row) => row?.value ?? "0");
+  return cache(`metamap:${revision}:${countryId}`, async () => {
     const rows = await db.category.findMany({
       where: { countryId, status: "ACTIVE" },
       include: { meta: true },

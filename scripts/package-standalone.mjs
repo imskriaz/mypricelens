@@ -1,23 +1,41 @@
 import {
   cpSync,
   existsSync,
+  readFileSync,
   readdirSync,
+  renameSync,
   rmSync,
   realpathSync,
   unlinkSync,
+  writeFileSync,
 } from "node:fs";
 import { resolve, sep } from "node:path";
 
 const workspace = process.cwd();
-const standalone = resolve(workspace, ".next", "standalone");
+const distDir = process.env.NEXT_DIST_DIR?.trim() || ".next";
+const distRoot = resolve(workspace, distDir);
+const standalone = resolve(distRoot, "standalone");
 
 if (!existsSync(standalone)) {
   throw new Error("Next.js standalone output is missing; run next build first.");
 }
 
+const packagedDist = resolve(standalone, ".next");
+const tracedDist = resolve(standalone, distDir);
+if (tracedDist !== packagedDist) {
+  if (!existsSync(tracedDist)) throw new Error("Traced standalone build directory is missing");
+  const standalonePrefix = `${standalone}${sep}`;
+  if (!packagedDist.startsWith(standalonePrefix) || !tracedDist.startsWith(standalonePrefix)) {
+    throw new Error("Standalone build normalization escaped its artifact root");
+  }
+  rmSync(packagedDist, { recursive: true, force: true });
+  renameSync(tracedDist, packagedDist);
+  rmSync(resolve(standalone, ".next-releases"), { recursive: true, force: true });
+}
+
 cpSync(
-  resolve(workspace, ".next", "static"),
-  resolve(standalone, ".next", "static"),
+  resolve(distRoot, "static"),
+  resolve(packagedDist, "static"),
   { recursive: true },
 );
 cpSync(resolve(workspace, "public"), resolve(standalone, "public"), {
@@ -29,6 +47,24 @@ cpSync(
   { recursive: true },
 );
 cpSync(resolve(workspace, "prisma", "schema.prisma"), resolve(standalone, "prisma", "schema.prisma"));
+
+// A custom build distDir is embedded in Next's generated standalone server.
+// The packaged server changes cwd to its own directory and owns a conventional
+// `.next` directory, so retaining the workspace-relative build path makes all
+// browser assets return 404. Normalize only the generated configuration line.
+const serverPath = resolve(standalone, "server.js");
+let serverSource = readFileSync(serverPath, "utf8");
+const configPrefix = "const nextConfig = ";
+const configStart = serverSource.indexOf(configPrefix);
+const configEnd = configStart < 0 ? -1 : serverSource.indexOf("\n", configStart);
+if (configStart < 0 || configEnd < 0) {
+  throw new Error("Next.js standalone configuration was not found in server.js");
+}
+const nextConfig = JSON.parse(serverSource.slice(configStart + configPrefix.length, configEnd).trim());
+nextConfig.distDir = ".next";
+if ("distDirRoot" in nextConfig) nextConfig.distDirRoot = ".next";
+serverSource = `${serverSource.slice(0, configStart)}${configPrefix}${JSON.stringify(nextConfig)}${serverSource.slice(configEnd)}`;
+writeFileSync(serverPath, serverSource);
 
 const artifactPrefix = `${standalone}${sep}`;
 // Windows tracing can retain junctions into the development dependencies.

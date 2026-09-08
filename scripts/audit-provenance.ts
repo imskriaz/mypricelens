@@ -1,6 +1,11 @@
 import { config as loadEnv } from "dotenv";
 
 loadEnv({ path: ".env.local", quiet: true });
+// The production sync implementation is intentionally isolated to the
+// dedicated import worker. This audit invokes it in-process, so opt into the
+// same worker guard and explicitly allow the disposable simulation fixture.
+process.env.IMPORT_WORKER_CHILD = "1";
+process.env.PRICE_LENS_REAL_DATA_ONLY = "false";
 
 function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message);
@@ -9,7 +14,10 @@ function assert(condition: unknown, message: string): asserts condition {
 async function main() {
   const { db } = await import("../src/lib/db");
   const { getProductCards, invalidateMarketCache } = await import("../src/lib/market");
-  const { runShopSync } = await import("../src/lib/sync");
+  // Sync workers live in the standalone imports runtime. Keep this audit
+  // pointed at the same implementation used by production workers instead
+  // of the retired src/lib/sync compatibility module.
+  const { runShopSyncLocal: runShopSync } = await import("../imports/src/sync");
   const { PUBLISHED_PRICE_MAX_AGE_DAYS } = await import("../src/lib/price-provenance");
 
   const tag = `provenance-audit-${Date.now().toString(36)}`;
@@ -168,6 +176,10 @@ async function main() {
     console.log("PASS new database shops default to disabled live mode");
   } finally {
     if (productId) await db.product.deleteMany({ where: { id: productId } }).catch(() => {});
+    // SyncRun is intentionally durable in production and therefore does not
+    // cascade from Shop. The disposable audit fixture must remove its own run
+    // before deleting the synthetic shop.
+    if (shopId) await db.syncRun.deleteMany({ where: { shopId } }).catch(() => {});
     if (shopId) await db.shop.deleteMany({ where: { id: shopId } }).catch(() => {});
     await db.shop.deleteMany({ where: { key: `${tag}-default` } });
     if (userId) await db.user.deleteMany({ where: { id: userId } }).catch(() => {});

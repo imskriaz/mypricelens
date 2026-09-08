@@ -105,7 +105,9 @@ export async function POST(req: NextRequest) {
     if (page.productSlug) {
       const detail = await getProductDetail(country, String(page.productSlug), 30).catch(() => null);
       if (detail) {
-        const best = detail.providers[0];
+        // Provider rows include unavailable offers for transparency. Attribute
+        // the published best price only to an actually available provider.
+        const best = detail.providers.find((provider) => provider.inStock);
         pageProduct = {
           name: detail.product.name,
           slug: detail.product.slug,
@@ -118,7 +120,7 @@ export async function POST(req: NextRequest) {
           "THE USER IS CURRENTLY VIEWING THIS PRODUCT PAGE (answer about THIS product by default):",
           `- ${detail.product.name}${detail.product.brand ? ` (${detail.product.brand})` : ""} ${detail.product.unit} — /${country.slug}/marketplace/products/${detail.product.slug}`,
           detail.bestPrice != null
-            ? `- Best recorded provider price: ${detail.bestPrice} ${country.currencySymbol} at ${best?.shop.name ?? "—"}${best?.inStock ? "" : " (OUT OF STOCK)"} · ${detail.providerCount} provider listings`
+            ? `- Best recorded in-stock provider price: ${detail.bestPrice} ${country.currencySymbol} at ${best?.shop.name ?? "—"} · ${detail.providerCount} provider listings`
             : "- No provider listing yet — community reports are the current signal",
           detail.consensus
             ? `- Community consensus: ${detail.consensus.price} ${country.currencySymbol} (${detail.consensus.count} reports, separate from provider prices)`

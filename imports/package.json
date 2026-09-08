@@ -1,0 +1,37 @@
+{
+  "name": "mypricelens-imports",
+  "private": true,
+  "version": "0.2.1",
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "files": [
+    "README.md",
+    "npm-shrinkwrap.json",
+    "prisma/schema.prisma",
+    "scripts",
+    "src",
+    "tsconfig.json"
+  ],
+  "scripts": {
+    "prepack": "npm run schema:check",
+    "start": "tsx src/worker.ts",
+    "dashboard": "tsx src/dashboard.ts",
+    "archive:backfill": "tsx src/archive-backfill.ts",
+    "schema:sync": "node scripts/sync-schema.mjs",
+    "schema:check": "node scripts/check-schema.mjs",
+    "db:generate": "prisma generate --schema prisma/schema.prisma",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@prisma/client": "6.12.0",
+    "cheerio": "^1.2.0",
+    "dotenv": "^16.6.1",
+    "playwright-core": "1.62.1",
+    "tsx": "^4.20.5"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "prisma": "6.12.0",
+    "typescript": "^5"
+  }
+}

@@ -37,14 +37,17 @@ export async function POST(req: NextRequest) {
     if (!isFinite(price) || price <= 0 || price > 10_000_000) {
       return NextResponse.json({ error: "Enter a valid price" }, { status: 400 });
     }
+    if (channel === "online" && (!shopId || !submittedSourceUrl)) {
+      return NextResponse.json({ error: "Choose a shop and add the public product link for an online price" }, { status: 400 });
+    }
     // store name & location are fully optional free-text hints now
 
     const product = await db.product.findUnique({ where: { id: productId } });
     if (!product) return NextResponse.json({ error: "Product not found" }, { status: 404 });
     let selectedShop: { id: string; website: string } | null = null;
     if (shopId) {
-      const shop = await db.shop.findUnique({ where: { id: shopId }, select: { id: true, countryId: true, website: true } });
-      if (!shop || shop.countryId !== product.countryId) {
+      const shop = await db.shop.findUnique({ where: { id: shopId }, select: { id: true, countryId: true, website: true, status: true } });
+      if (!shop || shop.countryId !== product.countryId || shop.status !== "ACTIVE") {
         return NextResponse.json({ error: "Invalid shop for this product" }, { status: 400 });
       }
       selectedShop = shop;

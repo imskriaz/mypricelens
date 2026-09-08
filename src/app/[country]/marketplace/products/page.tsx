@@ -13,6 +13,7 @@ import { SubmitProductButton } from "@/components/site/submit-product";
 import { AdSlot } from "@/components/site/ad-slot";
 import { MarketplaceTabs } from "@/components/site/section-nav";
 import { CountryFlag } from "@/components/site/country-flag";
+import { db } from "@/lib/db";
 
 type Params = {
   params: Promise<{ country: string }>;
@@ -53,7 +54,7 @@ export default async function ProductsPage({ params, searchParams }: Params) {
   const perPage = Number(config["display.rowsPerPage"] ?? 24);
   const consensusWindow = Number(config["community.consensusWindowDays"] ?? 30);
 
-  const [list, user, tree, facets] = await Promise.all([
+  const [list, user, tree, facets, shops] = await Promise.all([
     getProductCards(
       country,
       {
@@ -70,6 +71,7 @@ export default async function ProductsPage({ params, searchParams }: Params) {
     getCategoryTree(country),
     // facets re-derive with the active category/sub so modal options update together
     getProductsFacets(country, { category: category || undefined, sub: sub || undefined }),
+    db.shop.findMany({ where: { countryId: country.id, status: "ACTIVE" }, orderBy: { name: "asc" }, select: { id: true, name: true } }),
   ]);
 
   const categories = tree.map((c) => ({
@@ -138,6 +140,7 @@ export default async function ProductsPage({ params, searchParams }: Params) {
             categories={categories.map((x) => ({ slug: x.slug, name: x.name, emoji: x.emoji, subs: x.subs.map((s) => ({ slug: s.slug, name: s.name })) }))}
             signedIn={!!user}
             currencySymbol={country.currencySymbol}
+            shops={shops}
           />
         ) : null}
       />
@@ -183,6 +186,7 @@ export default async function ProductsPage({ params, searchParams }: Params) {
               categories={categories.map((x) => ({ slug: x.slug, name: x.name, emoji: x.emoji, subs: x.subs.map((s) => ({ slug: s.slug, name: s.name })) }))}
               signedIn={!!user}
               currencySymbol={country.currencySymbol}
+              shops={shops}
             />
           ) : null}
         </div>

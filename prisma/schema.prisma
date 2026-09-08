@@ -1,4 +1,4 @@
-// PriceLens — International grocery price tracker
+// PriceLens — multi-country grocery price tracker
 // Provider snapshots (auto-synced) are ALWAYS stored separately from
 // community reports (user-submitted). They are never merged.
 //
@@ -15,7 +15,7 @@ datasource db {
 }
 
 // ---------------------------------------------------------------------------
-// Countries — international slugs, e.g. /bd, /in, /pk
+// Countries — country slugs, e.g. /bd, /in, /pk
 // ---------------------------------------------------------------------------
 model Country {
   id                String             @id @default(cuid())
@@ -42,6 +42,22 @@ model Country {
   createdAt         DateTime           @default(now())
 }
 
+// Daily indicative FX snapshots used only for cross-country comparison.
+// Native country prices remain untouched; snapshots make converted values
+// reproducible and allow stale/missing rates to be disclosed instead of
+// silently guessed.
+model ExchangeRateSnapshot {
+  id           String   @id @default(cuid())
+  baseCurrency String
+  source       String
+  sourceUrl    String
+  rates        Json
+  observedAt   DateTime
+  fetchedAt    DateTime @default(now())
+
+  @@index([baseCurrency, observedAt])
+}
+
 model ProductIdentity {
   id             String    @id @default(cuid())
   canonicalKey   String    @unique
@@ -57,7 +73,7 @@ model ProductIdentity {
   country        Country?  @relation(fields: [countryId], references: [id], onDelete: SetNull)
   products       Product[]
   createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @updatedAt
+  updatedAt      DateTime  @default(now()) @updatedAt
 
   @@index([canonicalName, canonicalBrand, canonicalUnit])
   @@index([mergeStatus, confidence])
@@ -385,6 +401,8 @@ model Shop {
   adapterKey             String             @default("generic")
   adapterMode            String             @default("live") // simulation (test-only) | live
   adapterConfig          String? // JSON: { catalogSize, volatilityPct, priceLevel, seed }
+  harvestDefinitionId    String?
+  harvestDefinition      HarvestDefinition? @relation(fields: [harvestDefinitionId], references: [id], onDelete: SetNull)
   syncEnabled            Boolean            @default(false)
   syncIntervalHours      Int                @default(24)
   scheduleTimezone       String             @default("Asia/Dhaka")
@@ -397,6 +415,11 @@ model Shop {
   schedulePriority       Int                @default(50)
   scheduleProofLimit     Int                @default(2)
   scheduleMaxItems       Int                @default(80)
+  priceCursor            Int                @default(0)
+  catalogCursor          String?
+  catalogComplete        Boolean            @default(false)
+  catalogItemsSeen       Int                @default(0)
+  lastCatalogAt          DateTime?
   nextSyncAt             DateTime?
   lastSyncAt             DateTime?
   lastSyncStatus         String? // SUCCESS | PARTIAL | FAILED | RUNNING
@@ -415,6 +438,9 @@ model Shop {
   listings               Listing[]
   listingSources         ListingSource[]
   syncRuns               SyncRun[]
+  importJobs             ImportJob[]
+  importWorkerId         String?
+  importWorker           ImportWorker?      @relation("ShopAssignedWorker", fields: [importWorkerId], references: [id], onDelete: SetNull)
   harvestAttempts        HarvestAttempt[]
   priceChanges           PriceChangeLog[]
   reports                UserReport[]
@@ -430,6 +456,53 @@ model Shop {
   @@index([countryId, status])
   @@index([ownerId])
   @@index([syncEnabled, nextSyncAt, schedulePriority])
+  @@index([harvestDefinitionId, status])
+  @@index([importWorkerId, status])
+}
+
+// Runtime registry for independently installed importer processes. The
+// control plane uses this to assign shops and expose worker liveness without
+// executing provider code in the web process.
+model ImportWorker {
+  id              String      @id
+  name            String
+  hostname        String
+  version         String
+  status          String      @default("ONLINE") // ONLINE | DRAINING | OFFLINE | ERROR
+  capabilities    String      @default("[]")
+  maxConcurrency  Int         @default(1)
+  dashboardUrl    String?
+  lastHeartbeatAt DateTime
+  lastJobAt       DateTime?
+  startedAt       DateTime    @default(now())
+  stoppedAt       DateTime?
+  lastError       String?
+  metadata        String?
+  shops           Shop[]      @relation("ShopAssignedWorker")
+  jobs            ImportJob[] @relation("ImportJobAssignedWorker")
+  priceProofs     PriceChangeLog[]
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  @@index([status, lastHeartbeatAt])
+}
+
+// Database-owned site definition. Code drivers are execution sandboxes; this
+// row is the source of truth for which version/config/policy is active.
+model HarvestDefinition {
+  id         String   @id @default(cuid())
+  key        String   @unique // chaldal, daraz, shwapno, othoba, meena
+  adapterKey String
+  version    String
+  enabled    Boolean  @default(true)
+  strategy   String   @default("HTTP") // HTTP | JSON | BROWSER
+  config     String   @default("{}") // selectors, endpoints, policies, limits
+  notes      String?
+  shops      Shop[]
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([adapterKey, enabled])
 }
 
 // ---------------------------------------------------------------------------
@@ -581,7 +654,9 @@ model SourceSubmission {
 // incoming (fetched) products into the right subcategory, and by the public
 // directory to render informative chips.
 model Category {
-  id        String        @id @default(cuid())
+  id                  String           @id @default(cuid())
+  canonicalCategoryId String
+  canonicalCategory   CategoryIdentity @relation(fields: [canonicalCategoryId], references: [id], onDelete: Restrict)
   countryId String
   country   Country       @relation(fields: [countryId], references: [id])
   parentId  String? // subcategory → its parent (top-level) category
@@ -597,8 +672,21 @@ model Category {
   products  Product[]
 
   @@unique([countryId, slug])
+  @@unique([countryId, canonicalCategoryId])
   @@index([countryId, status, parentId, sortOrder])
+  @@index([canonicalCategoryId, status])
   @@index([parentId])
+}
+
+model CategoryIdentity {
+  id         String     @id @default(cuid())
+  slug       String     @unique
+  name       String
+  emoji      String     @default("📦")
+  sortOrder  Int        @default(0)
+  categories Category[]
+  createdAt  DateTime   @default(now())
+  updatedAt  DateTime   @updatedAt
 }
 
 model CategoryMeta {
@@ -709,44 +797,51 @@ model Listing {
 // expose detail pages. Unassigned discoveries stay PENDING until an admin
 // merges them into an existing product or approves a new canonical product.
 model ListingSource {
-  id                String    @id @default(cuid())
-  shopId            String
-  shop              Shop      @relation(fields: [shopId], references: [id], onDelete: Cascade)
-  listingId         String?
-  listing           Listing?  @relation(fields: [listingId], references: [id], onDelete: SetNull)
-  productId         String?
-  product           Product?  @relation(fields: [productId], references: [id], onDelete: SetNull)
-  url               String
-  canonicalUrl      String
-  sourceKey         String    @unique
-  kind              String    @default("DETAIL_PAGE") // DETAIL_PAGE | LIST_PAGE | CATEGORY_PAGE | API_ENDPOINT
-  locatorType       String? // CSS | JSON_PATH | PRODUCT_ID | URL_PATTERN
-  itemLocator       String? // compact JSON selector/key used to identify one item on a shared page
-  locatorHash       String    @default("")
-  fieldMap          String? // compact JSON per-source extraction override
-  isPrimary         Boolean   @default(false)
-  status            String    @default("PENDING") // PENDING | ACTIVE | REJECTED | DEAD
-  origin            String    @default("DISCOVERED") // DISCOVERED | USER | ADMIN | SEED
-  decision          String? // MERGE_LISTING | CREATE_LISTING | CREATE_PRODUCT | REJECT | DUPLICATE
-  candidateName     String?
-  candidateUnit     String?
-  candidateBrand    String?
-  candidateImageUrl String?
-  candidatePrice    Float?
-  candidateInStock  Boolean?
-  submittedById     String?
-  submittedBy       User?     @relation("ListingSourceSubmitter", fields: [submittedById], references: [id], onDelete: SetNull)
-  reviewedById      String?
-  reviewedBy        User?     @relation("ListingSourceReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
-  reviewNote        String?
-  reviewedAt        DateTime?
-  firstSeenAt       DateTime  @default(now())
-  lastSeenAt        DateTime  @default(now())
-  lastFetchedAt     DateTime?
-  lastFetchStatus   String?
-  lastError         String?
-  createdAt         DateTime  @default(now())
-  updatedAt         DateTime  @updatedAt
+  id                   String          @id @default(cuid())
+  shopId               String
+  shop                 Shop            @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  listingId            String?
+  listing              Listing?        @relation(fields: [listingId], references: [id], onDelete: SetNull)
+  productId            String?
+  product              Product?        @relation(fields: [productId], references: [id], onDelete: SetNull)
+  url                  String
+  canonicalUrl         String
+  sourceKey            String          @unique
+  kind                 String          @default("DETAIL_PAGE") // DETAIL_PAGE | LIST_PAGE | CATEGORY_PAGE | API_ENDPOINT
+  locatorType          String? // CSS | JSON_PATH | PRODUCT_ID | URL_PATTERN
+  itemLocator          String? // compact JSON selector/key used to identify one item on a shared page
+  locatorHash          String          @default("")
+  fieldMap             String? // compact JSON per-source extraction override
+  isPrimary            Boolean         @default(false)
+  status               String          @default("PENDING") // PENDING | ACTIVE | REJECTED | DEAD
+  origin               String          @default("DISCOVERED") // DISCOVERED | USER | ADMIN | SEED
+  decision             String? // MERGE_LISTING | CREATE_LISTING | CREATE_PRODUCT | REJECT | DUPLICATE
+  candidateName        String?
+  candidateUnit        String?
+  candidateBrand       String?
+  candidateImageUrl    String?
+  candidatePrice       Float?
+  candidateInStock     Boolean?
+  candidateMeta        String?
+  candidateCategoryId  String?
+  classificationScore  Int?
+  classificationMethod String?
+  llmSuggestion        String?
+  submittedById        String?
+  submittedBy          User?           @relation("ListingSourceSubmitter", fields: [submittedById], references: [id], onDelete: SetNull)
+  reviewedById         String?
+  reviewedBy           User?           @relation("ListingSourceReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  reviewNote           String?
+  harvestAttemptId     String?
+  harvestAttempt       HarvestAttempt? @relation(fields: [harvestAttemptId], references: [id], onDelete: SetNull)
+  reviewedAt           DateTime?
+  firstSeenAt          DateTime        @default(now())
+  lastSeenAt           DateTime        @default(now())
+  lastFetchedAt        DateTime?
+  lastFetchStatus      String?
+  lastError            String?
+  createdAt            DateTime        @default(now())
+  updatedAt            DateTime        @updatedAt
 
   @@unique([shopId, url, locatorHash])
   @@index([shopId, status, kind])
@@ -754,6 +849,8 @@ model ListingSource {
   @@index([productId, status])
   @@index([status, createdAt])
   @@index([submittedById, createdAt])
+  @@index([harvestAttemptId])
+  @@index([candidateCategoryId])
 }
 
 // ---------------------------------------------------------------------------
@@ -766,7 +863,7 @@ model PriceRecord {
   price              Float
   inStock            Boolean          @default(true)
   recordedAt         DateTime
-  source             String           @default("SYNC") // SYNC | API | SEED | MANUAL | SIMULATION
+  source             String           @default("SYNC") // SYNC | API | ARCHIVE | SEED | MANUAL | SIMULATION
   syncRunId          String?
   syncRun            SyncRun?         @relation(fields: [syncRunId], references: [id], onDelete: SetNull)
   harvestAttemptId   String?
@@ -1032,6 +1129,7 @@ model CommunityPost {
   updatedAt       DateTime  @updatedAt
 
   @@index([countryId, status, createdAt])
+  @@index([countryId, kind, createdAt])
   @@index([userId, createdAt])
   @@index([actorShopId, createdAt])
   @@index([actorProviderId, createdAt])
@@ -1087,6 +1185,7 @@ model SyncRun {
   shopId          String
   shop            Shop             @relation(fields: [shopId], references: [id], onDelete: Cascade)
   trigger         String           @default("MANUAL") // MANUAL | SCHEDULED | SEED
+  operation       String           @default("PRICE_REFRESH") // PRICE_REFRESH | CATALOG_DISCOVERY
   status          String           @default("RUNNING") // RUNNING | SUCCESS | PARTIAL | FAILED
   adapter         String
   mode            String           @default("simulation") // simulation | live
@@ -1103,10 +1202,48 @@ model SyncRun {
   logs            SyncLog[]
   priceRecords    PriceRecord[]
   harvestAttempts HarvestAttempt[]
+  importJob       ImportJob?
 
   @@index([shopId, startedAt])
   @@index([status, startedAt])
   @@index([trigger, startedAt])
+  @@index([operation, startedAt])
+}
+
+// Durable control-plane queue. The web server only creates/observes these
+// rows; a separately deployed worker claims them and owns the complete import.
+model ImportJob {
+  id           String    @id @default(cuid())
+  shopId       String
+  shop         Shop      @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  trigger      String    @default("MANUAL") // MANUAL | SCHEDULED
+  operation    String    @default("PRICE_REFRESH") // PRICE_REFRESH | CATALOG_DISCOVERY | PARTNER_PRICE_PUSH
+  status       String    @default("QUEUED") // QUEUED | RUNNING | SUCCESS | PARTIAL | FAILED | CANCELLED
+  priority     Int       @default(50)
+  scheduledFor DateTime  @default(now())
+  attempts     Int       @default(0)
+  maxAttempts  Int       @default(3)
+  lockedAt     DateTime?
+  lockedBy     String?
+  assignedWorkerId String?
+  assignedWorker   ImportWorker? @relation("ImportJobAssignedWorker", fields: [assignedWorkerId], references: [id], onDelete: SetNull)
+  heartbeatAt  DateTime?
+  leaseToken   String?
+  payload      String?
+  result       String?
+  syncRunId    String?   @unique
+  syncRun      SyncRun?  @relation(fields: [syncRunId], references: [id], onDelete: SetNull)
+  error        String?
+  createdAt    DateTime  @default(now())
+  startedAt    DateTime?
+  finishedAt   DateTime?
+  updatedAt    DateTime  @updatedAt
+
+  @@index([status, scheduledFor, priority])
+  @@index([shopId, operation, status, createdAt])
+  @@index([shopId, status, heartbeatAt])
+  @@index([lockedBy, heartbeatAt])
+  @@index([assignedWorkerId, status])
 }
 
 model SyncLog {
@@ -1145,6 +1282,7 @@ model HarvestAttempt {
   finishedAt     DateTime?
   priceRecords   PriceRecord[]
   priceChanges   PriceChangeLog[]
+  listingSources ListingSource[]
 
   @@index([shopId, startedAt])
   @@index([syncRunId])
@@ -1178,10 +1316,20 @@ model PriceChangeLog {
   screenshot            Bytes?
   screenshotMimeType    String?
   screenshotSha256      String?
-  proofStatus           String          @default("PENDING") // PENDING | CAPTURED | ARCHIVE_PENDING | ARCHIVED | FAILED
+  screenshotPath        String?
+  screenshotWorkerId    String?
+  screenshotWorker      ImportWorker?    @relation(fields: [screenshotWorkerId], references: [id], onDelete: SetNull)
+  driveFileId           String?
+  driveWebViewLink      String?
+  driveUploadedAt       DateTime?
+  driveError            String?
+  proofStatus           String          @default("PENDING") // PENDING | PROCESSING | CAPTURED | ARCHIVE_PENDING | ARCHIVED | FAILED
   archiveJobId          String?
   archiveUrl            String?
   archiveError          String?
+  archiveAttempts       Int             @default(0)
+  archiveNextAttemptAt  DateTime?
+  archiveLastAttemptAt  DateTime?
   archivedAt            DateTime?
   createdAt             DateTime        @default(now())
   updatedAt             DateTime        @updatedAt
@@ -1189,8 +1337,10 @@ model PriceChangeLog {
   @@index([shopId, createdAt])
   @@index([listingId, createdAt])
   @@index([priceRecordId, createdAt])
-  @@index([proofStatus, createdAt])
+  @@index([driveFileId])
+  @@index([proofStatus, archiveNextAttemptAt, createdAt])
   @@index([harvestAttemptId])
+  @@index([screenshotWorkerId])
 }
 
 // ---------------------------------------------------------------------------

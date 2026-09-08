@@ -7,6 +7,37 @@ import { sendEmail } from "./email";
 
 const ALERT_MIN_PCT = 2.0; // only alert on moves >= 2%
 
+async function bestAvailablePriceAt(productId: string, at: Date, notBefore?: Date): Promise<number | null> {
+  const listings = await db.listing.findMany({
+    where: { productId, status: "ACTIVE", shop: { status: "ACTIVE" } },
+    select: { id: true },
+  });
+  if (!listings.length) return null;
+
+  const records = await db.priceRecord.findMany({
+    where: {
+      listingId: { in: listings.map((listing) => listing.id) },
+      source: { in: [...PUBLISHED_PRICE_SOURCES] },
+      recordedAt: { lte: at, ...(notBefore ? { gte: notBefore } : {}) },
+    },
+    orderBy: { recordedAt: "desc" },
+    select: { listingId: true, price: true, inStock: true },
+  });
+
+  // Select the latest state for each listing before checking availability.
+  // Filtering inStock in SQL would incorrectly resurrect an older available
+  // price after a newer out-of-stock observation.
+  const seen = new Set<string>();
+  let best: number | null = null;
+  for (const record of records) {
+    if (seen.has(record.listingId)) continue;
+    seen.add(record.listingId);
+    if (!record.inStock) continue;
+    if (best == null || record.price < best) best = record.price;
+  }
+  return best;
+}
+
 export async function notifyPriceChange(input: {
   productId: string;
   productSlug: string;
@@ -14,10 +45,12 @@ export async function notifyPriceChange(input: {
   shopName: string;
   from: number;
   to: number;
+  fromInStock: boolean;
+  inStock: boolean;
   countrySlug: string;
   currencySymbol: string;
 }): Promise<number> {
-  if (input.from <= 0 || input.to <= 0 || input.from === input.to) return 0;
+  if (!input.fromInStock || !input.inStock || input.from <= 0 || input.to <= 0 || input.from === input.to) return 0;
   const pct = ((input.to - input.from) / input.from) * 100;
   if (Math.abs(pct) < ALERT_MIN_PCT) return 0;
 
@@ -56,9 +89,11 @@ export async function notifyTargetHit(input: {
   productName: string;
   shopName: string;
   price: number;
+  inStock: boolean;
   countrySlug: string;
   currencySymbol: string;
 }): Promise<number> {
+  if (!input.inStock) return 0;
   const favs = await db.favorite.findMany({
     where: { productId: input.productId, targetPrice: { not: null } },
     include: { user: { select: { email: true } } },
@@ -136,27 +171,13 @@ export async function notifyWeeklyDigest(input: {
   // best price now vs 7 days ago per watched product
   const byUser = new Map<string, { email: string; items: { name: string; slug: string; from: number | null; to: number | null }[] }>();
   for (const w of pairs) {
-    const latest = await db.priceRecord.findFirst({
-      where: {
-        source: { in: [...PUBLISHED_PRICE_SOURCES] },
-        recordedAt: { gte: publishedPriceCutoff() },
-        listing: { productId: w.productId, status: "ACTIVE", shop: { status: "ACTIVE" } },
-      },
-      orderBy: { recordedAt: "desc" },
-      select: { price: true },
-    });
-    const weekAgo = await db.priceRecord.findFirst({
-      where: {
-        source: { in: [...PUBLISHED_PRICE_SOURCES] },
-        listing: { productId: w.productId, status: "ACTIVE", shop: { status: "ACTIVE" } },
-        recordedAt: { lte: new Date(Date.now() - 6 * 864e5) },
-      },
-      orderBy: { recordedAt: "desc" },
-      select: { price: true },
-    });
-    if (!latest || latest.price === weekAgo?.price) continue;
+    const now = new Date();
+    const comparisonAt = new Date(now.getTime() - 6 * 864e5);
+    const latest = await bestAvailablePriceAt(w.productId, now, publishedPriceCutoff());
+    const weekAgo = await bestAvailablePriceAt(w.productId, comparisonAt);
+    if (latest == null || latest === weekAgo) continue;
     const cur = byUser.get(w.userId) ?? { email: w.user.email, items: [] };
-    cur.items.push({ name: w.product.name, slug: w.product.slug, from: weekAgo?.price ?? null, to: latest.price });
+    cur.items.push({ name: w.product.name, slug: w.product.slug, from: weekAgo, to: latest });
     byUser.set(w.userId, cur);
   }
 

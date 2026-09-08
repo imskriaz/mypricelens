@@ -61,7 +61,9 @@ export default async function ProductPage({ params }: Params) {
 
   const p = detail.product;
   const c = { slug: country.slug, currencySymbol: country.currencySymbol, flag: country.flag };
-  const best = detail.providers[0] ?? null;
+  // Out-of-stock observations remain visible as availability evidence but are
+  // never eligible for the displayed best price or cross-country conversion.
+  const best = detail.providers.find((provider) => provider.inStock) ?? null;
 
   // community comments (visible only)
   const [comments, activityActors] = await Promise.all([db.comment.findMany({
@@ -274,6 +276,42 @@ export default async function ProductPage({ params }: Params) {
               </div>
             )}
           </section>
+
+          {detail.countryComparisons.length > 1 ? (
+            <section className="rounded-2xl border p-4" aria-label="Cross-country product comparison">
+              <SectionHeader title="Across countries" subtitle="Same canonical product · native currencies · no hidden conversion" icon={<Route className="size-4.5 text-primary" />} />
+              <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                {detail.countryComparisons.map((item) => (
+                  <Link key={item.countrySlug} href={`/${item.countrySlug}/marketplace/products/${item.productSlug}`} className="flex min-w-0 items-center justify-between gap-3 rounded-xl border bg-muted/20 px-3 py-2.5 hover:border-primary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                    <span className="min-w-0"><span className="block truncate text-sm font-semibold">{item.countryFlag} {item.countryName}</span><span className="block truncate text-[11px] text-muted-foreground">{item.bestShopName ?? "No approved shop price"} · {item.providerCount} shop{item.providerCount === 1 ? "" : "s"}{item.observedAt ? ` · ${fmtDateFull(item.observedAt)}` : ""}</span></span>
+                    <span className="shrink-0 text-right"><span className="block font-bold tabular-nums">{item.bestPrice != null ? new Intl.NumberFormat("en", { style: "currency", currency: item.currency, maximumFractionDigits: 2 }).format(item.bestPrice) : "—"}</span><span className="text-[10px] text-muted-foreground">{item.currency}</span></span>
+                  </Link>
+                ))}
+              </div>
+              {detail.countryComparisons.some((item) => item.conversion) ? (
+                <div className="mt-4 overflow-x-auto rounded-xl border">
+                  <table className="w-full min-w-[34rem] text-left text-xs">
+                    <caption className="sr-only">Cross-country prices converted to {country.currency}</caption>
+                    <thead className="bg-muted/40 text-[10px] uppercase tracking-wide text-muted-foreground">
+                      <tr><th scope="col" className="px-3 py-2">Country</th><th scope="col" className="px-3 py-2">Native price</th><th scope="col" className="px-3 py-2">Approx. in {country.currency}</th><th scope="col" className="px-3 py-2">Observed</th></tr>
+                    </thead>
+                    <tbody>
+                      {detail.countryComparisons.map((item) => (
+                        <tr key={`conversion-${item.countrySlug}`} className="border-t">
+                          <th scope="row" className="px-3 py-2 font-semibold">{item.countryFlag} {item.countryName}</th>
+                          <td className="px-3 py-2 tabular-nums">{item.bestPrice != null ? new Intl.NumberFormat("en", { style: "currency", currency: item.currency, maximumFractionDigits: 2 }).format(item.bestPrice) : "—"}</td>
+                          <td className="px-3 py-2 tabular-nums">{item.conversion ? `${item.conversion.targetSymbol}${item.conversion.value.toFixed(2)}` : "—"}</td>
+                          <td className="px-3 py-2 text-muted-foreground">{item.conversion ? <>{fmtDateFull(item.conversion.observedAt)} · <a href={item.conversion.sourceUrl} target="_blank" rel="noopener noreferrer nofollow" className="underline decoration-dotted underline-offset-2">{item.conversion.source}</a></> : "Rate unavailable or stale"}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <p className="mt-3 text-[11px] text-muted-foreground">Conversion table unavailable until a worker stores a fresh daily FX snapshot. Native prices remain authoritative.</p>
+              )}
+            </section>
+          ) : null}
 
           {/* price history */}
           <section className="rounded-2xl border p-4">

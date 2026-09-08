@@ -101,11 +101,12 @@ export async function POST(req: NextRequest) {
         ...(requestedCountryId ? { countryId: requestedCountryId } : countryIds ? { countryId: { in: countryIds } } : {}),
         status: "ACTIVE",
         adapterMode: "live",
+        ...(operation === "FX_REFRESH" ? {} : { harvestDefinition: { is: { enabled: true } } }),
       },
       select: { id: true, name: true },
       orderBy: { name: "asc" },
     });
-    if (shopId && !shops.length) return NextResponse.json({ error: "Shop is unavailable, not live, or outside your country scope" }, { status: 404 });
+    if (shopId && !shops.length) return NextResponse.json({ error: "Shop is unavailable, outside your scope, or has no enabled importer definition" }, { status: 404 });
     const selectedShops = operation === "FX_REFRESH" ? shops.slice(0, 1) : shops;
     const queued = await Promise.all(selectedShops.map(async (shop) => ({ shop, ...(await enqueueImportJob({ shopId: shop.id, trigger: "MANUAL", operation })) })));
     const label = operation === "PRICE_REFRESH" ? "Price refresh" : operation === "CATALOG_DISCOVERY" ? "Catalog discovery" : "Exchange-rate refresh";

@@ -33,21 +33,23 @@ export default async function AdminSyncPage({
     orderBy: { name: "asc" },
   });
 
-  const [inventorySources, inventoryProducts] = await Promise.all([
-    db.listingSource.findMany({
-      where: { shop: countryFilter },
-      include: {
-        shop: { select: { name: true, countryId: true, country: { select: { flag: true } } } },
-        product: { select: { name: true } },
-      },
-      orderBy: [{ status: "desc" }, { lastSeenAt: "desc" }],
-      take: 500,
-    }),
+  const [inventorySources, inventoryProducts, inventoryCategories] = await Promise.all([
+    Promise.all(shops.map((shop) => db.listingSource.findMany({
+      where: { shopId: shop.id },
+      include: { shop: { select: { name: true, countryId: true, country: { select: { flag: true } } } }, product: { select: { name: true } } },
+      orderBy: [{ status: "desc" }, { lastSeenAt: "desc" }, { id: "desc" }],
+      take: 100,
+    }))).then((rows) => rows.flat()),
     db.product.findMany({
       where: { status: "ACTIVE", ...(countryIds ? { countryId: { in: countryIds } } : {}) },
       select: { id: true, countryId: true, name: true, unit: true },
       orderBy: { name: "asc" },
       take: 1_000,
+    }),
+    db.category.findMany({
+      where: { status: "ACTIVE", ...(countryIds ? { countryId: { in: countryIds } } : {}) },
+      select: { id: true, countryId: true, name: true },
+      orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
     }),
   ]);
   const definitionShopScope = countryIds ? { countryId: { in: countryIds } } : {};
@@ -68,6 +70,8 @@ export default async function AdminSyncPage({
     db.syncRun.count({ where: { status: "FAILED", startedAt: { gte: new Date(Date.now() - 7 * 86400_000) }, shop: countryFilter } }),
     db.syncRun.aggregate({ where: { mode: "live", startedAt: { gte: new Date(Date.now() - 7 * 86400_000) }, shop: countryFilter }, _sum: { itemsUpdated: true } }),
   ]);
+  const workers = await db.importWorker.findMany({ orderBy: { lastHeartbeatAt: "desc" }, select: { id: true, name: true, version: true, status: true, lastHeartbeatAt: true, shops: { select: { id: true, name: true } } } });
+  const workerRows = workers.map((worker) => ({ ...worker, effectiveStatus: worker.status === "ONLINE" && Date.now() - worker.lastHeartbeatAt.getTime() > 90_000 ? "STALE" : worker.status }));
   const lastScheduled = await db.syncRun.findFirst({ where: { trigger: "SCHEDULED", shop: countryFilter }, orderBy: { startedAt: "desc" } });
   const totalShops = await db.shop.count({ where: countryFilter });
   const initialShopId = shops.some((shop) => shop.id === requestedShopId) ? requestedShopId : "";
@@ -103,6 +107,10 @@ export default async function AdminSyncPage({
             <div className="mt-1 text-lg font-bold tabular-nums">{s.value}</div>
           </div>
         ))}
+      </div>
+      <div className="rounded-xl border bg-card p-3">
+        <div className="flex items-center justify-between gap-2"><p className="text-xs font-bold">Importer registry</p><span className="text-[10px] text-muted-foreground">sequential or parallel installations</span></div>
+        <div className="mt-2 flex flex-wrap gap-2">{workerRows.length ? workerRows.map((worker) => <div key={worker.id} className="rounded-lg border bg-muted/20 px-2.5 py-2 text-[11px]"><p className="font-semibold">{worker.name} <span className={worker.effectiveStatus === "ONLINE" ? "text-emerald-600" : "text-amber-600"}>· {worker.effectiveStatus}</span></p><p className="text-muted-foreground">v{worker.version} · {worker.shops.length ? worker.shops.map((shop) => shop.name).join(", ") : "unassigned"} · heartbeat {timeAgo(worker.lastHeartbeatAt)}</p></div>) : <p className="text-[11px] text-muted-foreground">No importer has registered yet. Install and start `imports` to enable queued work.</p>}</div>
       </div>
 
       <UrlTabs
@@ -177,11 +185,21 @@ export default async function AdminSyncPage({
               decision: source.decision,
               candidateName: source.candidateName,
               candidateUnit: source.candidateUnit,
+              candidateBrand: source.candidateBrand,
+              candidateImageUrl: source.candidateImageUrl,
               candidatePrice: source.candidatePrice,
+              candidateInStock: source.candidateInStock,
+              candidateMeta: source.candidateMeta,
+              candidateCategoryId: source.candidateCategoryId,
+              classificationScore: source.classificationScore,
+              classificationMethod: source.classificationMethod,
+              llmSuggestion: source.llmSuggestion,
               isPrimary: source.isPrimary,
               lastSeenAt: source.lastSeenAt.toISOString(),
             }))}
             products={inventoryProducts}
+            categories={inventoryCategories}
+            shopOptions={shops.map((shop) => ({ id: shop.id, name: shop.name, flag: shop.country.flag }))}
           />
         </TabsContent>
 
@@ -219,8 +237,10 @@ export default async function AdminSyncPage({
                 scheduleProofLimit: schedule.scheduleProofLimit ?? 2,
                 scheduleMaxItems: schedule.scheduleMaxItems ?? 80,
                 nextSyncAt: schedule.nextSyncAt?.toISOString() ?? null,
+                importWorkerId: s.importWorkerId ?? null,
               };
             })}
+            workers={workers.map((worker) => ({ id: worker.id, name: worker.name, status: worker.status }))}
           />
         </TabsContent>
 

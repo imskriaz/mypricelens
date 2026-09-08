@@ -1,9 +1,7 @@
 # Dependencies and package-manager caches
-/node_modules/
-/mobile/node_modules/
-/.npm/
-/.pnpm-store/
-/.pnp
+*node_modules*
+*.npm*
+*.pnpm*
 .pnp.*
 .yarn/*
 !.yarn/patches
@@ -12,7 +10,8 @@
 !.yarn/versions
 
 # Framework, build, and test output
-/.next/
+/.next*
+/.next-releases/
 /out/
 /build/
 /coverage/
@@ -44,6 +43,10 @@
 *.cache
 .cache/
 .turbo/
+.sessions/
+.proofs/
+imports/.sessions/
+imports/.proofs/
 scripts/*.pid
 scripts/*.log
 

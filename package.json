@@ -16,8 +16,10 @@
   },
   "scripts": {
     "dev": "next dev -p 3012",
-    "build": "next build && node scripts/package-standalone.mjs",
+    "build": "node scripts/build-release.mjs",
     "start": "node scripts/start.mjs",
+    "worker:imports": "npm --prefix imports start",
+    "worker:dashboard": "npm --prefix imports run dashboard",
     "audit:web": "node scripts/audit-pages.mjs",
     "audit:cache": "tsx scripts/audit-cache.ts",
     "audit:images": "tsx scripts/audit-images.ts",
@@ -32,6 +34,10 @@
     "audit:seed": "tsx scripts/audit-seed.ts",
     "audit:artifact": "node scripts/audit-artifact.mjs",
     "audit:startup": "node scripts/audit-startup.mjs",
+    "audit:import-boundary": "node scripts/audit-import-boundary.mjs",
+    "audit:importers": "tsx scripts/probe-importers.ts",
+    "audit:bd-price-path": "tsx scripts/verify-bd-price-path.ts",
+    "catalog:approve": "tsx scripts/approve-country-catalog.ts",
     "lint": "eslint .",
     "db:generate": "prisma generate",
     "db:validate": "prisma validate",
@@ -42,6 +48,8 @@
     "db:migrate": "prisma migrate deploy",
     "db:migrate:dev": "prisma migrate dev",
     "db:seed": "prisma db seed",
+    "db:bootstrap:importers": "tsx prisma/bootstrap-importers.ts",
+    "db:remove-demo": "tsx prisma/remove-demo-data.ts",
     "db:reset": "prisma migrate reset"
   },
   "dependencies": {
@@ -106,6 +114,7 @@
     "sonner": "^2.0.6",
     "tailwind-merge": "^3.3.1",
     "tailwindcss-animate": "^1.0.7",
+    "tsx": "^4.20.5",
     "vaul": "^1.1.2",
     "z-ai-web-dev-sdk": "^0.0.18",
     "zod": "^4.0.2",
@@ -120,7 +129,6 @@
     "eslint-config-next": "^16.3.4",
     "prisma": "6.12.0",
     "tailwindcss": "^4",
-    "tsx": "^4.20.5",
     "tw-animate-css": "^1.3.5",
     "typescript": "^5"
   }

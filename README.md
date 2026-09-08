@@ -101,6 +101,25 @@ installed project Prisma CLI.
 
 ### Scheduled provider synchronization
 
+Provider imports are isolated from the web control plane. The Next.js server
+only adds durable `ImportJob` rows and displays queue/run state. Start the
+separately deployable worker with `npm run worker:imports`; it claims jobs and
+owns fetching, parsing, matching, price persistence, change-only proof capture,
+heartbeats, and retry outcomes. A worker on another computer can reach the
+project-owned loopback PostgreSQL through a secure SSH tunnel, so its local
+`DATABASE_URL` remains loopback and database credentials never cross the web
+API. Run at least one worker whenever schedules or manual imports are enabled.
+Workers are installed directly with Node on their own hosts; Docker is not required.
+
+Each worker can be assigned one or more shops by the central registry, and
+multiple workers can run in parallel without provider code in the web process.
+
+On a remote machine, supervise the SSH tunnel as a service before starting the
+worker. The web cache has a maximum 30-second TTL, so cross-machine writes
+become visible without relying on process-local invalidation. See
+[imports/README.md](imports/README.md) for worker credentials, Google Drive
+proof mirroring, and the FX snapshot policy.
+
 The standalone server can run the scheduler itself. Set
 `INTERNAL_SCHEDULER_ENABLED=true` and optionally
 `INTERNAL_SCHEDULER_INTERVAL_MINUTES=5`. It creates a process-local secret and

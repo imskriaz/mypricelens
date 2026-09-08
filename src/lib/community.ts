@@ -60,12 +60,14 @@ export async function findOrCreateCategory(
     const maxSubSort = parentId
       ? await db.category.findFirst({ where: { countryId, parentId }, orderBy: { sortOrder: "desc" }, select: { sortOrder: true } })
       : null;
-    const created = await db.category.create({
-      data: {
+    const created = await db.$transaction(async (tx) => {
+      const canonical = await tx.categoryIdentity.upsert({ where: { slug }, create: { slug, name: name!, emoji }, update: {} });
+      return tx.category.create({ data: {
+        canonicalCategoryId: canonical.id,
         countryId, slug, name: name!, emoji, origin: "COMMUNITY", status,
         parentId,
         sortOrder: (parentId ? (maxSubSort?.sortOrder ?? 0) : (maxSort?.sortOrder ?? 0)) + 1,
-      },
+      } });
     });
     return { ok: true, category: { id: created.id, slug: created.slug, name: created.name, status: created.status } };
   }

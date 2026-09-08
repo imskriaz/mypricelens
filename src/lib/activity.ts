@@ -124,7 +124,7 @@ export async function getPublicActivity(
         ? `${currencySymbol}${change.oldPrice.toLocaleString()} → ${currencySymbol}${change.newPrice.toLocaleString()} per ${row.listing.product.unit}${row.inStock ? "" : " · out of stock"}`
         : `${currencySymbol}${row.price.toLocaleString()} per ${row.listing.product.unit}${row.inStock ? "" : " · out of stock"}`,
       href: `/${countrySlug}/marketplace/products/${row.listing.product.slug}`,
-      proofHref: change?.archiveUrl ?? (change?.screenshot ? `/api/proof/${change.id}` : null),
+      proofHref: change?.archiveUrl ?? change?.driveWebViewLink ?? (change?.screenshotPath || change?.screenshot ? `/api/proof/${change.id}` : null),
       emoji: row.listing.product.emoji,
       occurredAt: row.recordedAt,
       social: { comments: 0, reactions: { LIKE: 0, HELPFUL: 0, INSIGHTFUL: 0 }, viewerReactions: [] },

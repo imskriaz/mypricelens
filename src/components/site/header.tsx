@@ -580,6 +580,7 @@ export function Header({
   }, [megaPanel]);
 
   useEffect(() => {
+    const controller = new AbortController();
     const t = setTimeout(async () => {
       if (!q.trim()) {
         setSuggestions([]);
@@ -589,19 +590,26 @@ export function Header({
       }
       setLoading(true);
       try {
-        const res = await fetch(`/api/search?country=${c}&q=${encodeURIComponent(q)}`);
+        const res = await fetch(`/api/search?country=${c}&q=${encodeURIComponent(q)}`, { signal: controller.signal });
         const json = await res.json();
         setSuggestions(json.items ?? []);
         setActiveSuggestion(-1);
         setOpen(true);
-      } catch {
+      } catch (error) {
+        // A newer keystroke cancels this request; leave its state to the newer
+        // effect instead of briefly showing stale suggestions/loading.
+        if (controller.signal.aborted) return;
+        void error;
         setSuggestions([]);
         setActiveSuggestion(-1);
       } finally {
         setLoading(false);
       }
     }, 220);
-    return () => clearTimeout(t);
+    return () => {
+      clearTimeout(t);
+      controller.abort();
+    };
   }, [q, c]);
 
   useEffect(() => {

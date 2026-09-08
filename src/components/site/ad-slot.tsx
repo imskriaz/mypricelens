@@ -30,17 +30,19 @@ export function AdSlot({
   const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
+    const controller = new AbortController();
     let alive = true;
-    fetch(`/api/ads?placement=${encodeURIComponent(placement)}`)
+    fetch(`/api/ads?placement=${encodeURIComponent(placement)}`, { signal: controller.signal })
       .then((r) => (r.ok ? r.json() : null))
       .then((json) => {
         if (!alive) return;
         setAd(json?.ad ?? null);
         setLoaded(true);
       })
-      .catch(() => alive && setLoaded(true));
+      .catch(() => alive && !controller.signal.aborted && setLoaded(true));
     return () => {
       alive = false;
+      controller.abort();
     };
   }, [placement]);
 

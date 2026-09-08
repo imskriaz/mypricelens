@@ -48,7 +48,10 @@ const eslintConfig = [...nextCoreWebVitals, ...nextTypescript, {
     "no-useless-escape": "off",
   },
 }, {
-  ignores: ["node_modules/**", ".next/**", "out/**", "build/**", "next-env.d.ts", "skills"]
+  // Versioned production releases are generated outside the source tree so a
+  // live server can keep serving its current release during a build. They are
+  // compiled output and must never be linted as application source.
+  ignores: ["node_modules/**", ".next/**", ".next-releases/**", "out/**", "build/**", "next-env.d.ts", "skills"]
 }];
 
 export default eslintConfig;

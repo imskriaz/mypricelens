@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { requireAdmin } from "@/lib/auth";
-import { checkImageSrc } from "@/lib/images";
-import { invalidateMarketCache } from "@/lib/market";
+import { getAdminCountryIds, requireAdmin } from "@/lib/auth";
+import { enqueueImportJob } from "@/lib/import-queue";
 
 // GET /api/admin/images — image health summary
 export async function GET() {
@@ -10,8 +9,9 @@ export async function GET() {
   if (!user) {
     return NextResponse.json({ error: "Admin only" }, { status: 403 });
   }
+  const countryIds = await getAdminCountryIds(user);
   const rows = await db.product.findMany({
-    where: { imageUrl: { not: null } },
+    where: { imageUrl: { not: null }, ...(countryIds ? { countryId: { in: countryIds } } : {}) },
     select: { id: true, name: true, imageUrl: true, imageStatus: true, imageCheckedAt: true, imageSource: true },
   });
   return NextResponse.json({
@@ -23,8 +23,8 @@ export async function GET() {
   });
 }
 
-// POST /api/admin/images — re-check every product image URL (fresh, bypasses
-// the 24h cache) and update statuses. Bounded to keep the request fast.
+// POST /api/admin/images — queue checks on standalone import workers. The web
+// request never contacts provider URLs or performs importer writes itself.
 export async function POST(req: NextRequest) {
   const user = await requireAdmin();
   if (!user) {
@@ -37,30 +37,15 @@ export async function POST(req: NextRequest) {
     if (body && Number(body.limit) > 0) limit = Math.min(Number(body.limit), 120);
   } catch { /* default limit */ }
 
-  const rows = await db.product.findMany({
-    where: { imageUrl: { not: null } },
-    select: { id: true, name: true, imageUrl: true, imageStatus: true },
-    take: limit,
-    orderBy: { imageCheckedAt: "asc" }, // oldest checked first
-  });
-
-  let ok = 0;
-  let broken = 0;
-  const details: { name: string; status: string; reason: string }[] = [];
-  for (const row of rows) {
-    const check = await checkImageSrc(row.imageUrl!, { fresh: true });
-    const status = check.ok ? "OK" : "BROKEN";
-    if (check.ok) ok += 1;
-    else broken += 1;
-    await db.product.update({
-      where: { id: row.id },
-      data: { imageStatus: status, imageCheckedAt: new Date() },
-    });
-    if (details.length < 30) {
-      details.push({ name: row.name, status, reason: check.reason ?? "" });
-    }
+  const countryIds = await getAdminCountryIds(user);
+  const countries = await db.country.findMany({ where: countryIds ? { id: { in: countryIds } } : {}, select: { id: true, shops: { where: { status: "ACTIVE", adapterMode: "live" }, select: { id: true }, take: 1 } } });
+  const jobs: { id: string; countryId: string; status: string; deduplicated: boolean }[] = [];
+  for (const country of countries) {
+    const shopId = country.shops[0]?.id;
+    if (!shopId) continue;
+    const queued = await enqueueImportJob({ shopId, trigger: "MANUAL", operation: "IMAGE_AUDIT", payload: { countryId: country.id, limit } });
+    jobs.push({ id: queued.job.id, countryId: country.id, status: queued.job.status, deduplicated: queued.deduplicated });
   }
-
-  invalidateMarketCache();
-  return NextResponse.json({ checked: rows.length, ok, broken, details });
+  if (!jobs.length) return NextResponse.json({ error: "No active importer shop is available in your country scope" }, { status: 409 });
+  return NextResponse.json({ queued: true, checked: 0, ok: 0, broken: 0, details: [], jobs }, { status: 202 });
 }
