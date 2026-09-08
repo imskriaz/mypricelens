@@ -25,7 +25,9 @@ export function ActivityToolbar({ countrySlug, view, kind }: { countrySlug: stri
   };
   const filters = ALL_FILTERS.filter(([value]) => (VIEW_KINDS[view] ?? VIEW_KINDS.pulse).includes(value));
   const href = (nextView: string) => {
-    const keepKind = kind !== "all" && (VIEW_KINDS[nextView] ?? VIEW_KINDS.pulse).includes(kind);
+    // Article is a view-specific filter; leaving Articles should return to the
+    // unfiltered Pulse feed instead of carrying an article-only query state.
+    const keepKind = nextView !== "pulse" && kind !== "all" && (VIEW_KINDS[nextView] ?? VIEW_KINDS.pulse).includes(kind);
     return `/${countrySlug}/activity?view=${nextView}${keepKind ? `&kind=${encodeURIComponent(kind)}` : ""}`;
   };
 

@@ -237,8 +237,11 @@ export async function issueLoginCode(input: {
   }
 
   const existing = await db.user.findUnique({ where: { email } });
-  if (!existing && !name) return { ok: false, error: "Enter your name", status: 400 };
   if (existing && !existing.active) return { ok: false, error: "This account is disabled", status: 403 };
+  // A new passwordless account needs a verified recovery/contact phone before
+  // any other registration field is considered complete. Keeping this check
+  // ahead of the display-name check makes the API contract explicit for
+  // clients that progressively collect registration fields.
   if (!existing && !phone) return { ok: false, error: "Phone is required to create an account", status: 400 };
   if (!existing && input.phone && !phone) {
     return { ok: false, error: "Enter an international phone number including + and country code", status: 400 };

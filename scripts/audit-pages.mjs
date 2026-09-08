@@ -490,6 +490,10 @@ async function inspectHeaderAndActivity(browser) {
     providerId = provider.id;
     await signIn(context);
     await page.goto(`${baseUrl}/bd`, { waitUntil: "domcontentloaded" });
+    // Hydration attaches the hover handlers after the server HTML is visible;
+    // give the client shell a deterministic settling point before exercising
+    // pointer-driven mega menus.
+    await page.waitForTimeout(500);
     const mainNav = page.getByRole("navigation", { name: "Main" });
     const expected = {
       Trends: "/bd/trends/overview",
@@ -573,7 +577,7 @@ async function inspectHeaderAndActivity(browser) {
     if (!(await composer.getByRole("heading", { name: "Create a post" }).isVisible())) {
       finding("/bd/activity", "composer dialog is missing its Create a post heading");
     }
-    for (const tab of ["Update", "Shop / provider"]) {
+    for (const tab of ["Update", "Article"]) {
       if (!(await composer.getByRole("tab", { name: tab }).isVisible())) finding("/bd/activity", `composer is missing ${tab} tab`);
     }
     await page.keyboard.press("Escape");
