@@ -9,7 +9,7 @@ import { getCountry, getTrends, getPriceChanges } from "@/lib/market";
 import { db } from "@/lib/db";
 import { getSiteConfig } from "@/lib/config";
 import { fmtMoney, fmtDateFull } from "@/lib/format";
-import { CategoryTrendChart, IndexChart, ShopTrendChart } from "@/components/site/charts";
+import { LazyCategoryTrendChart, LazyIndexChart, LazyShopTrendChart } from "@/components/site/lazy-charts";
 import { SectionHeader, DeltaBadge, EmojiTile, Sparkline, StatTile, ShopDot } from "@/components/site/shared";
 import { ChangesFilters } from "@/components/site/changes-filters";
 import { cn } from "@/lib/utils";
@@ -266,7 +266,7 @@ export default async function TrendsPage({ params, searchParams }: Params) {
               />
             ) : null}
           </div>
-          <IndexChart series={data.marketIndex} height={220} />
+          <LazyIndexChart series={data.marketIndex} height={220} />
         </div>
       </section>
 
@@ -321,7 +321,7 @@ export default async function TrendsPage({ params, searchParams }: Params) {
         />
         <div className="grid min-w-0 gap-3 lg:grid-cols-[2fr_1fr]">
           <div className="min-w-0 rounded-xl border p-3">
-            <CategoryTrendChart categories={topCategories} height={230} />
+            <LazyCategoryTrendChart categories={topCategories} height={230} />
           </div>
           <div className="min-w-0 rounded-xl border p-3">
             <p className="mb-2 text-xs font-semibold text-muted-foreground">7-day change by category</p>
@@ -347,7 +347,7 @@ export default async function TrendsPage({ params, searchParams }: Params) {
           icon={<Store className="size-4.5 text-primary" />}
         />
         <div className="rounded-xl border p-3">
-          <ShopTrendChart shops={data.shopIndexes.map((s) => ({ name: s.name, color: s.color, series: s.series }))} height={240} />
+          <LazyShopTrendChart shops={data.shopIndexes.map((s) => ({ name: s.name, color: s.color, series: s.series }))} height={240} />
           <div className="mt-3 grid grid-cols-2 gap-2 border-t pt-3 sm:grid-cols-4">
             {data.shopIndexes.map((s) => (
               <Link key={s.slug} href={`/${c.slug}/community/shops`} className="rounded-lg bg-muted/40 p-2 hover:bg-accent">

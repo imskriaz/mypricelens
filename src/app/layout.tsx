@@ -1,7 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { DM_Mono, DM_Sans, Noto_Sans_Bengali } from "next/font/google";
 import "./globals.css";
-import { Toaster } from "@/components/ui/toaster";
 import { Providers } from "@/components/site/providers";
 import { DeferredGlobalWidgets } from "@/components/site/deferred-global-widgets";
 import { getCountries } from "@/lib/market";
@@ -86,7 +85,6 @@ export default async function RootLayout({
           defaultCountry={String(config["site.defaultCountry"] ?? "bd")}
           assistantEnabled={config["chat.enabled"] !== false}
         />
-        <Toaster />
       </body>
     </html>
   );

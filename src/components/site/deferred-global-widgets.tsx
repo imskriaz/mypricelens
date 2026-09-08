@@ -17,6 +17,10 @@ const PwaRegistrar = dynamic(() => import("./pwa-registrar").then((module) => mo
   ssr: false,
 });
 
+const Toaster = dynamic(() => import("@/components/ui/toaster").then((module) => module.Toaster), {
+  ssr: false,
+});
+
 type Props = {
   countries: { slug: string; currencySymbol: string; name: string }[];
   defaultCountry: string;
@@ -66,6 +70,7 @@ export function DeferredGlobalWidgets({ countries, defaultCountry, assistantEnab
             />
           ) : null}
           <PwaRegistrar />
+          <Toaster />
         </>
       ) : null}
     </>

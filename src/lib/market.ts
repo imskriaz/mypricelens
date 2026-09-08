@@ -16,7 +16,14 @@ export function invalidateMarketCache() {
   invalidateCachePrefix("trust:");
 }
 async function cached<T>(key: string, fn: () => Promise<T>, ttlMs = 30_000): Promise<T> {
-  const revision = await db.siteConfig.findUnique({ where: { key: "runtime.importRevision" }, select: { value: true } }).then((row) => row?.value ?? "0");
+  // The revision fence changes only when an importer or catalog mutation
+  // invalidates market data. Cache the fence briefly so a page render that
+  // asks for several market read models does not issue one config query per
+  // model. Explicit invalidation clears this entry immediately.
+  const revision = await sharedCache("market:revision", async () => (
+    db.siteConfig.findUnique({ where: { key: "runtime.importRevision" }, select: { value: true } })
+      .then((row) => row?.value ?? "0")
+  ), 1_000);
   return sharedCache(`market:${revision}:${key}`, fn, ttlMs);
 }
 
@@ -1336,6 +1343,10 @@ export type HomeData = {
 };
 
 export async function getHomeData(country: CountryRow, consensusWindow = 30): Promise<HomeData> {
+  return cached(`home:${country.id}:${consensusWindow}`, () => loadHomeData(country, consensusWindow), 30_000);
+}
+
+async function loadHomeData(country: CountryRow, consensusWindow = 30): Promise<HomeData> {
   const data = await loadCountryData(country.id);
   const axis = data.axis;
   const cards = data.products.filter((p) => p.status === "ACTIVE").map((p) => toCard(p, data, axis, consensusWindow, country.currencySymbol));
@@ -1544,6 +1555,10 @@ export type CategoryNode = {
 };
 
 export async function getCategoryTree(country: CountryRow): Promise<CategoryNode[]> {
+  return cached(`category-tree:${country.id}`, () => loadCategoryTree(country), 30_000);
+}
+
+async function loadCategoryTree(country: CountryRow): Promise<CategoryNode[]> {
   const data = await loadCountryData(country.id);
   const cats = await db.category.findMany({
     where: { countryId: country.id, status: "ACTIVE", parentId: null },
@@ -1620,6 +1635,10 @@ export type MegaMenuData = {
 };
 
 export async function getMegaMenuData(country: CountryRow): Promise<MegaMenuData> {
+  return cached(`mega:${country.id}`, () => loadMegaMenuData(country), 30_000);
+}
+
+async function loadMegaMenuData(country: CountryRow): Promise<MegaMenuData> {
   const [tree, home] = await Promise.all([getCategoryTree(country), getHomeData(country)]);
   const trending = home.trending.slice(0, 5).map((t) => ({
     slug: t.slug,

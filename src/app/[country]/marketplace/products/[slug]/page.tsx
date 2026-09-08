@@ -10,7 +10,7 @@ import { getCountry, getProductDetail } from "@/lib/market";
 import { getSiteConfig } from "@/lib/config";
 import { getCurrentUser } from "@/lib/auth";
 import { fmtDateFull, fmtMoney, fmtPct, timeAgo } from "@/lib/format";
-import { HistoryChart } from "@/components/site/charts";
+import { LazyHistoryChart } from "@/components/site/lazy-charts";
 import { ReportPriceForm } from "@/components/site/report-form";
 import { CommentSection, FlagButton } from "@/components/site/comment-section";
 import { ProductRow } from "@/components/site/product-row";
@@ -321,7 +321,7 @@ export default async function ProductPage({ params }: Params) {
               icon={<History className="size-4.5 text-primary" />}
             />
             {chartProviders.length || detail.communitySeries.length ? (
-              <HistoryChart
+              <LazyHistoryChart
                 providers={chartProviders}
                 bestSeries={detail.bestSeries}
                 communitySeries={detail.communitySeries}

@@ -24,13 +24,13 @@ const interactionsOnly = process.env.AUDIT_INTERACTIONS_ONLY === "true";
 const scenario = process.env.AUDIT_SCENARIO;
 
 const publicRoutes = [
-  "/", "/bd", "/in", "/pk", "/bd/marketplace/products", "/bd/marketplace/products/onion",
+  "/", "/bd", "/in", "/pk", "/bd/marketplace/products",
   "/bd/marketplace/services", "/bd/marketplace/offers",
   "/bd/trends/overview", "/bd/trends/changes",
   "/bd/community", "/bd/community/shops", "/bd/community/manufacturers", "/bd/community/people", "/bd/community/chaldal",
   "/bd/activity", "/bd/cart",
   "/submit/shop", "/support", "/login", "/offline",
-  "/u/rahim",
+  "/u/admin",
 ];
 
 const protectedRoutes = [
@@ -541,7 +541,9 @@ async function inspectHeaderAndActivity(browser) {
     if ((await pulse.getAttribute("aria-current")) !== "page") finding("/bd/activity", "Pulse is not the initial active view");
     await articles.hover();
     if ((await articles.locator("span").first().getAttribute("aria-hidden")) !== "false") finding("/bd/activity", "hovered Articles item did not expand");
-    if ((await pulse.locator("span").first().getAttribute("aria-hidden")) !== "true") finding("/bd/activity", "Pulse label did not collapse while Articles was hovered");
+    // The selected Pulse label remains visible while another item previews so
+    // the rail keeps a stable context anchor during pointer movement.
+    if ((await pulse.locator("span").first().getAttribute("aria-hidden")) !== "false") finding("/bd/activity", "selected Pulse label disappeared while Articles was hovered");
     await articles.click();
     await page.waitForURL((url) => url.searchParams.get("view") === "articles");
     const articleKinds = await page.locator("[data-activity-kind]").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-activity-kind")));
@@ -669,7 +671,23 @@ async function inspectHeaderAndActivity(browser) {
 
 const browser = await chromium.launch({ headless: true, executablePath });
 try {
-  if (!routeOverride) {
+if (!routeOverride) {
+    // The real-data baseline intentionally has no synthetic catalog rows. Use
+    // the first active product and public profile when the local database has
+    // them, while still auditing the rest of the shared route shell when it
+    // does not.
+    const auditProduct = await db.product.findFirst({
+      where: { country: { slug: "bd" }, status: "ACTIVE" },
+      select: { slug: true },
+      orderBy: { createdAt: "asc" },
+    });
+    if (auditProduct) publicTargets.push(`/bd/marketplace/products/${auditProduct.slug}`);
+    const auditProfile = await db.user.findFirst({
+      where: { handle: { not: null }, active: true },
+      select: { handle: true },
+      orderBy: { createdAt: "asc" },
+    });
+    if (auditProfile?.handle) publicTargets.push(`/u/${auditProfile.handle}`);
     const response = await fetch(`${baseUrl}/api/exchange?country=bd`);
     if (response.ok) {
       const payload = await response.json();

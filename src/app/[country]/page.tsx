@@ -11,7 +11,7 @@ import { makeT } from "@/lib/i18n";
 import { getLang } from "@/lib/i18n-server";
 import { fmtMoney, timeAgo } from "@/lib/format";
 import { ProductMiniCard } from "@/components/site/product-row";
-import { IndexChart } from "@/components/site/charts";
+import { LazyIndexChart } from "@/components/site/lazy-charts";
 import { SectionHeader, DeltaBadge, fmtPctSafe } from "@/components/site/shared";
 import { AdSlot } from "@/components/site/ad-slot";
 import { CountryFlag } from "@/components/site/country-flag";
@@ -223,7 +223,7 @@ export default async function CountryHome({ params }: Params) {
               <span className="text-xs font-semibold text-muted-foreground">Market index (30 days)</span>
               {data.marketChange7 != null ? <DeltaBadge pct={data.marketChange7} size="md" /> : null}
             </div>
-            <IndexChart series={data.marketIndex} height={168} />
+            <LazyIndexChart series={data.marketIndex} height={168} />
           </div>
           <div className="rounded-xl border p-3">
             <p className="mb-2 text-xs font-semibold text-muted-foreground">Category heat · 7 days</p>
