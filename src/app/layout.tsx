@@ -3,9 +3,7 @@ import { DM_Mono, DM_Sans, Noto_Sans_Bengali } from "next/font/google";
 import "./globals.css";
 import { Toaster } from "@/components/ui/toaster";
 import { Providers } from "@/components/site/providers";
-import { AuthModal } from "@/components/site/auth-modal";
-import { AiAssistant } from "@/components/site/ai-assistant";
-import { PwaRegistrar } from "@/components/site/pwa-registrar";
+import { DeferredGlobalWidgets } from "@/components/site/deferred-global-widgets";
 import { getCountries } from "@/lib/market";
 import { getSiteConfig } from "@/lib/config";
 import { getLang } from "@/lib/i18n-server";
@@ -83,13 +81,11 @@ export default async function RootLayout({
           Skip to main content
         </a>
         <Providers>{children}</Providers>
-        <AuthModal />
-        <AiAssistant
+        <DeferredGlobalWidgets
           countries={countries.map((c) => ({ slug: c.slug, currencySymbol: c.currencySymbol, name: c.name }))}
           defaultCountry={String(config["site.defaultCountry"] ?? "bd")}
-          enabled={config["chat.enabled"] !== false}
+          assistantEnabled={config["chat.enabled"] !== false}
         />
-        <PwaRegistrar />
         <Toaster />
       </body>
     </html>
