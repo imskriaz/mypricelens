@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { resolve, sep } from "node:path";
@@ -7,18 +7,30 @@ import { config } from "dotenv";
 import { requireLocalPostgresUrl } from "../src/lib/database-url.mjs";
 
 const workspace = process.cwd();
-config({ path: resolve(workspace, ".env.local"), override: true });
+// Deployment-provided values take precedence; .env.local supplies only values
+// the process manager did not set.
+config({ path: resolve(workspace, ".env.local"), override: false });
 process.env.DATABASE_URL = requireLocalPostgresUrl();
 
 process.env.PORT ||= "3012";
 process.env.HOSTNAME ||= "0.0.0.0";
 
 const releaseRoot = resolve(workspace, ".next-releases");
+const activeReleaseAtBoot = existsSync(resolve(releaseRoot, ".active-release"))
+  ? readFileSync(resolve(releaseRoot, ".active-release"), "utf8").trim()
+  : "";
 const releases = existsSync(releaseRoot)
-  ? readdirSync(releaseRoot, { withFileTypes: true }).filter((entry) => entry.isDirectory() && /^release-/.test(entry.name)).map((entry) => entry.name).sort().reverse()
+  ? readdirSync(releaseRoot, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && /^release-/.test(entry.name))
+      .map((entry) => entry.name)
+      // The active marker predates completion markers and is already a record
+      // of a successfully selected release. New candidates require the marker.
+      .filter((name) => name === activeReleaseAtBoot || existsSync(resolve(releaseRoot, name, ".release-complete")))
+      .sort().reverse()
   : [];
 const release = releases.find((name) => existsSync(resolve(releaseRoot, name, "standalone", "server.js")));
 const distDir = release ? `.next-releases/${release}` : ".next";
+process.env.PRICELENS_RELEASE_ID = release ?? "development";
 const server = resolve(workspace, distDir, "standalone", "server.js");
 if (!existsSync(server)) {
   throw new Error("Production server is missing; run npm run build first.");
@@ -49,9 +61,25 @@ if (internalSchedulerEnabled) {
 await import(pathToFileURL(server).href);
 
 if (release) {
+  const healthUrl = `http://127.0.0.1:${process.env.PORT}/api/health`;
+  let healthy = false;
+  const deadline = Date.now() + 20_000;
+  while (Date.now() < deadline) {
+    try {
+      const response = await fetch(healthUrl, { signal: AbortSignal.timeout(2_000) });
+      const status = await response.json().catch(() => null);
+      if (response.ok && status?.ok === true && status?.database === "ok" && status?.release === release) {
+        healthy = true;
+        break;
+      }
+    } catch { /* server may still be binding the port */ }
+    await new Promise((resolveWait) => setTimeout(resolveWait, 200));
+  }
+  if (!healthy) throw new Error(`Release ${release} did not pass its HTTP health check; it was not promoted.`);
+  const previousRelease = activeReleaseAtBoot;
   writeFileSync(resolve(releaseRoot, ".active-release"), `${release}\n`);
   for (const entry of readdirSync(releaseRoot, { withFileTypes: true })) {
-    if (!entry.isDirectory() || !/^release-[0-9-]+$/.test(entry.name) || entry.name === release) continue;
+    if (!entry.isDirectory() || !/^release-[0-9-]+$/.test(entry.name) || entry.name === release || entry.name === previousRelease) continue;
     const target = resolve(releaseRoot, entry.name);
     if (!target.startsWith(`${releaseRoot}${sep}`)) throw new Error("Release cleanup target escaped its root");
     rmSync(target, { recursive: true, force: true });

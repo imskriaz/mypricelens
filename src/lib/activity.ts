@@ -2,6 +2,10 @@ import { db } from "@/lib/db";
 import { publishedPriceCutoff, PUBLISHED_PRICE_SOURCES } from "@/lib/price-provenance";
 import { loadActivitySocial, publicActivityActor, visibleActivityActorWhere, type ActivitySocialSummary, type ActivityTargetType } from "@/lib/activity-social";
 
+const activityUserSelect = {
+  id: true, name: true, handle: true, avatarEmoji: true, active: true, profilePublic: true,
+} as const;
+
 export type PublicActivityItem = {
   id: string;
   kind: "price" | "report" | "comment" | "product" | "provider" | "service" | "offer" | "post" | "article";
@@ -28,8 +32,12 @@ export async function getPublicActivity(
   kinds?: PublicActivityItem["kind"][],
   focus?: { targetType: ActivityTargetType; targetId: string },
 ): Promise<PublicActivityItem[]> {
+  const needs = (targetType: ActivityTargetType, ...sourceKinds: PublicActivityItem["kind"][]) =>
+    (!focus || focus.targetType === targetType) && (!kinds || sourceKinds.some((kind) => kinds.includes(kind)));
+  // Keep the existing source limits and final filtering: pushing a focus ID or
+  // post subtype below `take` would change which older activities are returned.
   const [prices, reports, comments, products, providers, services, offers, posts, articles] = await Promise.all([
-    db.priceRecord.findMany({
+    needs("PRICE", "price") ? db.priceRecord.findMany({
       where: {
         source: { in: [...PUBLISHED_PRICE_SOURCES] },
         recordedAt: { gte: publishedPriceCutoff() },
@@ -41,47 +49,47 @@ export async function getPublicActivity(
         listing: { include: { product: true, shop: true } },
         changes: { orderBy: { createdAt: "desc" }, take: 1 },
       },
-    }),
-    db.userReport.findMany({
+    }) : [],
+    needs("REPORT", "report") ? db.userReport.findMany({
       where: { product: { countryId, status: "ACTIVE" }, user: { profilePublic: true, active: true } },
       orderBy: { createdAt: "desc" },
       take: limit,
-      include: { product: true, user: true, shop: true },
-    }),
-    db.comment.findMany({
+      include: { product: true, user: { select: activityUserSelect }, shop: true },
+    }) : [],
+    needs("COMMENT", "comment") ? db.comment.findMany({
       where: { status: "VISIBLE", product: { countryId, status: "ACTIVE" }, ...visibleActivityActorWhere },
       orderBy: { createdAt: "desc" },
       take: limit,
-      include: { product: true, user: true, actorShop: { include: { country: { select: { slug: true } } } }, actorProvider: { include: { country: { select: { slug: true } } } } },
-    }),
-    db.product.findMany({
+      include: { product: true, user: { select: activityUserSelect }, actorShop: { include: { country: { select: { slug: true } } } }, actorProvider: { include: { country: { select: { slug: true } } } } },
+    }) : [],
+    needs("PRODUCT", "product") ? db.product.findMany({
       where: { countryId, status: "ACTIVE" },
       orderBy: { createdAt: "desc" },
       take: limit,
-      include: { submitter: true },
-    }),
-    db.provider.findMany({
+      include: { submitter: { select: activityUserSelect } },
+    }) : [],
+    needs("PROVIDER", "provider") ? db.provider.findMany({
       where: { countryId, status: "ACTIVE" },
       orderBy: { createdAt: "desc" },
       take: limit,
-      include: { submitter: true },
-    }),
-    db.providerService.findMany({
+      include: { submitter: { select: activityUserSelect } },
+    }) : [],
+    needs("SERVICE", "service") ? db.providerService.findMany({
       where: {
         status: "ACTIVE",
         OR: [{ shop: { countryId, status: "ACTIVE" } }, { provider: { countryId, status: "ACTIVE" } }],
       },
       orderBy: { createdAt: "desc" },
       take: limit,
-      include: { owner: true, shop: true, provider: true },
-    }),
-    db.producerOffer.findMany({
+      include: { owner: { select: activityUserSelect }, shop: true, provider: true },
+    }) : [],
+    needs("OFFER", "offer") ? db.producerOffer.findMany({
       where: { countryId, producer: { active: true, profilePublic: true } },
       orderBy: { updatedAt: "desc" },
       take: limit,
-      include: { producer: true, product: true },
-    }),
-    db.communityPost.findMany({
+      include: { producer: { select: activityUserSelect }, product: true },
+    }) : [],
+    needs("POST", "post", "article") ? db.communityPost.findMany({
       where: {
         countryId,
         status: "VISIBLE",
@@ -94,14 +102,14 @@ export async function getPublicActivity(
       },
       orderBy: { createdAt: "desc" },
       take: limit,
-      include: { user: true, actorShop: { include: { country: { select: { slug: true } } } }, actorProvider: { include: { country: { select: { slug: true } } } } },
-    }),
-    db.harvestedArticle.findMany({
+      include: { user: { select: activityUserSelect }, actorShop: { include: { country: { select: { slug: true } } } }, actorProvider: { include: { country: { select: { slug: true } } } } },
+    }) : [],
+    needs("ARTICLE", "article") ? db.harvestedArticle.findMany({
       where: { status: "VISIBLE", source: { countryId, active: true } },
       orderBy: { publishedAt: "desc" },
       take: limit,
       include: { source: true },
-    }),
+    }) : [],
   ]);
 
   const profileHref = (user: { handle: string | null; profilePublic: boolean; active: boolean } | null) =>

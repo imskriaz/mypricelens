@@ -515,6 +515,9 @@ export function Header({
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [megaData, setMegaData] = useState<MegaMenu>(mega ?? null);
+  const [megaLoading, setMegaLoading] = useState(false);
+  const megaRequest = useRef<Promise<void> | null>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   const { setTheme, theme } = useTheme();
   const { items: cartItems } = useCart(activeCountry.slug);
@@ -525,6 +528,23 @@ export function Header({
   const activeActor = useSelectedActivityActor(c, activityActors);
   const selectSocialIdentity = useSocialIdentity((state) => state.select);
   const clearSocialIdentity = useSocialIdentity((state) => state.clear);
+
+  const loadMega = () => {
+    if (megaData || megaRequest.current) return megaRequest.current;
+    setMegaLoading(true);
+    const request = fetch(`/api/mega-menu?country=${encodeURIComponent(c)}`)
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Mega menu request failed");
+        setMegaData(await response.json() as NonNullable<MegaMenu>);
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        megaRequest.current = null;
+        setMegaLoading(false);
+      });
+    megaRequest.current = request;
+    return request;
+  };
 
   // mega menu state (desktop): hover + click, closes on navigation.
   // WHICH panel is open — every nav item is a mega trigger now.
@@ -552,6 +572,7 @@ export function Header({
   const openMegaNow = (panel: Panel) => {
     if (megaTimer.current) clearTimeout(megaTimer.current);
     setMegaPanel(panel);
+    void loadMega();
   };
   const cancelMegaClose = () => {
     if (megaTimer.current) {
@@ -665,14 +686,14 @@ export function Header({
   ];
 
   const panelBody = (panel: Panel) => {
-    if (!mega) return null;
+    if (!megaData) return <p className="p-5 text-center text-xs text-muted-foreground" role="status">Loading menu…</p>;
     switch (panel) {
-      case "trends": return <TrendsPanel country={c} mega={mega} t={t} />;
+      case "trends": return <TrendsPanel country={c} mega={megaData} t={t} />;
       case "marketplace": return (
-        <MarketplaceMegaPanel country={c} currencySymbol={activeCountry.currencySymbol ?? ""} mega={mega} />
+        <MarketplaceMegaPanel country={c} currencySymbol={activeCountry.currencySymbol ?? ""} mega={megaData} />
       );
-      case "community": return <ProvidersPanel country={c} mega={mega} t={t} />;
-      case "activity": return <ActivityPanel country={c} mega={mega} />;
+      case "community": return <ProvidersPanel country={c} mega={megaData} t={t} />;
+      case "activity": return <ActivityPanel country={c} mega={megaData} />;
     }
   };
 
@@ -810,9 +831,9 @@ export function Header({
               <div
                 key={n.href}
                 className="relative"
-                onMouseEnter={() => { cancelMegaClose(); setNavReveal(n.href); if (mega && n.panel) openMegaNow(n.panel); else setMegaPanel(null); }}
+                onMouseEnter={() => { cancelMegaClose(); setNavReveal(n.href); if (n.panel) openMegaNow(n.panel); else setMegaPanel(null); }}
                 onMouseLeave={closeMegaSoon}
-                onFocus={() => { cancelMegaClose(); setNavReveal(n.href); if (mega && n.panel) openMegaNow(n.panel); else setMegaPanel(null); }}
+                onFocus={() => { cancelMegaClose(); setNavReveal(n.href); if (n.panel) openMegaNow(n.panel); else setMegaPanel(null); }}
               >
                 <Link
                   href={n.href}
@@ -830,7 +851,7 @@ export function Header({
                   <span aria-hidden={!expanded} className={cn("overflow-hidden whitespace-nowrap transition-[max-width,margin,opacity]", expanded ? "ml-1.5 max-w-28 opacity-100" : "ml-0 max-w-0 opacity-0")}>{n.label}</span>
                   {n.panel && expanded ? <ChevronDown className={cn("ml-1 size-3 shrink-0 transition-transform", megaPanel === n.panel && "rotate-180")} /> : null}
                 </Link>
-                {mega && n.panel && megaPanel === n.panel ? (
+                {n.panel && megaPanel === n.panel ? (
                   <div
                     className={cn(
                       "fixed left-1/2 top-14 z-50 -translate-x-1/2 pt-2",
@@ -988,7 +1009,7 @@ export function Header({
         )}
 
         {/* mobile menu */}
-        <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
+        <Sheet open={menuOpen} onOpenChange={(nextOpen) => { setMenuOpen(nextOpen); if (nextOpen) void loadMega(); }}>
           <SheetTrigger asChild>
             <Button variant="ghost" size="icon" className="size-9 rounded-full lg:hidden" aria-label="Menu">
               {menuOpen ? <X className="size-4" /> : <Menu className="size-4" />}
@@ -1017,13 +1038,13 @@ export function Header({
             </nav>
 
             {/* category directory (mega tree, mobile version) */}
-            {mega ? (
+            {megaData ? (
               <div className="mt-4 border-t pt-3">
                 <p className="mb-1 flex items-center gap-1.5 px-3 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
                   <LayoutGrid className="size-3" /> Categories
                 </p>
                 <div className="flex flex-col gap-0.5">
-                  {mega.tree.map((cat) => (
+                  {megaData.tree.map((cat) => (
                     <details key={cat.slug} className="group rounded-lg px-1">
                       <summary className="flex cursor-pointer list-none items-center gap-2 rounded-lg px-2 py-2 text-[13px] font-semibold hover:bg-accent">
                         <span aria-hidden>{cat.emoji}</span>
@@ -1054,7 +1075,7 @@ export function Header({
                   ))}
                 </div>
               </div>
-            ) : null}
+            ) : megaLoading ? <p className="px-3 py-4 text-xs text-muted-foreground" role="status">Loading categories…</p> : null}
 
             <nav className="mt-3 flex flex-col gap-1 border-t pt-3" aria-label="Mobile account">
               <Link

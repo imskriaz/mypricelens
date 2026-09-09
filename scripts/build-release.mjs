@@ -30,6 +30,10 @@ const packageStep = spawnSync(process.execPath, [resolve(workspace, "scripts", "
 if (packageStep.error || packageStep.status !== 0) {
   throw new Error(`Standalone packaging failed in ${distDir}; the currently running release was not touched.`);
 }
+// Startup selects only fully packaged releases. Next writes server.js before
+// the standalone files and artifact checks are complete, so its presence alone
+// is not a safe promotion signal.
+writeFileSync(resolve(releaseRoot, ".release-complete"), `${releaseId}\n`);
 // Keep disk use bounded: one active release and one completed candidate are
 // sufficient for a no-downtime build. The startup script retires the old
 // active release after the candidate is selected.

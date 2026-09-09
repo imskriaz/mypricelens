@@ -13,6 +13,8 @@ type InstallPromptEvent = Event & {
   userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
 };
 
+const OFFLINE_WARM_MS = 6 * 60 * 60 * 1000;
+
 // navigator.onLine as an external store (SSR-safe, no setState-in-effect)
 const onlineSubscribe = (cb: () => void) => {
   window.addEventListener("online", cb);
@@ -38,7 +40,13 @@ export function PwaRegistrar() {
           const country = window.location.pathname.match(/^\/([a-z]{2})(?:\/|$)/)?.[1] ??
             window.localStorage.getItem("pricelens:last-country") ?? "bd";
           window.localStorage.setItem("pricelens:last-country", country);
-          registration.active?.postMessage({ type: "pricelens:warm-offline", country });
+          const warmKey = `pricelens:offline-warmed:${country}`;
+          const lastWarm = Number(window.localStorage.getItem(warmKey) ?? 0);
+          if (!Number.isFinite(lastWarm) || Date.now() - lastWarm >= OFFLINE_WARM_MS) {
+            const worker = registration.active ?? registration.waiting ?? registration.installing;
+            worker?.postMessage({ type: "pricelens:warm-offline", country });
+            window.localStorage.setItem(warmKey, String(Date.now()));
+          }
         })
         .catch(() => { /* dev quirk or unsupported — non-fatal */ });
     }

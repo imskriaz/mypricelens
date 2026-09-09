@@ -22,10 +22,12 @@ export function AiAssistant({
   countries,
   defaultCountry,
   enabled,
+  initiallyOpen = false,
 }: {
   countries: { slug: string; currencySymbol: string; name: string }[];
   defaultCountry: string;
   enabled: boolean;
+  initiallyOpen?: boolean;
 }) {
   const pathname = usePathname();
   const openUiModal = useUiModal((s) => s.openUiModal);
@@ -35,7 +37,7 @@ export function AiAssistant({
     countries.find((c) => c.slug === defaultCountry) ??
     countries[0] ?? { slug: "bd", currencySymbol: "৳", name: "Bangladesh" };
   const countrySlug = active.slug;
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(initiallyOpen);
   const [busy, setBusy] = useState(false);
   const [input, setInput] = useState("");
   const [contextLabel, setContextLabel] = useState<string | null>(null);
@@ -117,6 +119,8 @@ export function AiAssistant({
     <>
       {/* launcher */}
       <button
+        type="button"
+        autoFocus={initiallyOpen}
         onClick={() => setOpen((v) => !v)}
         aria-label={open ? "Close market assistant" : "Open market assistant"}
         className={cn(

@@ -6,7 +6,7 @@ import {
   ArrowUpRight, BadgeCheck, ChevronRight, ExternalLink, Eye, History, Info, MapPin, MousePointerClick,
   Route, Store, Users, Zap, Bot, MessageCircle, BadgePercent,
 } from "lucide-react";
-import { getCountry, getProductDetail } from "@/lib/market";
+import { getCountry, getProductDetail, getProductMetadataSummary } from "@/lib/market";
 import { getSiteConfig } from "@/lib/config";
 import { getCurrentUser } from "@/lib/auth";
 import { fmtDateFull, fmtMoney, fmtPct, timeAgo } from "@/lib/format";
@@ -32,15 +32,14 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const { country: slug, slug: productSlug } = await params;
   const country = await getCountry(slug);
   if (!country) return {};
-  const detail = await getProductDetail(country, productSlug);
-  if (!detail) return {};
-  const d = detail.product;
-  const best = detail.bestPrice;
+  const d = await getProductMetadataSummary(country.id, productSlug);
+  if (!d) return {};
+  const best = d.bestPrice;
   return {
     title: `${d.name} price — ${country.name}`,
     description:
-      `${d.name}${d.unit ? ` (${d.unit})` : ""} price in ${country.name}: ${best != null ? `best ${fmtMoney(best, country)} at ${detail.bestShop?.name}` : "community reports available"}. ` +
-      `${detail.providerCount} current shop price${detail.providerCount === 1 ? "" : "s"}, ${detail.reportCount} community price reports, 30-day history and trend.`,
+      `${d.name}${d.unit ? ` (${d.unit})` : ""} price in ${country.name}: ${best != null ? `best ${fmtMoney(best, country)} at ${d.bestShopName}` : "community reports available"}. ` +
+      `${d.providerCount} current shop price${d.providerCount === 1 ? "" : "s"}, ${d.reportCount} community price reports, 30-day history and trend.`,
     alternates: { canonical: `/${country.slug}/marketplace/products/${d.slug}` },
     openGraph: {
       title: `${d.name} — price & history (${country.flag} ${country.name})`,

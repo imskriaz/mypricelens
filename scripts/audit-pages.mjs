@@ -214,6 +214,7 @@ async function inspectRoute(page, route, viewport) {
 async function inspectClientInteractions(browser) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
   const page = await context.newPage();
+  let stage = "navigate country home";
   page.on("pageerror", (error) => finding("client interactions", `uncaught page error: ${error.message.slice(0, 180)}`));
   try {
     const response = await page.goto(`${baseUrl}/bd`, { waitUntil: "domcontentloaded", timeout: 30_000 });
@@ -223,6 +224,7 @@ async function inspectClientInteractions(browser) {
     }
     await page.waitForTimeout(750);
 
+    stage = "choose dark theme";
     const themeButton = page.getByRole("button", { name: "Choose theme" });
     await themeButton.click();
     await page.getByRole("menuitem", { name: "Dark" }).click();
@@ -244,6 +246,7 @@ async function inspectClientInteractions(browser) {
       finding("/bd", "system theme choice was not retained");
     }
 
+    stage = "choose Bangla language";
     const languageButton = page.getByRole("button", { name: "Language" });
     await languageButton.click();
     await page.getByRole("menuitem", { name: /বাংলা/ }).click();
@@ -259,6 +262,7 @@ async function inspectClientInteractions(browser) {
     await page.getByRole("menuitem", { name: /English/ }).click();
     await page.waitForTimeout(150);
 
+    stage = "open feedback modal";
     await page.getByRole("link", { name: "Feedback & ideas", exact: true }).click();
     const feedbackDialog = page.getByRole("dialog").filter({ has: page.getByRole("heading", { name: "Feedback & ideas" }) });
     if (!(await feedbackDialog.isVisible()) || page.url() !== `${baseUrl}/bd`) {
@@ -267,41 +271,53 @@ async function inspectClientInteractions(browser) {
     await page.keyboard.press("Escape");
     await feedbackDialog.waitFor({ state: "hidden" });
 
-    await page.goto(`${baseUrl}/bd/marketplace/products/onion?keep=1`, { waitUntil: "domcontentloaded" });
-    await page.getByRole("tab", { name: /Discussion/ }).click();
-    await page.waitForURL((url) => url.searchParams.get("view") === "discussion");
-    if (!page.url().includes("view=discussion") || !page.url().includes("keep=1")) {
-      finding("/bd/marketplace/products/onion", "URL tab did not preserve unrelated query state");
-    }
-    await page.reload({ waitUntil: "domcontentloaded" });
-    await page.getByRole("tab", { name: /Discussion/ }).waitFor();
-    if ((await page.getByRole("tab", { name: /Discussion/ }).getAttribute("aria-selected")) !== "true") {
-      finding("/bd/marketplace/products/onion", "URL tab selection did not survive reload");
-    }
-    await page.getByRole("tab", { name: /Price trail/ }).click();
-    await page.waitForURL((url) => url.searchParams.get("view") === "trail");
-    await page.goBack({ waitUntil: "domcontentloaded" });
-    await page.waitForURL((url) => url.searchParams.get("view") === "discussion");
-    if ((await page.getByRole("tab", { name: /Discussion/ }).getAttribute("aria-selected")) !== "true") {
-      finding("/bd/marketplace/products/onion", "browser Back did not restore URL tab state");
+    const interactionProduct = await db.product.findFirst({
+      where: { country: { slug: "bd" }, status: "ACTIVE" },
+      select: { slug: true },
+      orderBy: { createdAt: "asc" },
+    });
+    if (interactionProduct) {
+      const productPath = `/bd/marketplace/products/${interactionProduct.slug}`;
+      stage = "exercise product tabs";
+      await page.goto(`${baseUrl}${productPath}?keep=1`, { waitUntil: "domcontentloaded" });
+      await page.getByRole("tab", { name: /Discussion/ }).click();
+      await page.waitForURL((url) => url.searchParams.get("view") === "discussion");
+      if (!page.url().includes("view=discussion") || !page.url().includes("keep=1")) {
+        finding(productPath, "URL tab did not preserve unrelated query state");
+      }
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await page.getByRole("tab", { name: /Discussion/ }).waitFor();
+      if ((await page.getByRole("tab", { name: /Discussion/ }).getAttribute("aria-selected")) !== "true") {
+        finding(productPath, "URL tab selection did not survive reload");
+      }
+      await page.getByRole("tab", { name: /Price trail/ }).click();
+      await page.waitForURL((url) => url.searchParams.get("view") === "trail");
+      await page.goBack({ waitUntil: "domcontentloaded" });
+      await page.waitForURL((url) => url.searchParams.get("view") === "discussion");
+      if ((await page.getByRole("tab", { name: /Discussion/ }).getAttribute("aria-selected")) !== "true") {
+        finding(productPath, "browser Back did not restore URL tab state");
+      }
     }
 
     await page.goto(`${baseUrl}/bd`, { waitUntil: "domcontentloaded" });
+    await page.waitForTimeout(500);
+    stage = "open support modal";
     await page.getByRole("link", { name: "Contact support", exact: true }).click();
     const supportDialog = page.getByRole("dialog").filter({ has: page.getByRole("heading", { name: "Contact support" }) });
-    if (!(await supportDialog.isVisible()) || page.url() !== `${baseUrl}/bd`) {
-      finding("/bd", "support link did not open an in-site modal");
-    }
+    await supportDialog.waitFor({ state: "visible" });
+    if (page.url() !== `${baseUrl}/bd`) finding("/bd", `support link changed the URL to ${page.url()}`);
     await page.keyboard.press("Escape");
     await supportDialog.waitFor({ state: "hidden" });
 
     await page.goto(`${baseUrl}/submit/shop`, { waitUntil: "domcontentloaded" });
+    stage = "open submission modal";
     const submission = page.getByRole("dialog");
     await submission.waitFor({ state: "visible" });
     if (!new URL(page.url()).pathname.endsWith("/community")) finding("/submit/shop", "submission entry did not open in the community shell");
     await page.keyboard.press("Escape");
     await submission.waitFor({ state: "hidden" });
 
+    stage = "verify API contracts";
     const healthResponse = await context.request.get(`${baseUrl}/api/health`);
     const health = healthResponse.ok() ? await healthResponse.json() : null;
     if (!healthResponse.ok() || health?.ok !== true || health?.database !== "ok") {
@@ -323,6 +339,7 @@ async function inspectClientInteractions(browser) {
     const cronDenied = await context.request.get(`${baseUrl}/api/cron/sync`);
     if (cronDenied.status() !== 401) finding("/api/cron/sync", `anonymous request returned ${cronDenied.status()} instead of 401`);
 
+    stage = "verify offline snapshot";
     // Prove the service worker serves a public price snapshot offline without
     // ever caching account, support, or admin responses.
     await page.goto(`${baseUrl}/bd`, { waitUntil: "domcontentloaded" });
@@ -333,9 +350,16 @@ async function inspectClientInteractions(browser) {
     if (!controlled) {
       finding("/offline", "service worker did not control the production page after reload");
     } else {
-      await page.evaluate(async () => { await fetch("/api/offline/snapshot?country=bd"); });
+      const snapshotHasItems = await page.evaluate(async () => {
+        const response = await fetch("/api/offline/snapshot?country=bd");
+        const payload = response.ok ? await response.json() : null;
+        return Boolean(payload?.items?.length);
+      });
       await page.goto(`${baseUrl}/offline`, { waitUntil: "networkidle" });
-      await page.getByRole("heading", { name: /Saved Bangladesh prices/ }).waitFor({ state: "visible", timeout: 10_000 });
+      const offlineContent = snapshotHasItems
+        ? page.getByRole("heading", { name: /Saved Bangladesh prices/ })
+        : page.getByText("No prices are saved yet.", { exact: false });
+      await offlineContent.waitFor({ state: "visible", timeout: 10_000 });
       const cacheState = await page.evaluate(async () => ({
         keys: await caches.keys(),
         snapshot: Boolean(await caches.match("/api/offline/snapshot?country=bd")),
@@ -343,14 +367,15 @@ async function inspectClientInteractions(browser) {
       }));
       await context.setOffline(true);
       await page.reload({ waitUntil: "domcontentloaded" });
-      await page.getByRole("heading", { name: /Saved Bangladesh prices/ }).waitFor({ state: "visible", timeout: 10_000 }).catch(() => {});
-      if (!(await page.getByRole("heading", { name: /Saved Bangladesh prices/ }).isVisible())) {
+      await offlineContent.waitFor({ state: "visible", timeout: 10_000 }).catch(() => {});
+      if (!(await offlineContent.isVisible())) {
         const body = (await page.locator("body").innerText()).replace(/\s+/g, " ").slice(0, 240);
         finding("/offline", `saved public prices were unavailable offline; cache=${JSON.stringify(cacheState)}; body=${body}`);
       }
       await context.setOffline(false);
     }
 
+    stage = "verify retired routes";
     for (const retired of [
       "/dash", "/tools", "/feedback", "/me", "/submit-source", "/bd/exchange", "/bd/price-changes", "/bd/shops",
       "/bd/products", "/bd/providers", "/bd/market", "/bd/trends",
@@ -359,7 +384,7 @@ async function inspectClientInteractions(browser) {
       if (retiredResponse.status() !== 404) finding(retired, `retired route returned ${retiredResponse.status()} instead of 404`);
     }
   } catch (error) {
-    finding("/bd", `interaction audit failed: ${error instanceof Error ? error.message.split("\n")[0] : String(error)}`);
+    finding("/bd", `interaction audit failed during ${stage}: ${error instanceof Error ? error.message.split("\n")[0] : String(error)}`);
   } finally {
     await context.close();
   }

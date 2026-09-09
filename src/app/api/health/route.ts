@@ -8,6 +8,7 @@ export async function GET() {
       ok: true,
       service: "pricelens-api",
       database: "ok",
+      release: process.env.PRICELENS_RELEASE_ID ?? null,
       timestamp: new Date().toISOString(),
     });
   } catch {

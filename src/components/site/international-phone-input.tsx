@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import intlTelInput, { type Iti } from "intl-tel-input";
+import "./international-phone-input.css";
 import { cn } from "@/lib/utils";
 
 type InternationalPhoneInputProps = {

@@ -32,6 +32,7 @@
     "audit:email-otp": "tsx scripts/audit-email-otp.ts",
     "audit:provenance": "tsx scripts/audit-provenance.ts",
     "audit:activity-social": "tsx scripts/audit-activity-social.ts",
+    "audit:activity-queries": "tsx scripts/audit-activity-queries.ts",
     "audit:articles": "tsx scripts/audit-articles.ts",
     "audit:seed": "tsx scripts/audit-seed.ts",
     "audit:artifact": "node scripts/audit-artifact.mjs",

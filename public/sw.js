@@ -9,13 +9,23 @@
  *
  * Dev-server friendliness: HMR/websocket paths are skipped entirely.
  */
-const VERSION = "pricelens-v4";
+const VERSION = "pricelens-v5";
 const SHELL = `${VERSION}-shell`;
 const PAGES = `${VERSION}-pages`;
 const DATA = `${VERSION}-data`;
 const ASSETS = `${VERSION}-assets`;
 
 const PRECACHE = ["/offline", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/logo.svg"];
+const CACHE_LIMITS = new Map([[PAGES, 40], [DATA, 30], [ASSETS, 100]]);
+
+async function putBounded(cacheName, request, response) {
+  const cache = await caches.open(cacheName);
+  await cache.put(request, response);
+  const limit = CACHE_LIMITS.get(cacheName);
+  if (!limit) return;
+  const keys = await cache.keys();
+  await Promise.all(keys.slice(0, Math.max(0, keys.length - limit)).map((key) => cache.delete(key)));
+}
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -68,7 +78,7 @@ self.addEventListener("fetch", (event) => {
           // Never copy those responses into the shared browser cache.
           if (res.ok && !/(?:private|no-store)/i.test(policy) && !res.headers.has("set-cookie")) {
             const copy = res.clone();
-            caches.open(PAGES).then((cache) => cache.put(req, copy)).catch(() => {});
+            putBounded(PAGES, req, copy).catch(() => {});
           }
           return res;
         })
@@ -91,7 +101,9 @@ self.addEventListener("fetch", (event) => {
         const refresh = fetch(req)
           .then((res) => {
             const policy = res.headers.get("cache-control") ?? "";
-            if (res.ok && !/(?:private|no-store)/i.test(policy) && !res.headers.has("set-cookie")) cache.put(req, res.clone());
+            if (res.ok && !/(?:private|no-store)/i.test(policy) && !res.headers.has("set-cookie")) {
+              putBounded(DATA, req, res.clone()).catch(() => {});
+            }
             return res;
           })
           .catch(() => null);
@@ -109,7 +121,7 @@ self.addEventListener("fetch", (event) => {
         if (hit) return hit;
         try {
           const res = await fetch(req);
-          if (res.ok) cache.put(req, res.clone());
+          if (res.ok) putBounded(ASSETS, req, res.clone()).catch(() => {});
           return res;
         } catch {
           return new Response("", { status: 504 });
@@ -129,7 +141,7 @@ self.addEventListener("message", (event) => {
     const request = new Request(new URL(`/api/offline/snapshot?country=${event.data.country}`, self.location.origin));
     event.waitUntil(
       fetch(request)
-        .then((response) => response.ok ? caches.open(DATA).then((cache) => cache.put(request, response)) : undefined)
+        .then((response) => response.ok ? putBounded(DATA, request, response) : undefined)
         .catch(() => undefined)
     );
   }

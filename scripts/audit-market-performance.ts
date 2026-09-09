@@ -62,6 +62,9 @@ function load(source: string) {
     categoryMeta: { findFirst: async () => null },
   };
   const mocks: Record<string, unknown> = {
+    // This audit runs outside a server render and measures aggregation, not
+    // React's request-scoped memoization (which is inactive in that context).
+    react: { cache: (fn: unknown) => fn },
     "./db": { db },
     "./format": { dayKey, addDays: (date: Date, days: number) => new Date(date.getTime() + days * 86400000) },
     "./cache": { cache: async (_key: string, fn: () => Promise<unknown>) => fn(), invalidateCachePrefix: () => {} },

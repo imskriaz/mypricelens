@@ -1,6 +1,7 @@
 // Email/phone OTP and password authentication with DB-backed sessions.
 import { randomBytes, randomInt, createHash, createHmac, timingSafeEqual } from "crypto";
 import { cookies, headers } from "next/headers";
+import { cache } from "react";
 import { db } from "./db";
 import { sendEmail } from "./email";
 import { isLocalAccountEmail } from "./local-account";
@@ -149,7 +150,8 @@ async function uniqueHandle(name: string): Promise<string> {
   return `${base}${Date.now().toString(36).slice(-4)}`;
 }
 
-export async function getCurrentUser(): Promise<SessionUser | null> {
+// React's cache lasts for one server render; sessions are never shared across requests.
+export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
   const token = await getRequestSessionToken();
   if (!token) return null;
   const session = await db.session.findUnique({
@@ -163,7 +165,7 @@ export async function getCurrentUser(): Promise<SessionUser | null> {
   }
   if (!session.user.active) return null;
   return toSessionUser(session.user);
-}
+});
 
 export async function requireAdmin(): Promise<SessionUser | null> {
   const user = await getCurrentUser();

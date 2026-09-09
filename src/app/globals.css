@@ -1,5 +1,4 @@
 @import "tailwindcss";
-@import "intl-tel-input/styles";
 @import "tw-animate-css";
 
 @custom-variant dark (&:is(.dark *));
@@ -208,31 +207,4 @@
   .pl-lift:hover {
     transform: none;
   }
-}
-
-/* Shared country-aware phone field used by sign-in and registration. */
-.pl-intl-phone,
-.pl-intl-phone.iti {
-  width: 100%;
-  --iti-border-color: var(--border);
-  --iti-dialcode-color: var(--muted-foreground);
-  --iti-dropdown-bg: var(--popover);
-  --iti-hover-color: var(--accent);
-  --iti-arrow-color: var(--muted-foreground);
-  --iti-search-icon-color: var(--muted-foreground);
-}
-
-.iti__dropdown-content {
-  color: var(--popover-foreground);
-  border-color: var(--border);
-  box-shadow: 0 10px 30px color-mix(in oklab, var(--foreground) 18%, transparent);
-}
-
-.iti__search-input {
-  color: var(--foreground);
-  background: var(--background);
-}
-
-.iti__country.iti__highlight {
-  color: var(--accent-foreground);
 }

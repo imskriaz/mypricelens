@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { enqueueImportJob } from "@/lib/import-queue";
 import { timingSafeEqual } from "node:crypto";
 import { isWithinScheduleWindow } from "@/lib/harvest/core/schedule";
+import { DEFAULT_ARTICLE_FEEDS, getSiteConfig } from "@/lib/config";
 
 let running = false;
 
@@ -10,6 +11,26 @@ function sameSecret(supplied: string, configured: string): boolean {
   const left = Buffer.from(supplied);
   const right = Buffer.from(configured);
   return left.length === right.length && timingSafeEqual(left, right);
+}
+
+function articleSchedules(value: unknown): { country: string; url: string; intervalHours: number }[] {
+  let parsed: unknown;
+  try { parsed = JSON.parse(String(value ?? "")); } catch { parsed = null; }
+  const rows = Array.isArray(parsed) ? parsed : DEFAULT_ARTICLE_FEEDS;
+  return rows.flatMap((raw) => {
+    if (!raw || typeof raw !== "object") return [];
+    const record = raw as Record<string, unknown>;
+    const country = String(record.country ?? "").trim().toLowerCase();
+    let url: string;
+    try {
+      const parsedUrl = new URL(String(record.url ?? "").trim());
+      if (!/^https?:$/.test(parsedUrl.protocol)) return [];
+      url = parsedUrl.toString();
+    } catch { return []; }
+    const interval = Number(record.intervalHours);
+    const intervalHours = Number.isFinite(interval) ? Math.min(168, Math.max(1, Math.round(interval))) : 6;
+    return country ? [{ country, url, intervalHours }] : [];
+  });
 }
 
 // Scheduler entrypoint for a platform cron (or an external worker). It runs
@@ -75,10 +96,27 @@ export async function GET(req: NextRequest) {
       }
     }));
 
-    // Article feeds share the durable worker queue; the worker itself checks
-    // per-feed due times and preserves the last trusted rows on failures.
+    // Avoid creating a durable no-op job on every scheduler tick. The worker
+    // remains the authority for fetching/upserting; this is only a cheap due
+    // check over configured and already-known sources.
     const articleCoordinator = coordinator;
-    const articleJob = articleCoordinator
+    const articleConfig = await getSiteConfig();
+    const configuredFeeds = articleSchedules(articleConfig["articles.feedSources"]);
+    const knownArticleSources = articleConfig["articles.autoHarvestEnabled"] === true && configuredFeeds.length
+      ? await db.articleSource.findMany({
+          where: {
+            active: true,
+            feedUrl: { in: configuredFeeds.map((feed) => feed.url) },
+            country: { slug: { in: [...new Set(configuredFeeds.map((feed) => feed.country))] } },
+          },
+          select: { feedUrl: true, lastFetchedAt: true, country: { select: { slug: true } } },
+        })
+      : [];
+    const articleDue = articleConfig["articles.autoHarvestEnabled"] === true && configuredFeeds.some((feed) => {
+      const source = knownArticleSources.find((row) => row.country.slug === feed.country && row.feedUrl === feed.url);
+      return !source?.lastFetchedAt || now.getTime() - source.lastFetchedAt.getTime() >= feed.intervalHours * 3_600_000;
+    });
+    const articleJob = articleCoordinator && articleDue
       ? await enqueueImportJob({ shopId: articleCoordinator.id, trigger: "SCHEDULED", operation: "ARTICLE_HARVEST", payload: { force: false }, priority: 10 }).catch(() => null)
       : null;
 

@@ -2,10 +2,11 @@
 // Provider snapshots (auto) and community reports (user) are computed and
 // returned SEPARATELY. They are never merged into one number.
 import { db } from "./db";
+import { cache as requestCache } from "react";
 import { addDays, dayKey } from "./format";
 import { cache as sharedCache, invalidateCachePrefix } from "./cache";
 import { fmtUnitPrice } from "./units";
-import { isPublishedPriceFresh, PUBLISHED_PRICE_SOURCES } from "./price-provenance";
+import { isPublishedPriceFresh, publishedPriceCutoff, PUBLISHED_PRICE_SOURCES } from "./price-provenance";
 
 // ---------------------------------------------------------------------------
 // Cache (30s TTL, invalidated on writes)
@@ -776,12 +777,79 @@ export type ProductDetail = {
   }[];
 };
 
+export type ProductMetadataSummary = {
+  slug: string;
+  name: string;
+  unit: string;
+  description: string | null;
+  bestPrice: number | null;
+  bestShopName: string | null;
+  providerCount: number;
+  reportCount: number;
+};
+
+/** Small metadata projection that avoids building a country's full market model. */
+export const getProductMetadataSummary = requestCache(async (
+  countryId: string,
+  slug: string,
+): Promise<ProductMetadataSummary | null> => {
+  const reportSince = addDays(new Date(), -35);
+  const product = await db.product.findFirst({
+    where: { countryId, slug, status: { not: "HIDDEN" } },
+    select: {
+      slug: true, name: true, unit: true, description: true,
+      listings: {
+        where: { status: "ACTIVE", shop: { status: "ACTIVE" } },
+        select: {
+          shop: { select: { name: true } },
+          priceRecords: {
+            where: { source: { in: [...PUBLISHED_PRICE_SOURCES] }, recordedAt: { gte: publishedPriceCutoff() } },
+            orderBy: { recordedAt: "desc" },
+            take: 1,
+            select: { price: true, inStock: true },
+          },
+        },
+      },
+      _count: { select: { reports: { where: { createdAt: { gte: reportSince } } } } },
+    },
+  });
+  if (!product) return null;
+  const current = product.listings.flatMap((listing) => listing.priceRecords.map((record) => ({ ...record, shopName: listing.shop.name })));
+  const available = current.filter((record) => record.inStock).sort((a, b) => a.price - b.price);
+  return {
+    slug: product.slug,
+    name: product.name,
+    unit: product.unit,
+    description: product.description,
+    bestPrice: available[0]?.price ?? null,
+    bestShopName: available[0]?.shopName ?? null,
+    providerCount: current.length,
+    reportCount: product._count.reports,
+  };
+});
+
 export async function getProductDetail(
   country: CountryRow,
   slug: string,
   consensusWindow = 30,
   viewerId?: string
 ): Promise<ProductDetail | null> {
+  const detail = await getPublicProductDetail(country, slug, consensusWindow);
+  if (!detail || !viewerId) return detail;
+  const viewerFav = await db.favorite.findUnique({
+    where: { userId_productId: { userId: viewerId, productId: detail.product.id } },
+    select: { targetPrice: true },
+  });
+  return { ...detail, isWatched: Boolean(viewerFav), viewerTarget: viewerFav?.targetPrice ?? null };
+}
+
+// getCountry supplies the shared country object to metadata and page rendering.
+// Memoize only public detail for that render; viewer state stays outside it.
+const getPublicProductDetail = requestCache(async (
+  country: CountryRow,
+  slug: string,
+  consensusWindow: number,
+): Promise<ProductDetail | null> => {
   const data = await loadCountryData(country.id);
   const product = data.products.find((p) => p.slug === slug && p.status !== "HIDDEN");
   if (!product) return null;
@@ -860,18 +928,10 @@ export async function getProductDetail(
     : null;
 
   // impression matrix + watch state
-  const [metricRow, watchers, viewerFav] = await Promise.all([
+  const [metricRow, watchers] = await Promise.all([
     db.productMetric.findUnique({ where: { productId: product.id } }),
     db.favorite.count({ where: { productId: product.id } }),
-    viewerId
-      ? db.favorite.findUnique({
-          where: { userId_productId: { userId: viewerId, productId: product.id } },
-          select: { targetPrice: true },
-        })
-      : null,
   ]);
-  const isWatched = Boolean(viewerFav);
-  const viewerTarget = viewerFav?.targetPrice ?? null;
 
   // price trail — every sync price CHANGE + every community report (transparency):
   // shows exactly how the price reached today's number, with backlinks to sources.
@@ -963,8 +1023,15 @@ export async function getProductDetail(
       select: { id: true, slug: true, country: { select: { id: true, slug: true, name: true, flag: true, currency: true, currencySymbol: true, active: true } } },
       orderBy: { country: { sortOrder: "asc" } },
     });
-    for (const variant of variants.filter((entry) => entry.country.active)) {
-      const variantData = variant.country.id === country.id ? data : await loadCountryData(variant.country.id);
+    const activeVariants = variants.filter((entry) => entry.country.active);
+    const countryData = new Map(await Promise.all(
+      [...new Set(activeVariants.map((entry) => entry.country.id))].map(async (countryId) => [
+        countryId,
+        countryId === country.id ? data : await loadCountryData(countryId),
+      ] as const),
+    ));
+    for (const variant of activeVariants) {
+      const variantData = countryData.get(variant.country.id)!;
       const aggregate = variantData.products.find((entry) => entry.id === variant.id);
       if (!aggregate) continue;
       const card = toCard(aggregate, variantData, variantData.axis, consensusWindow, variant.country.currencySymbol);
@@ -1029,13 +1096,13 @@ export async function getProductDetail(
     reportCount: productReports.length,
     metrics: metricRow ? { views: metricRow.views, linkOpens: metricRow.linkOpens } : null,
     watchers,
-    isWatched,
-    viewerTarget,
+    isWatched: false,
+    viewerTarget: null,
     trace: traceLimited,
     meta,
     countryComparisons,
   };
-}
+});
 
 // ---------------------------------------------------------------------------
 // Price changes (date-wise)

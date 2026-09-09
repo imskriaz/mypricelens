@@ -16,6 +16,7 @@ const dmMono = DM_Mono({
   variable: "--font-dm-mono",
   weight: ["400", "500"],
   subsets: ["latin"],
+  preload: false,
 });
 
 const notoSansBengali = Noto_Sans_Bengali({
