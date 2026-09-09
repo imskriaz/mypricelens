@@ -198,7 +198,7 @@ export function SourcesTable({
             siteName: "",
             siteUrl: "https://",
             providerType: "SHOP",
-            siteCategory: "grocery",
+            siteCategory: "market",
             submitterName: "",
             submitterEmail: "",
             submitterPhone: "",

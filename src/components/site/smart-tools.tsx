@@ -46,10 +46,10 @@ type Estimate = {
   notFound: string[];
 };
 type CostSummary = {
-  months: { key: string; label: string; total: number; groceries: number }[];
+  months: { key: string; label: string; total: number; market: number }[];
   thisMonth: number;
   lastMonth: number;
-  avgGroceriesPerMonth: number;
+  avgMarketPerMonth: number;
   categoryTotals: { category: string; total: number }[];
   entries: { id: string; date: string; label: string; amount: number; category: string; note: string | null }[];
 } | null;
@@ -335,7 +335,7 @@ function BudgetCalculator({
         </h2>
         <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
           Add what you regularly buy. Qty = units per trip · Trips/month = how often.
-          {costSummary ? ` Your market average: ${fmtMoney(costSummary.avgGroceriesPerMonth, { currencySymbol })}/month.` : ""}
+          {costSummary ? ` Your market average: ${fmtMoney(costSummary.avgMarketPerMonth, { currencySymbol })}/month.` : ""}
         </p>
 
         {/* add item search */}
@@ -513,7 +513,7 @@ function BudgetCalculator({
 // Personal cost tracker
 // ---------------------------------------------------------------------------
 const CATEGORIES = [
-  { value: "groceries", label: "🛒 Market" },
+  { value: "market", label: "🛒 Market" },
   { value: "utilities", label: "💡 Utilities" },
   { value: "transport", label: "🚲 Transport" },
   { value: "other", label: "📦 Other" },
@@ -536,7 +536,7 @@ function CostTracker({
   const [pendingRemoval, setPendingRemoval] = useState<NonNullable<CostSummary>["entries"][number] | null>(null);
   const [removing, setRemoving] = useState(false);
   const today = new Date().toISOString().slice(0, 10);
-  const [form, setForm] = useState({ date: today, label: "", amount: "", category: "groceries", note: "" });
+  const [form, setForm] = useState({ date: today, label: "", amount: "", category: "market", note: "" });
 
   const add = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -559,7 +559,7 @@ function CostTracker({
           months: json.months,
           thisMonth: json.thisMonth,
           lastMonth: json.lastMonth,
-          avgGroceriesPerMonth: json.avgGroceriesPerMonth,
+          avgMarketPerMonth: json.avgMarketPerMonth,
           categoryTotals: json.categoryTotals,
           entries: json.entries,
         });
@@ -583,7 +583,7 @@ function CostTracker({
         months: json.months,
         thisMonth: json.thisMonth,
         lastMonth: json.lastMonth,
-        avgGroceriesPerMonth: json.avgGroceriesPerMonth,
+        avgMarketPerMonth: json.avgMarketPerMonth,
         categoryTotals: json.categoryTotals,
         entries: json.entries,
       });
@@ -660,7 +660,7 @@ function CostTracker({
               <p className="mt-0.5 text-[10px] font-medium text-muted-foreground">month over month</p>
             </div>
             <div className="rounded-xl border bg-card px-3 py-2.5 text-center">
-              <p className="text-[15px] font-bold tabular-nums">{fmtMoney(summary.avgGroceriesPerMonth, { currencySymbol })}</p>
+              <p className="text-[15px] font-bold tabular-nums">{fmtMoney(summary.avgMarketPerMonth, { currencySymbol })}</p>
               <p className="mt-0.5 text-[10px] font-medium text-muted-foreground">avg market / mo</p>
             </div>
           </div>

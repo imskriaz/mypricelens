@@ -15,9 +15,9 @@ const countries = [
 ] as const;
 const retiredKeys = ["dmart-ready-india", "starquik-india", "freshtohome-india", "kathmandu-organics-nepal", "thulo-nepal", "carrefour-pakistan", "grocerapp-pakistan", "bazaar-pakistan", "daraz-srilanka", "spar-srilanka"];
 const bangladeshShops = [
-  { key: "bd-daraz", slug: "daraz-mart", name: "Daraz Mart", tagline: "Daraz online grocery mart", website: "https://www.daraz.com.bd/dmart/", color: "#F57224", adapterKey: "daraz", interval: 12 },
+  { key: "bd-daraz", slug: "daraz-mart", name: "Daraz Mart", tagline: "Daraz online market", website: "https://www.daraz.com.bd/dmart/", color: "#F57224", adapterKey: "daraz", interval: 12 },
   { key: "bd-shwapno", slug: "shwapno", name: "Shwapno", tagline: "Daily bazar online", website: "https://www.shwapno.com/", color: "#E4322B", adapterKey: "shwapno", interval: 24 },
-  { key: "bd-chaldal", slug: "chaldal", name: "Chaldal", tagline: "Grocery delivered in an hour", website: "https://chaldal.com/", color: "#6BAF3F", adapterKey: "chaldal", interval: 24 },
+  { key: "bd-chaldal", slug: "chaldal", name: "Chaldal", tagline: "Market essentials delivered in an hour", website: "https://chaldal.com/", color: "#6BAF3F", adapterKey: "chaldal", interval: 24 },
   { key: "bd-othoba", slug: "othoba", name: "Othoba", tagline: "PRAN-RFL group online shop", website: "https://othoba.com/food-grocery", color: "#9B5DE5", adapterKey: "othoba", interval: 24 },
   { key: "bd-meena", slug: "meena-bazar", name: "Meena Bazar", tagline: "Neighbourhood supermarket online", website: "https://meenabazaronline.com/", color: "#14B8A6", adapterKey: "meena", interval: 24 },
 ] as const;
@@ -28,7 +28,7 @@ async function main() {
     const row = await db.country.upsert({ where: { slug: country.slug }, create: { ...country, active: true, isDefault: country.slug === "bd" }, update: { ...country, active: true, ...(country.slug === "bd" ? { isDefault: true } : {}) } });
     countryIds.set(country.slug, row.id);
   }
-  await db.categoryIdentity.upsert({ where: { slug: "uncategorized" }, create: { slug: "uncategorized", name: "Other grocery", emoji: "📦", sortOrder: 99 }, update: { name: "Other grocery", emoji: "📦" } });
+  await db.categoryIdentity.upsert({ where: { slug: "uncategorized" }, create: { slug: "uncategorized", name: "Other market item", emoji: "📦", sortOrder: 99 }, update: { name: "Other market item", emoji: "📦" } });
   const identityRows = await db.categoryIdentity.findMany({ orderBy: { sortOrder: "asc" } });
   for (const countryId of countryIds.values()) {
     for (const identity of identityRows) {
@@ -53,7 +53,7 @@ async function main() {
   for (const shop of bangladeshShops) {
     await db.shop.upsert({
       where: { key: shop.key },
-      create: { countryId: bangladeshId, key: shop.key, slug: shop.slug, name: shop.name, tagline: shop.tagline, website: shop.website, color: shop.color, siteCategory: "grocery", status: "ACTIVE", adapterKey: shop.adapterKey, harvestDefinitionId: definitionIds.get(shop.adapterKey), adapterMode: "live", syncEnabled: true, syncIntervalHours: shop.interval, scheduleTimezone: "Asia/Dhaka", scheduleWindowStart: "00:00", scheduleWindowEnd: "23:59", scheduleMaxItems: 80 },
+      create: { countryId: bangladeshId, key: shop.key, slug: shop.slug, name: shop.name, tagline: shop.tagline, website: shop.website, color: shop.color, siteCategory: "market", status: "ACTIVE", adapterKey: shop.adapterKey, harvestDefinitionId: definitionIds.get(shop.adapterKey), adapterMode: "live", syncEnabled: true, syncIntervalHours: shop.interval, scheduleTimezone: "Asia/Dhaka", scheduleWindowStart: "00:00", scheduleWindowEnd: "23:59", scheduleMaxItems: 80 },
       update: { countryId: bangladeshId, slug: shop.slug, name: shop.name, tagline: shop.tagline, website: shop.website, color: shop.color, status: "ACTIVE", adapterKey: shop.adapterKey, harvestDefinitionId: definitionIds.get(shop.adapterKey), adapterMode: "live" },
     });
   }
@@ -64,7 +64,7 @@ async function main() {
     definitionIds.set(site.key, row.id);
     const countryId = countryIds.get(site.countrySlug);
     if (!countryId) throw new Error(`Missing country ${site.countrySlug}`);
-    await db.shop.upsert({ where: { key: `shop-${site.key}` }, create: { countryId, key: `shop-${site.key}`, slug: site.key, name: site.name, tagline: `${site.name} online grocery`, website: site.website, color: "#2563EB", siteCategory: "grocery", status: "ACTIVE", adapterKey, harvestDefinitionId: row.id, adapterMode: "live", syncEnabled: site.enabled, syncIntervalHours: 24, scheduleTimezone: "UTC", scheduleWindowStart: "00:00", scheduleWindowEnd: "23:59", scheduleMaxItems: 80 }, update: { countryId, name: site.name, website: site.website, adapterKey, harvestDefinitionId: row.id, adapterMode: "live", syncEnabled: site.enabled ? undefined : false } });
+    await db.shop.upsert({ where: { key: `shop-${site.key}` }, create: { countryId, key: `shop-${site.key}`, slug: site.key, name: site.name, tagline: `${site.name} online market`, website: site.website, color: "#2563EB", siteCategory: "market", status: "ACTIVE", adapterKey, harvestDefinitionId: row.id, adapterMode: "live", syncEnabled: site.enabled, syncIntervalHours: 24, scheduleTimezone: "UTC", scheduleWindowStart: "00:00", scheduleWindowEnd: "23:59", scheduleMaxItems: 80 }, update: { countryId, name: site.name, website: site.website, adapterKey, harvestDefinitionId: row.id, adapterMode: "live", syncEnabled: site.enabled ? undefined : false } });
   }
   await db.harvestDefinition.updateMany({ where: { key: { in: retiredKeys } }, data: { enabled: false, notes: "Retired after live contract audit; replaced by a current major retailer target." } });
   await db.shop.updateMany({ where: { key: { in: retiredKeys.map((key) => `shop-${key}`) } }, data: { status: "INACTIVE", syncEnabled: false } });

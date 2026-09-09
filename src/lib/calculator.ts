@@ -119,9 +119,9 @@ export async function addCostEntry(userId: string, input: CostEntryInput) {
   if (!(input.amount > 0)) return { ok: false as const, error: "Amount must be positive" };
   const date = new Date(input.date + "T12:00:00Z");
   if (isNaN(date.getTime())) return { ok: false as const, error: "Invalid date" };
-  const category = ["groceries", "utilities", "transport", "other"].includes(input.category ?? "")
+  const category = ["market", "utilities", "transport", "other"].includes(input.category ?? "")
     ? input.category!
-    : "groceries";
+    : "market";
   const row = await db.costEntry.create({
     data: {
       userId,
@@ -147,10 +147,10 @@ export async function listCostEntries(userId: string, months = 3) {
 }
 
 export type CostSummary = {
-  months: { key: string; label: string; total: number; groceries: number }[];
+  months: { key: string; label: string; total: number; market: number }[];
   thisMonth: number;
   lastMonth: number;
-  avgGroceriesPerMonth: number;
+  avgMarketPerMonth: number;
   categoryTotals: { category: string; total: number }[];
   entries: {
     id: string; date: string; label: string; amount: number; category: string; note: string | null;
@@ -165,14 +165,14 @@ export async function getCostSummary(userId: string): Promise<CostSummary> {
     const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1));
     monthKeys.push(d.toISOString().slice(0, 7));
   }
-  const byMonth = new Map<string, { total: number; groceries: number }>();
-  for (const k of monthKeys) byMonth.set(k, { total: 0, groceries: 0 });
+  const byMonth = new Map<string, { total: number; market: number }>();
+  for (const k of monthKeys) byMonth.set(k, { total: 0, market: 0 });
   const byCategory = new Map<string, number>();
   for (const r of rows) {
     const k = r.date.toISOString().slice(0, 7);
-    const cur = byMonth.get(k) ?? { total: 0, groceries: 0 };
+    const cur = byMonth.get(k) ?? { total: 0, market: 0 };
     cur.total += r.amount;
-    if (r.category === "groceries") cur.groceries += r.amount;
+    if (r.category === "market") cur.market += r.amount;
     byMonth.set(k, cur);
     byCategory.set(r.category, (byCategory.get(r.category) ?? 0) + r.amount);
   }
@@ -180,19 +180,19 @@ export async function getCostSummary(userId: string): Promise<CostSummary> {
     key: k,
     label: new Date(k + "-01T12:00:00Z").toLocaleDateString("en-US", { month: "short", year: "numeric" }),
     total: Math.round((byMonth.get(k)?.total ?? 0) * 100) / 100,
-    groceries: Math.round((byMonth.get(k)?.groceries ?? 0) * 100) / 100,
+    market: Math.round((byMonth.get(k)?.market ?? 0) * 100) / 100,
   }));
   const thisMonth = months[months.length - 1]?.total ?? 0;
   const lastMonth = months[months.length - 2]?.total ?? 0;
-  const groceryMonths = months.filter((m) => m.groceries > 0);
-  const avgGroceries = groceryMonths.length
-    ? Math.round((groceryMonths.reduce((a, b) => a + b.groceries, 0) / groceryMonths.length) * 100) / 100
+  const marketMonths = months.filter((m) => m.market > 0);
+  const avgMarket = marketMonths.length
+    ? Math.round((marketMonths.reduce((a, b) => a + b.market, 0) / marketMonths.length) * 100) / 100
     : 0;
   return {
     months,
     thisMonth,
     lastMonth,
-    avgGroceriesPerMonth: avgGroceries,
+    avgMarketPerMonth: avgMarket,
     categoryTotals: [...byCategory.entries()]
       .map(([category, total]) => ({ category, total: Math.round(total * 100) / 100 }))
       .sort((a, b) => b.total - a.total),

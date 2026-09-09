@@ -28,7 +28,8 @@ export async function POST(req: NextRequest) {
     const siteName = String(body.siteName ?? "").trim();
     const siteUrl = String(body.siteUrl ?? "").trim();
     const countrySlug = String(body.country ?? "");
-    const siteCategory = String(body.siteCategory ?? "grocery");
+    const requestedSiteCategory = String(body.siteCategory ?? "market");
+    const siteCategory = ["grocery", "groceries"].includes(requestedSiteCategory) ? "market" : requestedSiteCategory;
     const dataNotes = String(body.dataNotes ?? "").trim();
     const location = String(body.location ?? "").trim();
     const categoriesCsv = String(body.categoriesCsv ?? "").trim() || null;

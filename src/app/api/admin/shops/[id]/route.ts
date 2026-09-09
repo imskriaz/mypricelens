@@ -90,7 +90,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     data.website = website.slice(0, 500);
   }
   if (body.tagline != null) data.tagline = String(body.tagline).slice(0, 120);
-  if (body.siteCategory != null) data.siteCategory = String(body.siteCategory).slice(0, 40);
+  if (body.siteCategory != null) { const siteCategory = String(body.siteCategory); data.siteCategory = (["grocery", "groceries"].includes(siteCategory) ? "market" : siteCategory).slice(0, 40); }
   if (body.deliveryMode != null && ["FREE", "FIXED", "PER_KG", "PERCENT"].includes(String(body.deliveryMode))) data.deliveryMode = String(body.deliveryMode);
   for (const field of ["deliveryAmount", "deliveryMinOrder", "deliveryFreeOver"] as const) if (body[field] != null) data[field] = Number(body[field]);
   if (body.deliveryNote != null) data.deliveryNote = String(body.deliveryNote).slice(0, 300);

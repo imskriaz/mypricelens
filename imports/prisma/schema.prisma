@@ -1,4 +1,4 @@
-// PriceLens — multi-country grocery price tracker
+// PriceLens — multi-country market price tracker
 // Provider snapshots (auto-synced) are ALWAYS stored separately from
 // community reports (user-submitted). They are never merged.
 //
@@ -395,7 +395,7 @@ model Shop {
   tagline                String?
   website                String
   color                  String // brand hex for charts/badges
-  siteCategory           String             @default("grocery") // grocery | pharmacy | electronics | general
+  siteCategory           String             @default("market") // market | pharmacy | electronics | general
   status                 String             @default("ACTIVE") // PENDING | ACTIVE | PAUSED | REJECTED
   // sync engine
   adapterKey             String             @default("generic")
@@ -626,7 +626,7 @@ model SourceSubmission {
   siteUrl           String
   countryId         String
   country           Country   @relation(fields: [countryId], references: [id])
-  siteCategory      String    @default("grocery")
+  siteCategory      String    @default("market")
   providerType      String    @default("SHOP") // SHOP | MANUFACTURER | TRANSPORT | WHOLESALE | FARM | COLD_STORAGE | DISTRIBUTOR
   dataNotes         String? // what kind of data / which categories to track
   categoriesCsv     String? // CSV of product categories of interest
@@ -1061,7 +1061,7 @@ model CostEntry {
   date      DateTime // purchase date (day precision)
   label     String // "Monthly bazar — Karwan Bazar"
   amount    Float
-  category  String   @default("groceries") // groceries | utilities | transport | other
+  category  String   @default("market") // market | utilities | transport | other
   note      String?
   createdAt DateTime @default(now())
 

@@ -24,7 +24,7 @@ const categories = [
   ["beverages", "Beverages", "🥤", ["tea", "coffee", "juice", "drink", "water"]],
   ["household", "Household", "🧼", ["detergent", "cleaner", "tissue", "dishwash", "laundry"]],
   ["personal-care", "Personal care", "🧴", ["soap", "shampoo", "toothpaste", "lotion", "care"]],
-  ["uncategorized", "Other grocery", "📦", []],
+  ["uncategorized", "Other market item", "📦", []],
 ] as const;
 
 const definitions = [
@@ -38,9 +38,9 @@ const definitions = [
 const countryDefinitions = COUNTRY_IMPORTERS.map((site) => ({ key: site.key, adapterKey: site.adapterKey ?? site.key, version: site.version ?? "2026-09-07.2", strategy: site.strategy ?? "HTTP", config: site.config, notes: site.notes, enabled: site.enabled }));
 
 const shops = [
-  { key: "bd-daraz", slug: "daraz-mart", name: "Daraz Mart", tagline: "Daraz online grocery mart", website: "https://www.daraz.com.bd/dmart/", color: "#F57224", adapterKey: "daraz", interval: 12 },
+  { key: "bd-daraz", slug: "daraz-mart", name: "Daraz Mart", tagline: "Daraz online market", website: "https://www.daraz.com.bd/dmart/", color: "#F57224", adapterKey: "daraz", interval: 12 },
   { key: "bd-shwapno", slug: "shwapno", name: "Shwapno", tagline: "Daily bazar online", website: "https://www.shwapno.com/", color: "#E4322B", adapterKey: "shwapno", interval: 24 },
-  { key: "bd-chaldal", slug: "chaldal", name: "Chaldal", tagline: "Grocery delivered in an hour", website: "https://chaldal.com/", color: "#6BAF3F", adapterKey: "chaldal", interval: 24 },
+  { key: "bd-chaldal", slug: "chaldal", name: "Chaldal", tagline: "Market essentials delivered in an hour", website: "https://chaldal.com/", color: "#6BAF3F", adapterKey: "chaldal", interval: 24 },
   { key: "bd-othoba", slug: "othoba", name: "Othoba", tagline: "PRAN-RFL group online shop", website: "https://othoba.com/food-grocery", color: "#9B5DE5", adapterKey: "othoba", interval: 24 },
   { key: "bd-meena", slug: "meena-bazar", name: "Meena Bazar", tagline: "Neighbourhood supermarket online", website: "https://meenabazaronline.com/", color: "#14B8A6", adapterKey: "meena", interval: 24 },
 ] as const;
@@ -81,12 +81,12 @@ async function main() {
       definitionIds.set(definition.key, row.id);
     }
     for (const shop of shops) {
-      await tx.shop.create({ data: { countryId: country.id, key: shop.key, slug: shop.slug, name: shop.name, tagline: shop.tagline, website: shop.website, color: shop.color, siteCategory: "grocery", status: "ACTIVE", adapterKey: shop.adapterKey, harvestDefinitionId: definitionIds.get(shop.adapterKey), adapterMode: "live", syncEnabled: true, syncIntervalHours: shop.interval, scheduleTimezone: "Asia/Dhaka", scheduleWindowStart: "00:00", scheduleWindowEnd: "23:59", scheduleMaxItems: 80 } });
+      await tx.shop.create({ data: { countryId: country.id, key: shop.key, slug: shop.slug, name: shop.name, tagline: shop.tagline, website: shop.website, color: shop.color, siteCategory: "market", status: "ACTIVE", adapterKey: shop.adapterKey, harvestDefinitionId: definitionIds.get(shop.adapterKey), adapterMode: "live", syncEnabled: true, syncIntervalHours: shop.interval, scheduleTimezone: "Asia/Dhaka", scheduleWindowStart: "00:00", scheduleWindowEnd: "23:59", scheduleMaxItems: 80 } });
     }
     for (const site of COUNTRY_IMPORTERS) {
       const definition = countryDefinitions.find((row) => row.key === site.key)!;
       const countryRow = countries.get(site.countrySlug)!;
-      await tx.shop.create({ data: { countryId: countryRow.id, key: `shop-${site.key}`, slug: site.key, name: site.name, tagline: `${site.name} online grocery`, website: site.website, color: "#2563EB", siteCategory: "grocery", status: "ACTIVE", adapterKey: site.adapterKey ?? site.key, harvestDefinitionId: definitionIds.get(site.key), adapterMode: "live", syncEnabled: site.enabled, syncIntervalHours: 24, scheduleTimezone: "UTC", scheduleWindowStart: "00:00", scheduleWindowEnd: "23:59", scheduleMaxItems: 80 } });
+      await tx.shop.create({ data: { countryId: countryRow.id, key: `shop-${site.key}`, slug: site.key, name: site.name, tagline: `${site.name} online market`, website: site.website, color: "#2563EB", siteCategory: "market", status: "ACTIVE", adapterKey: site.adapterKey ?? site.key, harvestDefinitionId: definitionIds.get(site.key), adapterMode: "live", syncEnabled: site.enabled, syncIntervalHours: 24, scheduleTimezone: "UTC", scheduleWindowStart: "00:00", scheduleWindowEnd: "23:59", scheduleMaxItems: 80 } });
     }
     for (const def of CONFIG_DEFS) await tx.siteConfig.create({ data: { key: def.key, value: String(def.key === "sync.adapterMode" ? "live" : def.default), type: def.type, category: def.category, label: def.label, hint: def.hint } });
   }, { maxWait: 15_000, timeout: 10 * 60_000 });
