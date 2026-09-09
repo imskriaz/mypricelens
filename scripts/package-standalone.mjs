@@ -41,6 +41,17 @@ cpSync(
 cpSync(resolve(workspace, "public"), resolve(standalone, "public"), {
   recursive: true,
 });
+const packagedServiceWorker = resolve(standalone, "public", "sw.js");
+const releaseId = process.env.PRICELENS_RELEASE_ID?.trim();
+if (releaseId && existsSync(packagedServiceWorker)) {
+  const serviceWorker = readFileSync(packagedServiceWorker, "utf8");
+  const stamped = serviceWorker.replace(
+    'const VERSION = "pricelens-development-v5";',
+    `const VERSION = "pricelens-${releaseId}";`,
+  );
+  if (stamped === serviceWorker) throw new Error("Service-worker release marker was not found");
+  writeFileSync(packagedServiceWorker, stamped);
+}
 cpSync(
   resolve(workspace, "prisma", "migrations"),
   resolve(standalone, "prisma", "migrations"),

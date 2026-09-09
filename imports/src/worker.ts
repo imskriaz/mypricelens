@@ -13,7 +13,7 @@ process.env.IMPORT_WORKER_ID = workerId;
 const workerVersion = process.env.IMPORT_WORKER_VERSION?.trim() || "imports-dev";
 const concurrency = Math.max(1, Math.min(8, Number(process.env.IMPORT_WORKER_CONCURRENCY ?? 1) || 1));
 const pollMs = Math.max(500, Number(process.env.IMPORT_WORKER_POLL_MS ?? 2_000) || 2_000);
-const supportedCapabilities = ["PRICE_REFRESH", "CATALOG_DISCOVERY", "FX_REFRESH", "PARTNER_PRICE_PUSH", "PREVIEW", "IMAGE_AUDIT", "ARTICLE_HARVEST"] as const;
+const supportedCapabilities = ["PRICE_REFRESH", "CATALOG_DISCOVERY", "FX_REFRESH", "PARTNER_PRICE_PUSH", "PREVIEW", "IMAGE_AUDIT", "ARTICLE_HARVEST", "PRICE_PROOF"] as const;
 const requestedCapabilities = (process.env.IMPORT_WORKER_CAPABILITIES ?? supportedCapabilities.join(","))
   .split(",")
   .map((value) => value.trim().toUpperCase())
@@ -25,7 +25,7 @@ if (!capabilities.length || capabilities.length !== requestedCapabilities.length
 let stopping = false;
 
 async function main() {
-  const [{ claimImportJob, maintainImportQueue, heartbeatImportJob, completeImportJob, failImportJob, registerWorker, heartbeatWorker, stopWorker }, { runShopSyncLocal }, { applyQueuedShopPrices }, { db }] = await Promise.all([
+  const [{ claimImportJob, maintainImportQueue, heartbeatImportJob, completeImportJob, rescheduleImportJob, failImportJob, registerWorker, heartbeatWorker, stopWorker }, { runShopSyncLocal }, { applyQueuedShopPrices }, { db }] = await Promise.all([
     import("./queue"),
     import("./sync"),
     import("./partner"),
@@ -64,6 +64,20 @@ async function main() {
       void heartbeatImportJob(job.id, workerId, job.leaseToken).catch((error) => console.error(`Heartbeat failed for ${job.id}: ${error instanceof Error ? error.message : "unknown error"}`)).finally(() => { heartbeatBusy = false; });
     }, 30_000);
     try {
+      if (job.operation === "PRICE_PROOF") {
+        if (!job.priceChangeLogId) throw new Error("Price proof job is missing its evidence row");
+        const { processPriceProofJob } = await import("./price-proof");
+        const output = await processPriceProofJob(job.priceChangeLogId, { jobId: job.id, workerId, leaseToken: job.leaseToken });
+        if (output.retryAt && job.attempts < job.maxAttempts) {
+          await rescheduleImportJob(job, workerId, output.retryAt, output);
+          console.log(`PRICE_PROOF ${job.shopId}: ${output.status}, retry scheduled`);
+        } else {
+          const completedStatus = output.status === "FAILED" || output.status === "ARCHIVE_PENDING" ? "FAILED" : "SUCCESS";
+          await completeImportJob(job, workerId, { status: completedStatus, runId: "", output, marketChanged: false }, false);
+          console.log(`PRICE_PROOF ${job.shopId}: ${output.status}`);
+        }
+        continue;
+      }
       if (job.operation === "PREVIEW") {
         const payload = JSON.parse(job.payload ?? "{}") as { url?: string; config?: import("./scraper").ScrapeConfig };
         if (!payload.url) throw new Error("Preview job URL is missing");

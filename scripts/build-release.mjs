@@ -8,7 +8,7 @@ const distDir = `.next-releases/${releaseId}`;
 const releaseRoot = resolve(workspace, distDir);
 mkdirSync(resolve(workspace, ".next-releases"), { recursive: true });
 
-const env = { ...process.env, NEXT_DIST_DIR: distDir };
+const env = { ...process.env, NEXT_DIST_DIR: distDir, PRICELENS_RELEASE_ID: releaseId };
 const nextCli = resolve(workspace, "node_modules", "next", "dist", "bin", "next");
 const build = spawnSync(process.execPath, [nextCli, "build"], { cwd: workspace, env, stdio: "inherit" });
 if (build.error || build.status !== 0) {

@@ -19,6 +19,14 @@ if (existsSync(packagedServer)) {
     failures.push("Standalone server configuration is invalid");
   }
 }
+const expectedRelease = process.env.PRICELENS_RELEASE_ID?.trim();
+const packagedServiceWorker = resolve(artifact, "public", "sw.js");
+if (expectedRelease && existsSync(packagedServiceWorker)) {
+  const serviceWorker = readFileSync(packagedServiceWorker, "utf8");
+  if (!serviceWorker.includes(`const VERSION = "pricelens-${expectedRelease}";`)) {
+    failures.push("Service worker is not stamped with the packaged release ID");
+  }
+}
 
 const envFile = resolve(workspace, ".env.local");
 const config = existsSync(envFile) ? parse(readFileSync(envFile)) : {};

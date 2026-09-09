@@ -9,7 +9,9 @@
  *
  * Dev-server friendliness: HMR/websocket paths are skipped entirely.
  */
-const VERSION = "pricelens-v5";
+// Standalone packaging replaces this development value with the immutable
+// release ID so every successful deployment rotates its public caches.
+const VERSION = "pricelens-development-v5";
 const SHELL = `${VERSION}-shell`;
 const PAGES = `${VERSION}-pages`;
 const DATA = `${VERSION}-data`;

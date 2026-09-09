@@ -53,6 +53,15 @@ function load(source: string) {
     siteConfig: { findUnique: async () => null },
     userReport: { findMany: async () => reports },
     contentReport: { findMany: async () => [] },
+    product: {
+      findFirst: async ({ where }: any) => {
+        const product = products.find((row) => row.slug === where.slug && row.status !== "HIDDEN");
+        return product ? { id: product.id, categoryId: product.leafSlug } : null;
+      },
+      findMany: async ({ where }: any) => products
+        .filter((row) => row.status === "ACTIVE" && row.leafSlug === where.categoryId && row.id !== where.id?.not)
+        .map((row) => ({ id: row.id })),
+    },
     productMetric: { findUnique: async () => null },
     favorite: {
       findMany: async () => [{ userId: "viewer", targetPrice: 20 }, { userId: "other", targetPrice: null }],

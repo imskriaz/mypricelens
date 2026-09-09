@@ -18,7 +18,52 @@ export async function stopWorker(id: string) {
   await db.importWorker.update({ where: { id }, data: { status: "OFFLINE", stoppedAt: new Date(), lastHeartbeatAt: new Date() } }).catch(() => undefined);
 }
 
-export type ClaimedImportJob = Pick<ImportJob, "id" | "shopId" | "trigger" | "operation" | "payload" | "attempts" | "maxAttempts" | "assignedWorkerId"> & { leaseToken: string };
+export type ClaimedImportJob = Pick<ImportJob, "id" | "shopId" | "trigger" | "operation" | "payload" | "attempts" | "maxAttempts" | "assignedWorkerId" | "priceChangeLogId"> & { leaseToken: string };
+
+const MAX_PROOF_ATTEMPTS = 6;
+const PROOF_RECOVERY_BATCH = 100;
+
+/**
+ * Backfill durable jobs for legacy or interrupted proof rows. New price
+ * changes create their job in the same transaction, so this path is recovery,
+ * not the normal enqueue path. The unique relation makes concurrent worker
+ * maintenance idempotent.
+ */
+export async function recoverPendingPriceProofJobs(): Promise<number> {
+  const now = new Date();
+  const stale = new Date(now.getTime() - 10 * 60_000);
+  const candidates = await db.priceChangeLog.findMany({
+    where: {
+      proofJob: null,
+      archiveAttempts: { lt: MAX_PROOF_ATTEMPTS },
+      OR: [
+        { proofStatus: "PENDING" },
+        { proofStatus: { in: ["ARCHIVE_PENDING", "FAILED"] }, archiveNextAttemptAt: null },
+        { proofStatus: { in: ["ARCHIVE_PENDING", "FAILED"] }, archiveNextAttemptAt: { lte: now } },
+        { proofStatus: "PROCESSING", updatedAt: { lt: stale } },
+      ],
+    },
+    orderBy: { createdAt: "asc" },
+    take: PROOF_RECOVERY_BATCH,
+    select: { id: true, shopId: true, archiveNextAttemptAt: true },
+  });
+  if (!candidates.length) return 0;
+  const result = await db.importJob.createMany({
+    data: candidates.map((proof) => ({
+      id: randomUUID(),
+      shopId: proof.shopId,
+      priceChangeLogId: proof.id,
+      trigger: "SCHEDULED",
+      operation: "PRICE_PROOF",
+      priority: 35,
+      maxAttempts: MAX_PROOF_ATTEMPTS,
+      scheduledFor: proof.archiveNextAttemptAt && proof.archiveNextAttemptAt > now ? proof.archiveNextAttemptAt : now,
+      payload: JSON.stringify({ priceChangeLogId: proof.id, recovered: true }),
+    })),
+    skipDuplicates: true,
+  });
+  return result.count;
+}
 
 /** Recover stale leases independently of the hot queue-claim path. */
 export async function maintainImportQueue(): Promise<void> {
@@ -54,9 +99,10 @@ export async function maintainImportQueue(): Promise<void> {
         AND "lastHeartbeatAt" < (CURRENT_TIMESTAMP AT TIME ZONE 'UTC') - INTERVAL '90 seconds'
     `);
   });
+  await recoverPendingPriceProofJobs();
 }
 
-export async function claimImportJob(workerId: string, capabilities: string[] = ["PRICE_REFRESH", "CATALOG_DISCOVERY", "PARTNER_PRICE_PUSH"]): Promise<ClaimedImportJob | null> {
+export async function claimImportJob(workerId: string, capabilities: string[] = ["PRICE_REFRESH", "CATALOG_DISCOVERY", "PARTNER_PRICE_PUSH", "PRICE_PROOF"]): Promise<ClaimedImportJob | null> {
   const token = randomUUID();
   return db.$transaction(async (tx) => {
     const rows = await tx.$queryRaw<ClaimedImportJob[]>(Prisma.sql`
@@ -80,10 +126,28 @@ export async function claimImportJob(workerId: string, capabilities: string[] = 
         AND NOT EXISTS (SELECT 1 FROM "ImportJob" a WHERE a."shopId"=j."shopId" AND a."id"<>j."id" AND a."status"='RUNNING' AND a."heartbeatAt" >= (CURRENT_TIMESTAMP AT TIME ZONE 'UTC') - INTERVAL '5 minutes')
       ORDER BY j."priority" DESC, j."scheduledFor" ASC, j."createdAt" ASC FOR UPDATE SKIP LOCKED LIMIT 1
     )
-    UPDATE "ImportJob" j SET "status"='RUNNING', "lockedBy"=${workerId}, "lockedAt"=(CURRENT_TIMESTAMP AT TIME ZONE 'UTC'), "heartbeatAt"=(CURRENT_TIMESTAMP AT TIME ZONE 'UTC'), "leaseToken"=${token}, "startedAt"=COALESCE(j."startedAt", (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')), "attempts"=j."attempts"+1, "updatedAt"=(CURRENT_TIMESTAMP AT TIME ZONE 'UTC') FROM candidate WHERE j."id"=candidate."id" RETURNING j."id",j."shopId",j."trigger",j."operation",j."payload",j."attempts",j."maxAttempts",j."assignedWorkerId",j."leaseToken"`);
+    UPDATE "ImportJob" j SET "status"='RUNNING', "lockedBy"=${workerId}, "lockedAt"=(CURRENT_TIMESTAMP AT TIME ZONE 'UTC'), "heartbeatAt"=(CURRENT_TIMESTAMP AT TIME ZONE 'UTC'), "leaseToken"=${token}, "startedAt"=COALESCE(j."startedAt", (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')), "attempts"=j."attempts"+1, "updatedAt"=(CURRENT_TIMESTAMP AT TIME ZONE 'UTC') FROM candidate WHERE j."id"=candidate."id" RETURNING j."id",j."shopId",j."trigger",j."operation",j."payload",j."attempts",j."maxAttempts",j."assignedWorkerId",j."priceChangeLogId",j."leaseToken"`);
     if (rows[0]) await tx.importWorker.update({ where: { id: workerId }, data: { lastJobAt: new Date(), status: "ONLINE", lastHeartbeatAt: new Date() } });
     return rows[0] ?? null;
   });
+}
+
+export async function rescheduleImportJob(job: ClaimedImportJob, workerId: string, scheduledFor: Date, output?: unknown): Promise<void> {
+  const updated = await db.importJob.updateMany({
+    where: { id: job.id, status: "RUNNING", lockedBy: workerId, leaseToken: job.leaseToken },
+    data: {
+      status: "QUEUED",
+      scheduledFor,
+      result: output === undefined ? null : JSON.stringify(output).slice(0, 500_000),
+      lockedBy: null,
+      leaseToken: null,
+      lockedAt: null,
+      heartbeatAt: null,
+      error: null,
+      finishedAt: null,
+    },
+  });
+  if (updated.count !== 1) throw new Error("Import job lease was lost before rescheduling");
 }
 
 export async function heartbeatImportJob(jobId: string, workerId: string, leaseToken: string) {

@@ -12,7 +12,6 @@ import { notifyPriceChange, notifyTargetHit, notifyWeeklyDigest } from "./notify
 import { checkImageSrc, describeCheck } from "./images";
 import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
-import { processPendingPriceProofs } from "./price-proof";
 import { persistListingSource } from "./core/inventory";
 import { nextScheduledRun } from "./core/schedule";
 import { classifyIncoming, loadMetaMap } from "./meta-map";
@@ -544,7 +543,18 @@ export async function runShopSyncLocal(shopId: string, trigger: "MANUAL" | "SCHE
           create: { listingId: existing.id, price: item.price, inStock: item.inStock, recordedAt: today, source: snapshotSource, syncRunId: run.id, harvestAttemptId },
         });
         if (changeData) {
-          await tx.priceChangeLog.create({ data: { ...changeData, priceRecordId: current.id, previousPriceRecordId: prev!.id === current.id ? null : prev!.id, harvestAttemptId, evidenceSha256: createHash("sha256").update(changeData.evidenceExcerpt).digest("hex") } });
+          const priceChange = await tx.priceChangeLog.create({ data: { ...changeData, priceRecordId: current.id, previousPriceRecordId: prev!.id === current.id ? null : prev!.id, harvestAttemptId, evidenceSha256: createHash("sha256").update(changeData.evidenceExcerpt).digest("hex") } });
+          await tx.importJob.create({
+            data: {
+              shopId,
+              priceChangeLogId: priceChange.id,
+              trigger: "SCHEDULED",
+              operation: "PRICE_PROOF",
+              priority: Math.max(1, shop.schedulePriority - 10),
+              maxAttempts: 6,
+              payload: JSON.stringify({ priceChangeLogId: priceChange.id }),
+            },
+          });
         }
         return current;
       });
@@ -720,16 +730,6 @@ export async function runShopSyncLocal(shopId: string, trigger: "MANUAL" | "SCHE
     }).catch(() => 0);
     if (digestUsers > 0) {
       await log(run.id, "INFO", `Weekly digest — watchlist summaries sent to ${digestUsers} users (bell + email)`);
-    }
-  }
-
-  if (mode === "live") {
-    await withImportLease(lease, async () => undefined);
-    const proof = shop.scheduleProofLimit > 0
-      ? await processPendingPriceProofs(Math.min(20, shop.scheduleProofLimit), { shopId, syncRunId: run.id }).catch(() => null)
-      : null;
-    if (proof?.processed) {
-      await log(run.id, proof.failed ? "WARN" : "INFO", `Proof capture — processed ${proof.processed}, archived ${proof.archived}, locally captured ${proof.captured}, failed ${proof.failed}`);
     }
   }
 

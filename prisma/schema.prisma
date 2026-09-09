@@ -1233,6 +1233,8 @@ model ImportJob {
   result       String?
   syncRunId    String?   @unique
   syncRun      SyncRun?  @relation(fields: [syncRunId], references: [id], onDelete: SetNull)
+  priceChangeLogId String? @unique
+  priceChangeLog   PriceChangeLog? @relation(fields: [priceChangeLogId], references: [id], onDelete: Cascade)
   error        String?
   createdAt    DateTime  @default(now())
   startedAt    DateTime?
@@ -1240,6 +1242,7 @@ model ImportJob {
   updatedAt    DateTime  @updatedAt
 
   @@index([status, scheduledFor, priority])
+  @@index([operation, status, scheduledFor, priority])
   @@index([shopId, operation, status, createdAt])
   @@index([shopId, status, heartbeatAt])
   @@index([lockedBy, heartbeatAt])
@@ -1319,6 +1322,7 @@ model PriceChangeLog {
   screenshotPath        String?
   screenshotWorkerId    String?
   screenshotWorker      ImportWorker?    @relation(fields: [screenshotWorkerId], references: [id], onDelete: SetNull)
+  proofJob               ImportJob?
   driveFileId           String?
   driveWebViewLink      String?
   driveUploadedAt       DateTime?

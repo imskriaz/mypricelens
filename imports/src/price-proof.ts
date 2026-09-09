@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { Prisma } from "@prisma/client";
 import type { Browser } from "playwright-core";
 import { db } from "./db";
+import { withImportLease, type ImportLease } from "./lease";
 import { assertPublicUrl } from "./scraper";
 import { uploadProofToDrive } from "./google-drive";
 
@@ -184,122 +184,154 @@ async function submitWayback(url: string): Promise<ArchiveResult> {
   return jobId ? { jobId } : { error: "Wayback submission returned no archive reference" };
 }
 
-export async function processPendingPriceProofs(limit = 2, scope?: { shopId?: string; syncRunId?: string }): Promise<{ processed: number; archived: number; captured: number; driveUploaded: number; failed: number }> {
-  const bounded = Math.min(20, Math.max(1, limit));
-  const shopFilter = scope?.shopId ? Prisma.sql`AND "shopId"=${scope.shopId}` : Prisma.empty;
-  const runFilter = scope?.syncRunId ? Prisma.sql`AND "harvestAttemptId" IN (SELECT "id" FROM "HarvestAttempt" WHERE "syncRunId"=${scope.syncRunId})` : Prisma.empty;
-  const claimed = await db.$queryRaw<Array<{ id: string }>>(Prisma.sql`
-    WITH candidates AS (
-      SELECT "id" FROM "PriceChangeLog"
-      WHERE (("proofStatus" IN ('PENDING', 'ARCHIVE_PENDING', 'CAPTURED', 'FAILED')
-              AND ("archiveNextAttemptAt" IS NULL OR "archiveNextAttemptAt" <= (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')))
-         OR ("proofStatus" = 'PROCESSING' AND "updatedAt" < (CURRENT_TIMESTAMP AT TIME ZONE 'UTC') - INTERVAL '10 minutes'))
-      ${shopFilter}
-      ${runFilter}
-      ORDER BY "createdAt" ASC
-      FOR UPDATE SKIP LOCKED
-      LIMIT ${bounded}
-    )
-    UPDATE "PriceChangeLog" AS proof
-    SET "proofStatus" = 'PROCESSING', "updatedAt" = (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')
-    FROM candidates
-    WHERE proof."id" = candidates."id"
-    RETURNING proof."id"
-  `);
-  const rows = await db.priceChangeLog.findMany({
-    where: { id: { in: claimed.map((row) => row.id) } },
-    orderBy: { createdAt: "asc" },
-    include: { listing: { include: { product: true, shop: true } } },
-  });
-  let archived = 0;
-  let captured = 0;
-  let driveUploaded = 0;
-  let failed = 0;
-  for (const row of rows) {
-    // Wayback is the preferred independent proof and is submitted first for
-    // every validated price change. The local capture is used only when the
-    // external archive is unavailable or has failed.
-    let archive: ArchiveResult;
-    try {
-      const verifiedUrl = await assertPublicUrl(row.productUrl);
-      archive = row.archiveJobId ? await pollWayback(row.archiveJobId) : await submitWayback(verifiedUrl.toString());
-    }
-    catch (error) { archive = { error: error instanceof Error ? error.message : "Wayback request failed" }; }
-    let screenshotPath = row.screenshotPath;
-    let screenshotHash = row.screenshotSha256;
-    let excerpt = row.evidenceExcerpt;
-    let screenshotError: string | null = null;
-    let driveError: string | null = null;
-    let driveFileId = row.driveFileId;
-    let driveWebViewLink = row.driveWebViewLink;
-    const pending = Boolean(archive.jobId && !archive.archiveUrl && !archive.error);
-    // A local browser capture is the fallback only. Successful or pending
-    // Wayback captures remain the preferred proof and avoid browser work.
-    if (!archive.archiveUrl && !pending && !screenshotPath) {
-      try {
-        const proof = await capturePriceProof({
-          url: row.productUrl,
-          adapterKey: row.listing.shop.adapterKey,
-          expectedName: row.listing.shopProductName || row.listing.product.name,
-          expectedPrice: row.newPrice,
-          locatorType: row.locatorType,
-          itemLocator: row.itemLocator,
-        });
-        const proofDirectory = resolve(process.env.IMPORT_PROOF_DIR?.trim() || resolve(process.cwd(), ".proofs"));
-        await mkdir(proofDirectory, { recursive: true });
-        screenshotPath = `${row.id}.jpg`;
-        await writeFile(resolve(proofDirectory, screenshotPath), proof.screenshot, { flag: "wx" }).catch(async (error: NodeJS.ErrnoException) => {
-          if (error.code !== "EEXIST") throw error;
-        });
-        screenshotHash = createHash("sha256").update(proof.screenshot).digest("hex");
-        excerpt = proof.excerpt || excerpt;
-        captured += 1;
-      } catch (error) {
-        screenshotError = error instanceof Error ? error.message : "Screenshot capture failed";
-      }
-    }
+export type PriceProofOutcome = {
+  priceChangeLogId: string;
+  status: "ARCHIVED" | "CAPTURED" | "ARCHIVE_PENDING" | "FAILED";
+  retryAt: Date | null;
+  archived: boolean;
+  captured: boolean;
+  driveUploaded: boolean;
+};
 
-    // Drive is an optional worker-side fallback mirror. It never replaces
-    // Wayback and is only attempted for a locally captured proof.
-    if (!archive.archiveUrl && screenshotPath && !driveFileId) {
-      try {
-        const proofDirectory = resolve(process.env.IMPORT_PROOF_DIR?.trim() || resolve(process.cwd(), ".proofs"));
-        const bytes = await readFile(resolve(proofDirectory, screenshotPath));
-        const uploaded = await uploadProofToDrive({ name: `pricelens-${row.id}.jpg`, bytes, mimeType: "image/jpeg" });
-        if (uploaded) { driveFileId = uploaded.id; driveWebViewLink = uploaded.webViewLink; driveUploaded += 1; }
-      } catch (error) { driveError = error instanceof Error ? error.message : "Google Drive upload failed"; }
-    }
-
-    const archiveUrl = archive.archiveUrl;
-    const proofStatus = archiveUrl ? "ARCHIVED" : pending ? "ARCHIVE_PENDING" : screenshotPath ? "CAPTURED" : "FAILED";
-    const archiveAttempts = row.archiveAttempts + 1;
-    const retryMinutes = Math.min(24 * 60, 5 * 2 ** Math.min(8, archiveAttempts - 1));
-    if (archiveUrl) archived += 1;
-    if (proofStatus === "FAILED") failed += 1;
-    await db.priceChangeLog.update({
-      where: { id: row.id },
-      data: {
-        evidenceExcerpt: excerpt,
-        evidenceSha256: excerpt ? createHash("sha256").update(excerpt).digest("hex") : row.evidenceSha256,
-        screenshot: null,
-        screenshotPath,
-        screenshotWorkerId: screenshotPath ? process.env.IMPORT_WORKER_ID?.trim() || null : row.screenshotWorkerId,
-        screenshotMimeType: screenshotPath ? "image/jpeg" : null,
-        screenshotSha256: screenshotHash,
-        proofStatus,
-        archiveJobId: archive.jobId ?? row.archiveJobId,
-        archiveUrl,
-        archiveError: [archive.error, screenshotError].filter(Boolean).join("; ").slice(0, 2_000) || null,
-        driveFileId,
-        driveWebViewLink,
-        driveUploadedAt: driveFileId && !row.driveFileId ? new Date() : undefined,
-        driveError: driveError?.slice(0, 2_000) ?? row.driveError,
-        archiveAttempts,
-        archiveLastAttemptAt: new Date(),
-        archiveNextAttemptAt: archiveUrl ? null : new Date(Date.now() + retryMinutes * 60_000),
-        archivedAt: archiveUrl ? new Date() : null,
-      },
+/**
+ * Process exactly one proof under the durable ImportJob lease. Network and
+ * browser work stays outside database transactions, while every proof-state
+ * mutation is fenced against an expired worker lease.
+ */
+export async function processPriceProofJob(priceChangeLogId: string, lease: ImportLease): Promise<PriceProofOutcome> {
+  const row = await withImportLease(lease, async (tx) => {
+    const proof = await tx.priceChangeLog.findUnique({
+      where: { id: priceChangeLogId },
+      include: { listing: { include: { product: true, shop: true } } },
     });
+    if (!proof) throw new Error("Price proof row was deleted");
+    if (proof.proofStatus !== "ARCHIVED" && proof.proofStatus !== "CAPTURED") {
+      await tx.priceChangeLog.update({ where: { id: proof.id }, data: { proofStatus: "PROCESSING" } });
+    }
+    return proof;
+  });
+
+  if (row.proofStatus === "ARCHIVED" || row.proofStatus === "CAPTURED") {
+    return {
+      priceChangeLogId: row.id,
+      status: row.proofStatus,
+      retryAt: null,
+      archived: row.proofStatus === "ARCHIVED",
+      captured: row.proofStatus === "CAPTURED",
+      driveUploaded: Boolean(row.driveFileId),
+    };
   }
-  return { processed: rows.length, archived, captured, driveUploaded, failed };
+
+  // Wayback is the preferred independent proof and is submitted first. A
+  // local browser capture is used only when external archival is unavailable.
+  let archive: ArchiveResult;
+  try {
+    const verifiedUrl = await assertPublicUrl(row.productUrl);
+    archive = row.archiveJobId ? await pollWayback(row.archiveJobId) : await submitWayback(verifiedUrl.toString());
+  } catch (error) {
+    archive = { error: error instanceof Error ? error.message : "Wayback request failed" };
+  }
+  let screenshotPath = row.screenshotPath;
+  let screenshotHash = row.screenshotSha256;
+  let excerpt = row.evidenceExcerpt;
+  let screenshotError: string | null = null;
+  let driveError: string | null = null;
+  let driveFileId = row.driveFileId;
+  let driveWebViewLink = row.driveWebViewLink;
+  let driveUploaded = false;
+  const pending = Boolean(archive.jobId && !archive.archiveUrl && !archive.error);
+
+  if (!archive.archiveUrl && !pending && !screenshotPath) {
+    try {
+      // Check the lease again immediately before acquiring the expensive
+      // browser capability. The final write is fenced independently below.
+      await withImportLease(lease, async () => undefined);
+      const proof = await capturePriceProof({
+        url: row.productUrl,
+        adapterKey: row.listing.shop.adapterKey,
+        expectedName: row.listing.shopProductName || row.listing.product.name,
+        expectedPrice: row.newPrice,
+        locatorType: row.locatorType,
+        itemLocator: row.itemLocator,
+      });
+      const proofDirectory = resolve(process.env.IMPORT_PROOF_DIR?.trim() || resolve(process.cwd(), ".proofs"));
+      await mkdir(proofDirectory, { recursive: true });
+      screenshotPath = `${row.id}.jpg`;
+      const targetPath = resolve(proofDirectory, screenshotPath);
+      let persistedBytes = proof.screenshot;
+      await writeFile(targetPath, proof.screenshot, { flag: "wx" }).catch(async (error: NodeJS.ErrnoException) => {
+        if (error.code !== "EEXIST") throw error;
+        persistedBytes = await readFile(targetPath);
+      });
+      screenshotHash = createHash("sha256").update(persistedBytes).digest("hex");
+      excerpt = proof.excerpt || excerpt;
+    } catch (error) {
+      screenshotError = error instanceof Error ? error.message : "Screenshot capture failed";
+    }
+  }
+
+  // Drive is an optional worker-side mirror. It never replaces Wayback or the
+  // local proof and is attempted only when a local capture exists.
+  if (!archive.archiveUrl && screenshotPath && !driveFileId) {
+    try {
+      const proofDirectory = resolve(process.env.IMPORT_PROOF_DIR?.trim() || resolve(process.cwd(), ".proofs"));
+      const bytes = await readFile(resolve(proofDirectory, screenshotPath));
+      const uploaded = await uploadProofToDrive({ name: `pricelens-${row.id}.jpg`, bytes, mimeType: "image/jpeg" });
+      if (uploaded) {
+        driveFileId = uploaded.id;
+        driveWebViewLink = uploaded.webViewLink;
+        driveUploaded = true;
+      }
+    } catch (error) {
+      driveError = error instanceof Error ? error.message : "Google Drive upload failed";
+    }
+  }
+
+  const archiveUrl = archive.archiveUrl;
+  const proofStatus: PriceProofOutcome["status"] = archiveUrl
+    ? "ARCHIVED"
+    : pending
+      ? "ARCHIVE_PENDING"
+      : screenshotPath
+        ? "CAPTURED"
+        : "FAILED";
+  const archiveAttempts = row.archiveAttempts + 1;
+  const retryMinutes = Math.min(24 * 60, 5 * 2 ** Math.min(8, archiveAttempts - 1));
+  const retryAt = proofStatus === "ARCHIVE_PENDING" || proofStatus === "FAILED"
+    ? new Date(Date.now() + retryMinutes * 60_000)
+    : null;
+
+  await withImportLease(lease, (tx) => tx.priceChangeLog.update({
+    where: { id: row.id },
+    data: {
+      evidenceExcerpt: excerpt,
+      evidenceSha256: excerpt ? createHash("sha256").update(excerpt).digest("hex") : row.evidenceSha256,
+      screenshot: null,
+      screenshotPath,
+      screenshotWorkerId: screenshotPath ? lease.workerId : row.screenshotWorkerId,
+      screenshotMimeType: screenshotPath ? "image/jpeg" : null,
+      screenshotSha256: screenshotHash,
+      proofStatus,
+      archiveJobId: archive.jobId ?? row.archiveJobId,
+      archiveUrl,
+      archiveError: [archive.error, screenshotError].filter(Boolean).join("; ").slice(0, 2_000) || null,
+      driveFileId,
+      driveWebViewLink,
+      driveUploadedAt: driveFileId && !row.driveFileId ? new Date() : undefined,
+      driveError: driveError?.slice(0, 2_000) ?? row.driveError,
+      archiveAttempts,
+      archiveLastAttemptAt: new Date(),
+      archiveNextAttemptAt: retryAt,
+      archivedAt: archiveUrl ? new Date() : null,
+    },
+  }));
+
+  return {
+    priceChangeLogId: row.id,
+    status: proofStatus,
+    retryAt,
+    archived: proofStatus === "ARCHIVED",
+    captured: proofStatus === "CAPTURED",
+    driveUploaded,
+  };
 }

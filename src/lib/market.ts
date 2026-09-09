@@ -3,6 +3,7 @@
 // returned SEPARATELY. They are never merged into one number.
 import { db } from "./db";
 import { cache as requestCache } from "react";
+import { createHash } from "node:crypto";
 import { addDays, dayKey } from "./format";
 import { cache as sharedCache, invalidateCachePrefix } from "./cache";
 import { fmtUnitPrice } from "./units";
@@ -179,10 +180,14 @@ type CountryData = {
   viewsByProduct: Map<string, { views: number; linkOpens: number }>; // impression matrix
 };
 
-async function loadCountryData(countryId: string): Promise<CountryData> {
-  return cached("country:" + countryId, async () => {
+async function loadCountryData(countryId: string, productIds?: string[]): Promise<CountryData> {
+  const scopedIds = productIds?.length ? [...new Set(productIds)].sort() : null;
+  const productWhere = scopedIds ? { id: { in: scopedIds } } : undefined;
+  const scopeHash = scopedIds ? createHash("sha256").update(scopedIds.join("\0")).digest("base64url") : null;
+  const cacheKey = scopeHash ? `country-scope:${countryId}:${scopeHash}` : `country:${countryId}`;
+  return cached(cacheKey, async () => {
     const listings = await db.listing.findMany({
-      where: { status: "ACTIVE", shop: { countryId, status: "ACTIVE" } },
+      where: { status: "ACTIVE", shop: { countryId, status: "ACTIVE" }, product: productWhere },
       include: {
         shop: { select: { id: true, key: true, slug: true, name: true, tagline: true, color: true, website: true, deliveryMode: true, deliveryAmount: true, deliveryMinOrder: true, deliveryFreeOver: true, deliveryNote: true } },
         product: { include: { category: { include: { parent: true } } } },
@@ -247,7 +252,7 @@ async function loadCountryData(countryId: string): Promise<CountryData> {
 
     // include community-listed products with no listings yet (PENDING/ACTIVE)
     const extraProducts = await db.product.findMany({
-      where: { countryId, listings: { none: {} }, status: { in: ["ACTIVE", "PENDING"] } },
+      where: { countryId, ...productWhere, listings: { none: {} }, status: { in: ["ACTIVE", "PENDING"] } },
       include: { category: { include: { parent: true } } },
     });
     for (const p of extraProducts) {
@@ -268,12 +273,12 @@ async function loadCountryData(countryId: string): Promise<CountryData> {
     const reportSince = addDays(new Date(), -35);
     const [reports, metricRows] = await Promise.all([
       db.userReport.findMany({
-        where: { product: { countryId }, createdAt: { gte: reportSince } },
+        where: { product: { countryId, ...productWhere }, createdAt: { gte: reportSince } },
         include: { user: { select: { name: true } } },
         orderBy: { createdAt: "desc" },
       }),
       db.productMetric.findMany({
-        where: { product: { countryId } },
+        where: { product: { countryId, ...productWhere } },
         select: { productId: true, views: true, linkOpens: true },
       }),
     ]);
@@ -850,7 +855,18 @@ const getPublicProductDetail = requestCache(async (
   slug: string,
   consensusWindow: number,
 ): Promise<ProductDetail | null> => {
-  const data = await loadCountryData(country.id);
+  const target = await db.product.findFirst({
+    where: { countryId: country.id, slug, status: { not: "HIDDEN" } },
+    select: { id: true, categoryId: true },
+  });
+  if (!target) return null;
+  const relatedIds = await db.product.findMany({
+    where: { countryId: country.id, categoryId: target.categoryId, status: "ACTIVE", id: { not: target.id } },
+    select: { id: true },
+  });
+  // Detail needs the selected product and same-leaf related cards, not every
+  // product/listing/history row in the country.
+  const data = await loadCountryData(country.id, [target.id, ...relatedIds.map((row) => row.id)]);
   const product = data.products.find((p) => p.slug === slug && p.status !== "HIDDEN");
   if (!product) return null;
   const axis = data.axis;
@@ -1027,7 +1043,9 @@ const getPublicProductDetail = requestCache(async (
     const countryData = new Map(await Promise.all(
       [...new Set(activeVariants.map((entry) => entry.country.id))].map(async (countryId) => [
         countryId,
-        countryId === country.id ? data : await loadCountryData(countryId),
+        countryId === country.id
+          ? data
+          : await loadCountryData(countryId, activeVariants.filter((variant) => variant.country.id === countryId).map((variant) => variant.id)),
       ] as const),
     ));
     for (const variant of activeVariants) {
