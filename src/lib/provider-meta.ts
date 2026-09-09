@@ -56,6 +56,6 @@ export function providerTypeMeta(type: ProviderType): {
     case "DISTRIBUTOR":
       return { label: "distributor", emoji: "🏬", submitTitle: "Submit a distributor", siteNameLabel: "Company name *", urlRequired: false, notesLabel: "Lines & coverage *", notesPlaceholder: "e.g. FMCG distribution across 64 districts, min. order 50k ৳, 48h delivery", showCategories: true, showSiteCategory: false };
     default:
-      return { label: "shop", emoji: "🛒", submitTitle: "Submit a shop for daily price tracking", siteNameLabel: "Website / shop name *", urlRequired: true, notesLabel: "About the data *", notesPlaceholder: "e.g. Daily grocery & vegetables — prices shown on each product page, no login needed", showCategories: true, showSiteCategory: true };
+      return { label: "shop", emoji: "🛒", submitTitle: "Submit a shop for daily price tracking", siteNameLabel: "Website / shop name *", urlRequired: true, notesLabel: "About the data *", notesPlaceholder: "e.g. Daily market prices — prices shown on each product page, no login needed", showCategories: true, showSiteCategory: true };
   }
 }

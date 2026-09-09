@@ -335,7 +335,7 @@ function BudgetCalculator({
         </h2>
         <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
           Add what you regularly buy. Qty = units per trip · Trips/month = how often.
-          {costSummary ? ` Your grocery average: ${fmtMoney(costSummary.avgGroceriesPerMonth, { currencySymbol })}/month.` : ""}
+          {costSummary ? ` Your market average: ${fmtMoney(costSummary.avgGroceriesPerMonth, { currencySymbol })}/month.` : ""}
         </p>
 
         {/* add item search */}
@@ -513,7 +513,7 @@ function BudgetCalculator({
 // Personal cost tracker
 // ---------------------------------------------------------------------------
 const CATEGORIES = [
-  { value: "groceries", label: "🛒 Groceries" },
+  { value: "groceries", label: "🛒 Market" },
   { value: "utilities", label: "💡 Utilities" },
   { value: "transport", label: "🚲 Transport" },
   { value: "other", label: "📦 Other" },
@@ -661,7 +661,7 @@ function CostTracker({
             </div>
             <div className="rounded-xl border bg-card px-3 py-2.5 text-center">
               <p className="text-[15px] font-bold tabular-nums">{fmtMoney(summary.avgGroceriesPerMonth, { currencySymbol })}</p>
-              <p className="mt-0.5 text-[10px] font-medium text-muted-foreground">avg groceries / mo</p>
+              <p className="mt-0.5 text-[10px] font-medium text-muted-foreground">avg market / mo</p>
             </div>
           </div>
 

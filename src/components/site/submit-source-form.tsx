@@ -21,7 +21,7 @@ type CountryOption = { slug: string; name: string; flag: string };
 type CategoryOption = { slug: string; name: string; emoji: string };
 
 const SITE_CATEGORIES = [
-  { value: "grocery", label: "🛒 Grocery / bazar" },
+  { value: "grocery", label: "🛒 Market / bazar" },
   { value: "pharmacy", label: "💊 Pharmacy" },
   { value: "electronics", label: "🔌 Electronics" },
   { value: "general", label: "🏬 General marketplace" },

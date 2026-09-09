@@ -258,7 +258,7 @@ export default async function TrendsPage({ params, searchParams }: Params) {
         />
         <div className="rounded-xl border p-3">
           <div className="mb-1 flex items-center justify-between">
-            <span className="text-xs font-semibold text-muted-foreground">{country.name} grocery basket index (30d)</span>
+            <span className="text-xs font-semibold text-muted-foreground">{country.name} basket index (30d)</span>
             {data.marketIndex.length > 1 ? (
               <DeltaBadge
                 pct={((data.marketIndex[data.marketIndex.length - 1].v - data.marketIndex[0].v) / data.marketIndex[0].v) * 100}

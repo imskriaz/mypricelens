@@ -109,7 +109,7 @@ export function ShopsTable({ shops }: { shops: ShopRow[] }) {
                 ) : null}
               </div>
               <p className="text-[11px] text-muted-foreground">
-                {s.countryName} · {s.siteCategory} · connection <code className="rounded bg-muted px-1">{s.adapterKey}</code> · {s.listings} listings ·{" "}
+                {s.countryName} · {s.siteCategory === "grocery" ? "market" : s.siteCategory} · connection <code className="rounded bg-muted px-1">{s.adapterKey}</code> · {s.listings} listings ·{" "}
                 {s.lastSyncAt ? `last updated ${timeAgo(s.lastSyncAt)} (${s.lastSyncStatus ?? "—"})` : "No updates yet"}
               </p>
               {s.adapterMode === "simulation" ? (
