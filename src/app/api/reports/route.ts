@@ -88,7 +88,7 @@ export async function POST(req: NextRequest) {
         }
         return NextResponse.json({ error: guest.error }, { status: guest.status });
       }
-      user = { id: guest.user.id, name: guest.user.name, email: guest.user.email, role: guest.user.role, roles: guest.user.roles ?? [guest.user.role], phone: null, handle: null, avatarEmoji: "🙂", locale: "en" };
+      user = { id: guest.user.id, name: guest.user.name, email: guest.user.email, role: guest.user.role, roles: guest.user.roles ?? [guest.user.role], capabilities: { shopOwner: false, claimedProvider: false, producer: false }, phone: null, handle: null, avatarEmoji: "🙂", locale: "en" };
       accountCreated = guest.created;
     }
     if (!user) return NextResponse.json({ error: "Sign in to submit this report" }, { status: 401 });

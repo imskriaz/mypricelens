@@ -5,13 +5,14 @@
 import { createHash, randomBytes } from "crypto";
 import { db } from "./db";
 import { enqueueImportJob } from "./import-queue";
+import { getAccountRoles } from "./auth";
 
 export const API_SCOPES = ["prices.push", "offers.push", "sync.trigger"] as const;
 export type ApiScope = (typeof API_SCOPES)[number];
 
 export function scopesForRoles(roles: string[]): ApiScope[] {
   const out: ApiScope[] = [];
-  if (roles.includes("SHOP_OWNER") || roles.includes("ADMIN")) out.push("prices.push");
+  if (roles.includes("SHOP_OWNER") || roles.includes("ADMIN") || roles.includes("SUPER_ADMIN")) out.push("prices.push");
   if (roles.includes("PRODUCER")) out.push("offers.push");
   if (roles.includes("SHOP_OWNER") || roles.includes("PRODUCER")) out.push("sync.trigger");
   return out;
@@ -81,7 +82,7 @@ export async function verifyApiKey(
     ok: true,
     userId: user.id,
     name: user.name,
-    roles: JSON.parse(user.roles ?? '["USER"]') as string[],
+    roles: await getAccountRoles(user.id, user.role, user.roles),
   };
 }
 

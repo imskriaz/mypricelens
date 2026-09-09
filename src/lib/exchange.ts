@@ -191,19 +191,9 @@ export async function createOffer(input: {
     ? await db.product.findFirst({ where: { countryId: country.id, slug: input.productSlug } })
     : null;
 
-  const user = await db.user.findUnique({ where: { id: input.userId }, select: { role: true, roles: true } });
+  const user = await db.user.findUnique({ where: { id: input.userId }, select: { id: true } });
   if (!user) return { ok: false, error: "User not found", status: 404 };
-  let grantedRoles: string[];
-  try {
-    const parsed = JSON.parse(user.roles ?? "[]");
-    grantedRoles = Array.isArray(parsed) ? parsed.filter((role): role is string => typeof role === "string") : [];
-  } catch {
-    grantedRoles = [];
-  }
-  grantedRoles = [...new Set(["USER", ...grantedRoles, "PRODUCER"])];
-
-  const offer = await db.$transaction(async (tx) => {
-    const created = await tx.producerOffer.create({ data: {
+  const offer = await db.producerOffer.create({ data: {
       countryId: country.id,
       producerId: input.userId,
       productId: product?.id ?? null,
@@ -216,15 +206,6 @@ export async function createOffer(input: {
       status: "OPEN",
       expiresAt: new Date(Date.now() + 14 * 24 * 3600 * 1000),
     } });
-    await tx.user.update({
-      where: { id: input.userId },
-      data: {
-        role: user.role === "USER" ? "PRODUCER" : user.role,
-        roles: JSON.stringify(grantedRoles),
-      },
-    });
-    return created;
-  });
   return { ok: true, id: offer.id };
 }
 

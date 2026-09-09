@@ -3,11 +3,7 @@ import { db } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { isLang } from "@/lib/i18n";
 
-const ROLES = ["USER", "SHOP_OWNER", "PRODUCER", "ADMIN"];
-
 // PATCH /api/me — profile updates.
-//   { role }        — switch the ACTIVE role (must be one of the user's granted roles)
-//   { grant }       — self-service role grant: become a shop owner / producer (never ADMIN)
 //   { locale }      — UI language preference (en | bn)
 //   { handle, bio, avatarEmoji, profilePublic } — public profile edits
 export async function PATCH(req: NextRequest) {
@@ -17,39 +13,11 @@ export async function PATCH(req: NextRequest) {
     const body = await req.json();
     const patch: Record<string, unknown> = {};
 
-    // role switch (active role — must already be granted)
-    if (body.role != null) {
-      const role = String(body.role);
-      if (!ROLES.includes(role)) return NextResponse.json({ error: "Invalid role" }, { status: 400 });
-      const granted = user.roles.includes(role) || role === "USER";
-      if (!granted) return NextResponse.json({ error: "You don't have that role yet — grant it first" }, { status: 400 });
-      // leaving SHOP_OWNER as the active role does NOT ungrant it (multi-role!)
-      patch.role = role;
-    }
-
-    // self-service grant — a shopper can become a shop owner / producer.
-    // ADMIN is only ever granted by another admin (users table).
-    if (body.grant != null) {
-      const grant = String(body.grant);
-      if (grant !== "SHOP_OWNER" && grant !== "PRODUCER") {
-        return NextResponse.json({ error: "Only SHOP_OWNER and PRODUCER can be self-granted" }, { status: 400 });
-      }
-      const next = [...new Set([...user.roles, grant])];
-      patch.roles = JSON.stringify(next);
-      patch.role = grant; // activating the new role right away feels right
-    }
-
-    // ungrant (leave a role)
-    if (body.ungrant != null) {
-      const un = String(body.ungrant);
-      if (un === "USER" || un === "ADMIN") return NextResponse.json({ error: "That role can't be removed" }, { status: 400 });
-      const next = user.roles.filter((r) => r !== un);
-      if (!next.length) next.push("USER");
-      patch.roles = JSON.stringify([...new Set(next)]);
-      if (user.role === un) patch.role = next[0];
-      if (un === "SHOP_OWNER") {
-        await db.shop.updateMany({ where: { ownerId: user.id }, data: { ownerId: null } });
-      }
+    if (body.role != null || body.grant != null || body.ungrant != null) {
+      return NextResponse.json(
+        { error: "Account capabilities are assigned automatically from approved shops, provider claims, and marketplace activity." },
+        { status: 400 },
+      );
     }
 
     if (body.locale != null) {

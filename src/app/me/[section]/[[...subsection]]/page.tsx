@@ -9,7 +9,6 @@ import { getUserActivity, getUserFavorites, getReporterTrustFull, getCountry } f
 import { db } from "@/lib/db";
 import { fmtMoney, timeAgo } from "@/lib/format";
 import { StatusBadge, EmojiTile, SectionHeader } from "@/components/site/shared";
-import { DashRoleSwitch } from "@/components/site/dash-role-switch";
 import { AccountTabs, type AccountTab } from "@/components/site/account-tabs";
 import { DashboardContent } from "@/components/site/dashboard-content";
 import { ToolsContent } from "@/components/site/tools-content";
@@ -52,11 +51,6 @@ export default async function MePage({ params }: { params: Promise<{ section: st
   const followers = await db.follow.count({ where: { followingId: user.id } });
   const mainCountrySlug = reports[0]?.product.country.slug ?? ownedShops[0]?.country.slug ?? "bd";
 
-  const roleLabel =
-    user.role === "ADMIN" ? "Admin" :
-    user.role === "SHOP_OWNER" ? "Shop owner" :
-    user.role === "PRODUCER" ? "Producer" : "Community member";
-
   // reporter trust for the user's reporting country (first report wins;
   // defaults to BD for members who haven't reported yet)
   const trustCountry = await getCountry(reports[0]?.product.country.slug ?? "bd");
@@ -74,15 +68,19 @@ export default async function MePage({ params }: { params: Promise<{ section: st
             <h1 className="text-lg font-bold tracking-tight">{user.name}</h1>
             <p className="text-xs text-muted-foreground">
               {user.email} ·{" "}
-              {user.role === "ADMIN" ? (
+              {user.roles.some((role) => ["MODERATOR", "ADMIN", "SUPER_ADMIN"].includes(role)) ? (
                 <Link href="/admin" className="font-semibold text-primary hover:underline">Admin</Link>
               ) : (
-                <span className="font-semibold text-primary">{roleLabel}</span>
+                <span className="font-semibold text-primary">Community member</span>
               )}
             </p>
           </div>
         </div>
-        <DashRoleSwitch currentRole={user.role} grantedRoles={user.roles} />
+        <div className="flex flex-wrap gap-1.5 text-[11px] font-semibold">
+          {user.capabilities.shopOwner ? <span className="rounded-full bg-primary/10 px-2.5 py-1 text-primary">Shop owner</span> : null}
+          {user.capabilities.claimedProvider ? <span className="rounded-full bg-primary/10 px-2.5 py-1 text-primary">Claimed provider</span> : null}
+          {user.capabilities.producer ? <span className="rounded-full bg-primary/10 px-2.5 py-1 text-primary">Producer</span> : null}
+        </div>
       </div> : null}
 
       {activeTab === "dashboard" ? <DashboardContent user={user} /> : null}

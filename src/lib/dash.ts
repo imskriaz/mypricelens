@@ -221,7 +221,7 @@ export async function reviewShopClaim(shopId: string, action: "approveClaim" | "
     const claim = await tx.shopClaim.findFirst({
       where: { shopId, status: "PENDING" },
       orderBy: { createdAt: "asc" },
-      include: { shop: { select: { name: true } }, user: { select: { name: true, email: true, role: true, roles: true } } },
+      include: { shop: { select: { name: true } }, user: { select: { name: true, email: true } } },
     });
     if (!claim) return { kind: "missing" as const };
 
@@ -229,24 +229,11 @@ export async function reviewShopClaim(shopId: string, action: "approveClaim" | "
       const assigned = await tx.shop.updateMany({ where: { id: shopId, ownerId: null }, data: { ownerId: claim.userId } });
       if (!assigned.count) return { kind: "owned" as const };
 
-      let grantedRoles: string[];
-      try {
-        const parsed = JSON.parse(claim.user.roles ?? "[]");
-        grantedRoles = Array.isArray(parsed) ? parsed.filter((role): role is string => typeof role === "string") : [];
-      } catch {
-        grantedRoles = [];
-      }
-      grantedRoles = [...new Set(["USER", ...grantedRoles, "SHOP_OWNER"])];
-
       await Promise.all([
         tx.shopClaim.updateMany({ where: { id: claim.id, status: "PENDING" }, data: { status: "APPROVED" } }),
         tx.shopClaim.updateMany({
           where: { shopId, status: "PENDING", id: { not: claim.id } },
           data: { status: "REJECTED", note: "Another ownership claim was approved." },
-        }),
-        tx.user.update({
-          where: { id: claim.userId },
-          data: { role: claim.user.role === "ADMIN" ? "ADMIN" : "SHOP_OWNER", roles: JSON.stringify(grantedRoles) },
         }),
         tx.notification.create({
           data: {

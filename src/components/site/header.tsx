@@ -948,8 +948,9 @@ export function Header({
                 <span className="mt-1 flex flex-wrap gap-1">
                   {has("ADMIN") ? <RoleChip label="Admin" /> : null}
                   {has("SHOP_OWNER") ? <RoleChip label="Shop owner" /> : null}
+                  {has("PROVIDER") ? <RoleChip label="Provider" /> : null}
                   {has("PRODUCER") ? <RoleChip label="Producer" /> : null}
-                  {!has("ADMIN") && !has("SHOP_OWNER") && !has("PRODUCER") ? <RoleChip label="Shopper" /> : null}
+                  {!has("ADMIN") && !has("SHOP_OWNER") && !has("PROVIDER") && !has("PRODUCER") ? <RoleChip label="Shopper" /> : null}
                 </span>
               </DropdownMenuLabel>
               {activityActors.length > 1 ? (
@@ -975,7 +976,7 @@ export function Header({
               <DropdownMenuItem asChild>
                 <Link href="/me/tools/budget" className="gap-2"><Calculator className="size-3.5" /> {t("nav.smartTools")}</Link>
               </DropdownMenuItem>
-              {has("SHOP_OWNER") || has("PRODUCER") ? (
+              {has("SHOP_OWNER") || has("PROVIDER") || has("PRODUCER") ? (
                 <DropdownMenuItem asChild>
                   <Link href="/me/dashboard" className="gap-2"><LayoutDashboard className="size-3.5" /> {t("nav.shopDashboard")}</Link>
                 </DropdownMenuItem>
@@ -1122,7 +1123,7 @@ export function Header({
                   >
                     <LifeBuoy className="size-4 text-muted-foreground" /> {t("nav.support")}
                   </Link>
-                  {has("SHOP_OWNER") || has("PRODUCER") ? (
+                  {has("SHOP_OWNER") || has("PROVIDER") || has("PRODUCER") ? (
                     <Link
                       href="/me/dashboard"
                       onClick={() => setMenuOpen(false)}

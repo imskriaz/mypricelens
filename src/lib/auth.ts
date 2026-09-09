@@ -113,24 +113,67 @@ export type SessionUser = {
   name: string;
   email: string;
   phone: string | null;
-  role: string; // ACTIVE role — what the user operates as right now
-  roles: string[]; // every granted role (same user can be customer + admin + shopowner + producer)
+  role: string; // platform access role; business capabilities are derived from owned records
+  roles: string[]; // platform access roles plus derived business capabilities
+  capabilities: AccountCapabilities;
   handle: string | null;
   avatarEmoji: string;
   locale: string;
 };
 
+export type AccountCapabilities = {
+  shopOwner: boolean;
+  claimedProvider: boolean;
+  producer: boolean;
+};
+
+const PLATFORM_ROLES = ["MODERATOR", "ADMIN", "SUPER_ADMIN"] as const;
+
+function storedPlatformRoles(role: string, rolesJson: string): string[] {
+  let parsed: string[] = [];
+  try {
+    const value = JSON.parse(rolesJson ?? "[]");
+    parsed = Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
+  } catch {
+    parsed = [];
+  }
+  const granted = new Set([role, ...parsed]);
+  return ["USER", ...PLATFORM_ROLES.filter((item) => granted.has(item))];
+}
+
+export async function getAccountCapabilities(userId: string): Promise<AccountCapabilities> {
+  const [ownedShops, claimedProviders, producerOffers] = await Promise.all([
+    db.shop.count({ where: { ownerId: userId, status: "ACTIVE" } }),
+    db.provider.count({ where: { claimedById: userId, claimStatus: "APPROVED", status: "ACTIVE" } }),
+    db.producerOffer.count({ where: { producerId: userId } }),
+  ]);
+  return {
+    shopOwner: ownedShops > 0,
+    claimedProvider: claimedProviders > 0,
+    producer: producerOffers > 0,
+  };
+}
+
+export async function getAccountRoles(userId: string, role: string, rolesJson: string): Promise<string[]> {
+  const capabilities = await getAccountCapabilities(userId);
+  return [
+    ...storedPlatformRoles(role, rolesJson),
+    ...(capabilities.shopOwner ? ["SHOP_OWNER"] : []),
+    ...(capabilities.claimedProvider ? ["PROVIDER"] : []),
+    ...(capabilities.producer ? ["PRODUCER"] : []),
+  ];
+}
+
 function toSessionUser(u: {
   id: string; name: string; email: string; phone: string | null; role: string;
   roles: string; handle: string | null; avatarEmoji: string; locale: string;
 }): SessionUser {
-  let parsed: string[] = [];
-  try { parsed = JSON.parse(u.roles ?? "[]"); } catch { parsed = []; }
-  const roles = parsed.length ? parsed : [u.role];
-  if (!roles.includes(u.role)) roles.push(u.role);
+  const roles = storedPlatformRoles(u.role, u.roles);
+  const role = PLATFORM_ROLES.includes(u.role as (typeof PLATFORM_ROLES)[number]) ? u.role : "USER";
   return {
     id: u.id, name: u.name, email: u.email, phone: u.phone,
-    role: u.role, roles, handle: u.handle, avatarEmoji: u.avatarEmoji, locale: u.locale,
+    role, roles, capabilities: { shopOwner: false, claimedProvider: false, producer: false },
+    handle: u.handle, avatarEmoji: u.avatarEmoji, locale: u.locale,
   };
 }
 
@@ -164,7 +207,15 @@ export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
     return null;
   }
   if (!session.user.active) return null;
-  return toSessionUser(session.user);
+  const user = toSessionUser(session.user);
+  const capabilities = await getAccountCapabilities(user.id);
+  const roles = [
+    ...user.roles,
+    ...(capabilities.shopOwner ? ["SHOP_OWNER"] : []),
+    ...(capabilities.claimedProvider ? ["PROVIDER"] : []),
+    ...(capabilities.producer ? ["PRODUCER"] : []),
+  ];
+  return { ...user, roles, capabilities };
 });
 
 export async function requireAdmin(): Promise<SessionUser | null> {

@@ -15,7 +15,9 @@ export async function GET() {
     take: 60,
   });
   return NextResponse.json({
+    // Kept for older clients; dashboard rendering is controlled by capabilities and records.
     role: user.role,
+    capabilities: user.capabilities,
     shops,
     claimable: claimable.map((s) => ({
       id: s.id, name: s.name, countrySlug: s.country.slug, countryFlag: s.country.flag,

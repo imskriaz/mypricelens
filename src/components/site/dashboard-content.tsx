@@ -8,7 +8,7 @@ import { getOwnerDashboard } from "@/lib/dash";
 import { db } from "@/lib/db";
 import { fmtMoney } from "@/lib/format";
 import { DeltaBadge, EmojiTile, ShopDot, SectionHeader, fmtPctSafe } from "@/components/site/shared";
-import { DashClaimButton, DashRoleSwitch } from "@/components/site/dash-role-switch";
+import { DashClaimButton } from "@/components/site/dash-claim-button";
 import { ApiKeyManager } from "@/components/site/api-key-manager";
 import { ServicesManager } from "@/components/site/services-manager";
 import { getCountry } from "@/lib/market";
@@ -26,8 +26,8 @@ export async function DashboardContent({ user }: { user: DashboardUser }) {
   });
   // entities the user can attach services to (owned shops + claimed providers)
   const [ownedShops, claimedProviders, bdCountry] = await Promise.all([
-    db.shop.findMany({ where: { ownerId: user.id }, select: { id: true, name: true, key: true, country: { select: { currencySymbol: true } } } }),
-    db.provider.findMany({ where: { claimedById: user.id, claimStatus: "APPROVED" }, select: { id: true, name: true } }),
+    db.shop.findMany({ where: { ownerId: user.id, status: "ACTIVE" }, select: { id: true, name: true, key: true, country: { select: { currencySymbol: true } } } }),
+    db.provider.findMany({ where: { claimedById: user.id, claimStatus: "APPROVED", status: "ACTIVE" }, select: { id: true, name: true } }),
     getCountry("bd"),
   ]);
   const ownedEntities = [
@@ -45,21 +45,24 @@ export async function DashboardContent({ user }: { user: DashboardUser }) {
             <LayoutDashboard className="size-6" />
           </span>
           <div>
-            <h1 className="text-lg font-bold tracking-tight">Shop dashboard</h1>
+            <h1 className="text-lg font-bold tracking-tight">Business dashboard</h1>
             <p className="text-xs text-muted-foreground">
-              {user.name} · <span className="font-semibold text-primary">{user.role === "SHOP_OWNER" ? "Shop owner" : user.role}</span>
-              {" · "}competitor price analysis
+              {user.name} · tools are based on the shops and provider listings linked to this account
             </p>
           </div>
         </div>
-        <DashRoleSwitch currentRole={user.role} grantedRoles={user.roles} />
+        <div className="flex flex-wrap gap-1.5 text-[11px] font-semibold">
+          {ownedShops.length ? <span className="rounded-full bg-primary/10 px-2.5 py-1 text-primary">{ownedShops.length} owned shop{ownedShops.length === 1 ? "" : "s"}</span> : null}
+          {claimedProviders.length ? <span className="rounded-full bg-primary/10 px-2.5 py-1 text-primary">{claimedProviders.length} claimed provider{claimedProviders.length === 1 ? "" : "s"}</span> : null}
+        </div>
       </div>
 
-      {/* partner API + services management — every role gets the same tooling */}
-      <div className="mb-8 space-y-4">
-        <ApiKeyManager shopKeys={ownedShops.map((s) => s.key)} />
-        <ServicesManager ownedEntities={ownedEntities} currencySymbol={currencySymbol} />
-      </div>
+      {ownedEntities.length ? (
+        <div className="mb-8 space-y-4">
+          {ownedShops.length ? <ApiKeyManager shopKeys={ownedShops.map((s) => s.key)} /> : null}
+          <ServicesManager ownedEntities={ownedEntities} currencySymbol={currencySymbol} />
+        </div>
+      ) : null}
 
       {!shops.length ? (
         <div className="space-y-4">
