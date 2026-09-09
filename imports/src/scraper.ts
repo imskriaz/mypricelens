@@ -30,7 +30,16 @@ const MAX_ITEMS = 500;
 const MAX_REDIRECTS = 3;
 const FETCH_TIMEOUT_MS = 15_000;
 const DNS_CACHE_MS = 5 * 60_000;
+const DNS_CACHE_MAX = 256;
 const dnsCache = new Map<string, { expiresAt: number; addresses: Array<{ address: string; family: 4 | 6 }> }>();
+const dnsInFlight = new Map<string, Promise<Array<{ address: string; family: 4 | 6 }>>>();
+
+export function decodePageBody(bytes: Buffer, encoding: string): Buffer {
+  const compressed = encoding === "gzip" || (bytes[0] === 0x1f && bytes[1] === 0x8b);
+  const decoded = compressed ? gunzipSync(bytes, { maxOutputLength: MAX_HTML_BYTES }) : bytes;
+  if (decoded.length > MAX_HTML_BYTES) throw new Error("Decompressed page is larger than the 2 MB scrape limit");
+  return decoded;
+}
 
 function isPrivateIp(address: string): boolean {
   const normalized = address.toLowerCase().replace(/^\[|\]$/g, "");
@@ -88,20 +97,33 @@ async function resolveWithDoh(host: string): Promise<Array<{ address: string; fa
 async function resolvePublicHost(host: string): Promise<Array<{ address: string; family: 4 | 6 }>> {
   if (net.isIP(host)) return [{ address: host, family: net.isIP(host) as 4 | 6 }];
   const cached = dnsCache.get(host);
-  if (cached && cached.expiresAt > Date.now()) return cached.addresses;
-  let addresses: Array<{ address: string; family: 4 | 6 }>;
-  try {
-    addresses = await Promise.race([
-      dns.lookup(host, { all: true, verbatim: true }) as Promise<Array<{ address: string; family: 4 | 6 }>>,
-      new Promise<never>((_, reject) => setTimeout(() => reject(new Error("Host lookup timed out")), 2_000)),
-    ]);
-  } catch {
-    addresses = await resolveWithDoh(host);
+  if (cached && cached.expiresAt > Date.now()) {
+    dnsCache.delete(host);
+    dnsCache.set(host, cached);
+    return cached.addresses;
   }
-  if (!addresses.length) throw new Error("Could not resolve the page host");
-  if (addresses.some((entry) => isPrivateIp(entry.address))) throw new Error("Page host resolves to a private network address");
-  dnsCache.set(host, { expiresAt: Date.now() + DNS_CACHE_MS, addresses });
-  return addresses;
+  if (cached) dnsCache.delete(host);
+  const pending = dnsInFlight.get(host);
+  if (pending) return pending;
+  const lookup = (async () => {
+    let addresses: Array<{ address: string; family: 4 | 6 }>;
+    try {
+      addresses = await Promise.race([
+        dns.lookup(host, { all: true, verbatim: true }) as Promise<Array<{ address: string; family: 4 | 6 }>>,
+        new Promise<never>((_, reject) => setTimeout(() => reject(new Error("Host lookup timed out")), 2_000)),
+      ]);
+    } catch {
+      addresses = await resolveWithDoh(host);
+    }
+    if (!addresses.length) throw new Error("Could not resolve the page host");
+    if (addresses.some((entry) => isPrivateIp(entry.address))) throw new Error("Page host resolves to a private network address");
+    while (dnsCache.size >= DNS_CACHE_MAX) dnsCache.delete(dnsCache.keys().next().value!);
+    dnsCache.set(host, { expiresAt: Date.now() + DNS_CACHE_MS, addresses });
+    return addresses;
+  })();
+  dnsInFlight.set(host, lookup);
+  try { return await lookup; }
+  finally { if (dnsInFlight.get(host) === lookup) dnsInFlight.delete(host); }
 }
 
 async function safeUrl(raw: string): Promise<URL> {
@@ -154,8 +176,9 @@ async function requestPage(url: URL, headers: Record<string, string>, method = "
           const bytes = Buffer.concat(chunks);
           const encoding = String(response.headers["content-encoding"] ?? "").toLowerCase();
           if (encoding && encoding !== "identity" && encoding !== "gzip") throw new Error(`Unsupported provider compression: ${encoding}`);
-          const decoded = encoding === "gzip" || (bytes[0] === 0x1f && bytes[1] === 0x8b) ? gunzipSync(bytes) : bytes;
-          if (decoded.length > MAX_HTML_BYTES) throw new Error("Decompressed page is larger than the 2 MB scrape limit");
+          // maxOutputLength stops decompression before a zip bomb can allocate
+          // an unbounded output buffer on the worker event loop.
+          const decoded = decodePageBody(bytes, encoding);
           resolve({
             status: response.statusCode ?? 0,
             location: response.headers.location,
@@ -166,7 +189,11 @@ async function requestPage(url: URL, headers: Record<string, string>, method = "
         } catch (error) { reject(error instanceof Error ? error : new Error("Could not decompress provider response")); }
       });
     });
-    request.setTimeout(Math.max(1_000, Math.min(120_000, timeoutMs)), () => request.destroy(new Error("Page fetch timed out")));
+    const boundedTimeout = Math.max(1_000, Math.min(120_000, timeoutMs));
+    const totalTimer = setTimeout(() => request.destroy(new Error("Page fetch timed out")), boundedTimeout);
+    totalTimer.unref();
+    request.setTimeout(boundedTimeout, () => request.destroy(new Error("Page fetch timed out")));
+    request.once("close", () => clearTimeout(totalTimer));
     request.on("error", reject);
     request.end(body);
   });

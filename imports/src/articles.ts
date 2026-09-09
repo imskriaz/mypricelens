@@ -10,6 +10,7 @@ const MAX_FEED_BYTES = 2_000_000;
 const MAX_ARTICLES_PER_FEED = 50;
 const MAX_TITLE_CHARS = 240;
 const MAX_SUMMARY_CHARS = 2_000;
+const ARTICLE_FETCH_CONCURRENCY = 3;
 
 export type ArticleFeedDefinition = {
   country: string;
@@ -154,6 +155,19 @@ async function harvestSource(source: { id: string; feedUrl: string; intervalHour
   }
 }
 
+async function mapConcurrent<T, R>(rows: T[], concurrency: number, task: (row: T) => Promise<R>): Promise<R[]> {
+  const output = new Array<R>(rows.length);
+  let cursor = 0;
+  async function slot() {
+    while (cursor < rows.length) {
+      const index = cursor++;
+      output[index] = await task(rows[index]);
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(concurrency, rows.length) }, slot));
+  return output;
+}
+
 /** Synchronize configured feeds that are due. Every fetch is bounded and
  * failures are recorded on the source while existing articles stay visible. */
 export async function runArticleHarvest(options: { force?: boolean; lease?: ImportLease } = {}): Promise<ArticleHarvestResult> {
@@ -175,7 +189,7 @@ export async function runArticleHarvest(options: { force?: boolean; lease?: Impo
     })));
   }
   const due = sources.filter((source) => options.force || !source.lastFetchedAt || Date.now() - source.lastFetchedAt.getTime() >= source.intervalHours * 3_600_000);
-  const settled = await Promise.all(due.map((source) => harvestSource(source, options.lease)));
+  const settled = await mapConcurrent(due, ARTICLE_FETCH_CONCURRENCY, (source) => harvestSource(source, options.lease));
   const errors = settled.flatMap((result) => result.error ? [result.error] : []);
   return { enabled: true, sources: sources.length, fetched: due.length, articles: settled.reduce((sum, result) => sum + result.articles, 0), failed: errors.length, errors: errors.slice(0, 10) };
 }

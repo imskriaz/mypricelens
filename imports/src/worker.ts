@@ -25,7 +25,7 @@ if (!capabilities.length || capabilities.length !== requestedCapabilities.length
 let stopping = false;
 
 async function main() {
-  const [{ claimImportJob, heartbeatImportJob, completeImportJob, failImportJob, registerWorker, heartbeatWorker, stopWorker }, { runShopSyncLocal }, { applyQueuedShopPrices }, { db }] = await Promise.all([
+  const [{ claimImportJob, maintainImportQueue, heartbeatImportJob, completeImportJob, failImportJob, registerWorker, heartbeatWorker, stopWorker }, { runShopSyncLocal }, { applyQueuedShopPrices }, { db }] = await Promise.all([
     import("./queue"),
     import("./sync"),
     import("./partner"),
@@ -33,16 +33,30 @@ async function main() {
   ]);
   await registerWorker({ id: workerId, name: process.env.IMPORT_WORKER_NAME?.trim() || workerId, hostname: hostname(), version: workerVersion, capabilities, maxConcurrency: concurrency, dashboardUrl: process.env.IMPORT_DASHBOARD_URL?.trim() || null });
   const registryHeartbeat = setInterval(() => { void heartbeatWorker(workerId).catch(() => undefined); }, 30_000);
+  await maintainImportQueue();
+  let maintenanceBusy = false;
+  const queueMaintenance = setInterval(() => {
+    if (maintenanceBusy) return;
+    maintenanceBusy = true;
+    void maintainImportQueue()
+      .catch((error) => console.error(`Queue maintenance failed: ${error instanceof Error ? error.message : "unknown error"}`))
+      .finally(() => { maintenanceBusy = false; });
+  }, 60_000);
   async function slot() {
+  let idleMs = pollMs;
   while (!stopping) {
     const job = await claimImportJob(workerId, capabilities).catch((error) => {
       console.error(`Queue claim failed: ${error instanceof Error ? error.message : "unknown error"}`);
       return null;
     });
     if (!job) {
-      await new Promise((resolveWait) => setTimeout(resolveWait, pollMs));
+      // Back off idle database traffic while keeping busy queue pickup fast.
+      const jitter = Math.floor(Math.random() * Math.max(1, idleMs * 0.2));
+      await new Promise((resolveWait) => setTimeout(resolveWait, idleMs + jitter));
+      idleMs = Math.min(10_000, Math.max(pollMs, Math.round(idleMs * 1.7)));
       continue;
     }
+    idleMs = pollMs;
     let heartbeatBusy = false;
     const heartbeat = setInterval(() => {
       if (heartbeatBusy) return;
@@ -64,7 +78,7 @@ async function main() {
         if (!payload.userId || !payload.shopKey || !Array.isArray(payload.items)) throw new Error("Partner price job payload is invalid");
         const applied = await applyQueuedShopPrices(payload.userId, payload.shopKey, payload.items, { jobId: job.id, workerId, leaseToken: job.leaseToken });
         if (!applied.ok) throw new Error(applied.error);
-        await completeImportJob(job, workerId, { status: applied.errors.length ? "PARTIAL" : "SUCCESS", runId: "" }, false);
+        await completeImportJob(job, workerId, { status: applied.errors.length ? "PARTIAL" : "SUCCESS", runId: "", marketChanged: applied.updated + applied.created > 0 }, false);
         console.log(`PARTNER_PRICE_PUSH ${job.shopId}: ${applied.updated} updated, ${applied.created} created`);
         continue;
       }
@@ -81,7 +95,7 @@ async function main() {
         const payload = JSON.parse(job.payload ?? "{}") as { force?: boolean };
         const { runArticleHarvest } = await import("./articles");
         const output = await runArticleHarvest({ force: payload.force === true, lease: { jobId: job.id, workerId, leaseToken: job.leaseToken } });
-        await completeImportJob(job, workerId, { status: output.failed ? "PARTIAL" : "SUCCESS", runId: "", output }, false);
+        await completeImportJob(job, workerId, { status: output.failed ? "PARTIAL" : "SUCCESS", runId: "", output, marketChanged: false }, false);
         console.log(`ARTICLE_HARVEST ${job.shopId}: ${output.articles} articles`);
         continue;
       }
@@ -100,7 +114,7 @@ async function main() {
       // replayed as a whole job. Only a FAILED run enters exponential retry.
       if (result.status === "FAILED") throw new Error(result.message || `${operation} failed`);
       const continuation = operation === "CATALOG_DISCOVERY" ? Boolean(result.catalogHasMore) : Boolean(result.priceHasMore);
-      await completeImportJob(job, workerId, result, continuation);
+      await completeImportJob(job, workerId, { ...result, marketChanged: result.published }, continuation);
       console.log(`${operation} ${job.shopId}: ${result.status} (${result.itemsFound} items)`);
     } catch (error) {
       await failImportJob(job, workerId, error).catch((leaseError) => console.error(`Could not update failed job ${job.id}: ${leaseError instanceof Error ? leaseError.message : "lease lost"}`));
@@ -116,6 +130,7 @@ async function main() {
   console.log(`PriceLens import worker ${workerId} started with concurrency ${concurrency}`);
   await Promise.all(Array.from({ length: concurrency }, slot));
   clearInterval(registryHeartbeat);
+  clearInterval(queueMaintenance);
   await stopWorker(workerId);
   await db.$disconnect();
 }

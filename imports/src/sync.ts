@@ -11,6 +11,7 @@ import { getSiteConfig } from "./config";
 import { notifyPriceChange, notifyTargetHit, notifyWeeklyDigest } from "./notify";
 import { checkImageSrc, describeCheck } from "./images";
 import { createHash } from "node:crypto";
+import { Prisma } from "@prisma/client";
 import { processPendingPriceProofs } from "./price-proof";
 import { persistListingSource } from "./core/inventory";
 import { nextScheduledRun } from "./core/schedule";
@@ -96,10 +97,12 @@ function mulberry32(seed: number) {
 
 async function latestPricesByListing(listingIds: string[]): Promise<Map<string, { price: number; inStock: boolean }>> {
   if (!listingIds.length) return new Map();
-  const records = await db.priceRecord.findMany({
-    where: { listingId: { in: listingIds } },
-    orderBy: { recordedAt: "desc" },
-  });
+  const records = await db.$queryRaw<Array<{ listingId: string; price: number; inStock: boolean }>>(Prisma.sql`
+    SELECT DISTINCT ON ("listingId") "listingId", "price", "inStock"
+    FROM "PriceRecord"
+    WHERE "listingId" IN (${Prisma.join(listingIds)})
+    ORDER BY "listingId", "recordedAt" DESC
+  `);
   const map = new Map<string, { price: number; inStock: boolean }>();
   for (const r of records) {
     if (!map.has(r.listingId)) map.set(r.listingId, { price: r.price, inStock: r.inStock });
@@ -107,14 +110,33 @@ async function latestPricesByListing(listingIds: string[]): Promise<Map<string, 
   return map;
 }
 
-async function buildSimulationItems(shopId: string, cfg: SimConfig): Promise<IncomingItem[]> {
+type SyncListing = {
+  id: string;
+  matchKey: string;
+  shopProductName: string | null;
+  url: string | null;
+  productId: string;
+  product: { id: string; slug: string; name: string; unit: string; imageUrl?: string | null; brand?: string | null };
+  sources: Array<{ url: string; kind: string; locatorType: string | null; itemLocator: string | null; fieldMap: string | null; isPrimary: boolean }>;
+};
+
+const syncListingSelect = {
+  id: true,
+  matchKey: true,
+  shopProductName: true,
+  url: true,
+  productId: true,
+  product: { select: { id: true, slug: true, name: true, unit: true, imageUrl: true, brand: true } },
+  sources: {
+    where: { status: "ACTIVE" },
+    select: { url: true, kind: true, locatorType: true, itemLocator: true, fieldMap: true, isPrimary: true },
+    orderBy: [{ isPrimary: "desc" }, { lastSeenAt: "desc" }],
+  },
+} satisfies Prisma.ListingSelect;
+
+async function buildSimulationItems(shopId: string, listings: SyncListing[], cfg: SimConfig): Promise<IncomingItem[]> {
   const rng = mulberry32(Date.now() % 2147483647);
   const shop = await db.shop.findUniqueOrThrow({ where: { id: shopId }, include: { country: true } });
-
-  const listings = await db.listing.findMany({
-    where: { shopId, status: "ACTIVE" },
-    include: { product: { select: { id: true, name: true, slug: true, matchKey: true, imageUrl: true, unit: true, brand: true } } },
-  });
 
   if (listings.length > 0) {
     // price refresh of the existing catalog
@@ -257,26 +279,24 @@ export async function runShopSyncLocal(shopId: string, trigger: "MANUAL" | "SCHE
   }
   await log(run.id, "INFO", `Run started — shop "${shop.name}" (${shop.country.flag} ${shop.country.slug}), trigger=${trigger}, operation=${operation}, adapter=${shop.adapterKey}, mode=${mode}`);
 
-  const existingListings = await db.listing.findMany({
-    where: { shopId, status: "ACTIVE" },
-    orderBy: { id: "asc" },
-    select: {
-      id: true,
-      matchKey: true,
-      shopProductName: true,
-      url: true,
-      productId: true,
-      product: { select: { id: true, slug: true, name: true, unit: true } },
-      sources: {
-        where: { status: "ACTIVE" },
-        select: { url: true, kind: true, locatorType: true, itemLocator: true, fieldMap: true, isPrimary: true },
-        orderBy: [{ isPrimary: "desc" }, { lastSeenAt: "desc" }],
-      },
-    },
-  });
+  const batchSize = Math.max(1, shop.scheduleMaxItems);
   const batchStart = operation === "PRICE_REFRESH" ? Math.max(0, shop.priceCursor) : 0;
-  const batchEnd = Math.min(existingListings.length, batchStart + Math.max(1, shop.scheduleMaxItems));
-  const targets: KnownListingTarget[] = existingListings.slice(batchStart, batchEnd).map((listing) => ({
+  // Keep the persisted numeric cursor contract while making database work
+  // proportional to the configured batch. The extra row establishes whether
+  // a continuation is required without a whole-catalog count or materialize.
+  let existingListings: SyncListing[] = operation === "PRICE_REFRESH"
+    ? await db.listing.findMany({
+        where: { shopId, status: "ACTIVE" },
+        orderBy: { id: "asc" },
+        skip: batchStart,
+        take: batchSize + 1,
+        select: syncListingSelect,
+      })
+    : [];
+  const priceHasMoreFromQuery = existingListings.length > batchSize;
+  if (priceHasMoreFromQuery) existingListings = existingListings.slice(0, batchSize);
+  const batchEnd = batchStart + existingListings.length;
+  const targets: KnownListingTarget[] = existingListings.map((listing) => ({
     matchKey: listing.matchKey,
     name: listing.shopProductName || listing.product.name,
     slug: listing.product.slug,
@@ -294,10 +314,10 @@ export async function runShopSyncLocal(shopId: string, trigger: "MANUAL" | "SCHE
   let catalogHasMore = false;
   let catalogNextCursor: string | null = shop.catalogCursor;
   let catalogComplete = shop.catalogComplete;
-  let priceHasMore = operation === "PRICE_REFRESH" && batchEnd < existingListings.length;
+  let priceHasMore = operation === "PRICE_REFRESH" && priceHasMoreFromQuery;
 
   if (operation === "PRICE_REFRESH" && !targets.length) {
-    if (existingListings.length && shop.priceCursor > 0) {
+    if (shop.priceCursor > 0) {
       await withImportLease(lease, (tx) => tx.shop.update({ where: { id: shopId }, data: { priceCursor: 0 } }));
       message = "Approved listing set changed during refresh; cursor reset for the next complete cycle";
     }
@@ -350,7 +370,7 @@ export async function runShopSyncLocal(shopId: string, trigger: "MANUAL" | "SCHE
       try {
         Object.assign(cfg, shop.adapterConfig ? JSON.parse(shop.adapterConfig) : {});
       } catch { /* bad JSON — defaults */ }
-      items = await buildSimulationItems(shopId, cfg);
+      items = await buildSimulationItems(shopId, existingListings, cfg);
       await log(run.id, "INFO", `Simulation adapter produced ${items.length} items (volatility ${cfg.volatilityPct ?? 2}%, priceLevel ${cfg.priceLevel ?? 1})`);
     }
   } catch (e) {
@@ -371,6 +391,15 @@ export async function runShopSyncLocal(shopId: string, trigger: "MANUAL" | "SCHE
   }
 
   if (operation === "CATALOG_DISCOVERY") {
+    // Discovery needs existing rows only for the harvested keys in this page.
+    // Loading them after harvest avoids retaining the shop's full catalog.
+    const matchKeys = [...new Set(items.map((item) => item.matchKey))];
+    existingListings = matchKeys.length
+      ? await db.listing.findMany({
+          where: { shopId, status: "ACTIVE", matchKey: { in: matchKeys } },
+          select: syncListingSelect,
+        })
+      : [];
     const listingByMatchKey = new Map(existingListings.map((listing) => [listing.matchKey, listing]));
     let matched = 0;
     let staged = 0;
@@ -611,7 +640,12 @@ export async function runShopSyncLocal(shopId: string, trigger: "MANUAL" | "SCHE
   // price records for brand-new listings (created above) are written here
   {
     const newListings = await db.listing.findMany({
-      where: { shopId, status: "ACTIVE", priceRecords: { none: { recordedAt: today } } },
+      where: {
+        shopId,
+        status: "ACTIVE",
+        matchKey: { in: [...new Set(items.map((item) => item.matchKey))] },
+        priceRecords: { none: { recordedAt: today } },
+      },
       select: { id: true, matchKey: true },
     });
     const itemByMatchKey = new Map(items.map((i) => [i.matchKey, i]));

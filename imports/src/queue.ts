@@ -20,9 +20,9 @@ export async function stopWorker(id: string) {
 
 export type ClaimedImportJob = Pick<ImportJob, "id" | "shopId" | "trigger" | "operation" | "payload" | "attempts" | "maxAttempts" | "assignedWorkerId"> & { leaseToken: string };
 
-export async function claimImportJob(workerId: string, capabilities: string[] = ["PRICE_REFRESH", "CATALOG_DISCOVERY", "PARTNER_PRICE_PUSH"]): Promise<ClaimedImportJob | null> {
-  const token = randomUUID();
-  return db.$transaction(async (tx) => {
+/** Recover stale leases independently of the hot queue-claim path. */
+export async function maintainImportQueue(): Promise<void> {
+  await db.$transaction(async (tx) => {
     await tx.$executeRaw(Prisma.sql`
       UPDATE "SyncRun" AS run
       SET "status"='FAILED', "finishedAt"=COALESCE(run."finishedAt", (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')),
@@ -53,6 +53,12 @@ export async function claimImportJob(workerId: string, capabilities: string[] = 
       WHERE "status" IN ('ONLINE','DRAINING')
         AND "lastHeartbeatAt" < (CURRENT_TIMESTAMP AT TIME ZONE 'UTC') - INTERVAL '90 seconds'
     `);
+  });
+}
+
+export async function claimImportJob(workerId: string, capabilities: string[] = ["PRICE_REFRESH", "CATALOG_DISCOVERY", "PARTNER_PRICE_PUSH"]): Promise<ClaimedImportJob | null> {
+  const token = randomUUID();
+  return db.$transaction(async (tx) => {
     const rows = await tx.$queryRaw<ClaimedImportJob[]>(Prisma.sql`
     WITH candidate AS (
       SELECT j."id" FROM "ImportJob" j
@@ -85,11 +91,12 @@ export async function heartbeatImportJob(jobId: string, workerId: string, leaseT
   if (result.count !== 1) throw new Error("Import job lease was lost");
 }
 
-export async function completeImportJob(job: ClaimedImportJob, workerId: string, result: { status: string; runId: string; output?: unknown }, continuation: boolean) {
+export async function completeImportJob(job: ClaimedImportJob, workerId: string, result: { status: string; runId: string; output?: unknown; marketChanged?: boolean }, continuation: boolean) {
   return db.$transaction(async (tx) => {
     const updated = await tx.importJob.updateMany({ where: { id: job.id, status: "RUNNING", lockedBy: workerId, leaseToken: job.leaseToken }, data: { status: result.status, syncRunId: result.runId || null, result: result.output === undefined ? null : JSON.stringify(result.output).slice(0, 500_000), finishedAt: new Date(), heartbeatAt: new Date(), lockedBy: null, leaseToken: null, error: null } });
     if (updated.count !== 1) throw new Error("Import job lease was lost before completion");
-    if (job.operation !== "PREVIEW") {
+    const marketOperation = ["PRICE_REFRESH", "CATALOG_DISCOVERY", "PARTNER_PRICE_PUSH", "IMAGE_AUDIT", "FX_REFRESH"].includes(job.operation);
+    if (marketOperation && result.marketChanged !== false) {
       await tx.siteConfig.upsert({
         where: { key: "runtime.importRevision" },
         create: { key: "runtime.importRevision", value: `${Date.now()}-${job.id}`, type: "string", category: "sync", label: "Importer data revision", hint: "Internal cache fence advanced by standalone import workers." },

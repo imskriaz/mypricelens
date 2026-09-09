@@ -23,6 +23,8 @@
     "audit:web": "node scripts/audit-pages.mjs",
     "audit:cache": "tsx scripts/audit-cache.ts",
     "audit:images": "tsx scripts/audit-images.ts",
+    "audit:importer-resources": "tsx scripts/audit-importer-resources.ts",
+    "audit:import-queue": "tsx scripts/audit-import-queue.ts",
     "audit:market-performance": "tsx scripts/audit-market-performance.ts",
     "audit:tracking": "tsx scripts/audit-tracking.ts",
     "audit:workflows": "tsx scripts/audit-workflows.ts",
