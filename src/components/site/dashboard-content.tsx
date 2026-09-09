@@ -57,12 +57,10 @@ export async function DashboardContent({ user }: { user: DashboardUser }) {
         </div>
       </div>
 
-      {ownedEntities.length ? (
-        <div className="mb-8 space-y-4">
-          {ownedShops.length ? <ApiKeyManager shopKeys={ownedShops.map((s) => s.key)} /> : null}
-          <ServicesManager ownedEntities={ownedEntities} currencySymbol={currencySymbol} />
-        </div>
-      ) : null}
+      <div className="mb-8 space-y-4">
+        <ApiKeyManager shopKeys={ownedShops.map((s) => s.key)} />
+        <ServicesManager ownedEntities={ownedEntities} currencySymbol={currencySymbol} />
+      </div>
 
       {!shops.length ? (
         <div className="space-y-4">
