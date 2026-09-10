@@ -124,6 +124,9 @@ export default async function ProductPage({ params }: Params) {
         {p.subSlug ? (
           <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap"><ChevronRight className="size-3" /><Link href={`/${c.slug}/marketplace/products?category=${p.categorySlug}&sub=${p.subSlug}`} className="hover:text-foreground">{p.subName}</Link></span>
         ) : null}
+        {detail.classification?.generic ? (
+          <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap"><ChevronRight className="size-3" /><Link href={`/${c.slug}/marketplace/products/generic/${detail.classification.generic.slug}`} className="hover:text-foreground">{detail.classification.generic.name}</Link></span>
+        ) : null}
         <span className="inline-flex min-w-0 max-w-full items-center gap-1"><ChevronRight className="size-3 shrink-0" /><span className="truncate whitespace-nowrap text-foreground">{p.name}</span></span>
       </nav>
 
@@ -331,18 +334,31 @@ export default async function ProductPage({ params }: Params) {
             )}
           </section>
 
-          {/* description + meta (subcategory-level product meta map) */}
-          {p.description ? (
+          {/* Exact product detail plus additive category/generic/facet metadata. */}
+          {p.description || detail.classification ? (
             <section className="rounded-2xl border p-4">
               <h2 className="mb-2 text-sm font-bold uppercase tracking-wide">About this product</h2>
-              <p className="text-sm leading-relaxed text-foreground/90">{p.description}</p>
+              {p.description ? <p className="text-sm leading-relaxed text-foreground/90">{p.description}</p> : null}
               {/* meta chips — brand, unit, canonical units, keywords, category price range */}
               <div className="mt-3 space-y-2">
                 <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                  {detail.classification?.generic ? (
+                    <Link href={`/${c.slug}/marketplace/products/generic/${detail.classification.generic.slug}`} className="rounded-full bg-primary/10 px-2 py-0.5 font-semibold text-primary hover:bg-primary/20">
+                      Generic: {detail.classification.generic.name}
+                      {detail.classification.generic.path !== detail.classification.generic.name ? ` · ${detail.classification.generic.path}` : ""}
+                    </Link>
+                  ) : null}
                   {p.brand ? (
                     <span className="rounded-full bg-muted px-2 py-0.5 font-semibold">🏷️ {p.brand}</span>
                   ) : null}
                   <span className="rounded-full bg-muted px-2 py-0.5 font-semibold">⚖️ sold as {p.unit}</span>
+                  {detail.classification?.features
+                    .filter((feature) => !["brand", "weight", "pack-size"].includes(feature.key))
+                    .map((feature) => (
+                      <span key={`${feature.key}-${feature.value}`} className="rounded-full bg-muted px-2 py-0.5 font-semibold">
+                        {feature.key.replaceAll("-", " ")}: {feature.value}
+                      </span>
+                    ))}
                   {detail.meta?.units?.length ? (
                     <span className="rounded-full bg-muted/60 px-2 py-0.5 text-muted-foreground">
                       usually sold in {detail.meta.units.slice(0, 4).join(" · ")}

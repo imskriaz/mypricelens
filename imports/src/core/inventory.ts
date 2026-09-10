@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { Prisma } from "@prisma/client";
 import { assertPublicUrl } from "../scraper";
 import type { HarvestedItem } from "./types";
 import { withImportLease, type ImportLease } from "../lease";
@@ -26,6 +27,11 @@ export function inventorySourceKey(shopId: string, canonicalUrl: string, locator
   return createHash("sha256").update(`${shopId}:${canonicalUrl}:${locatorHash}`).digest("hex");
 }
 
+function snapshotRawMeta(rawMeta: Record<string, unknown> | undefined): Prisma.InputJsonValue | undefined {
+  if (rawMeta === undefined) return undefined;
+  return JSON.parse(JSON.stringify(rawMeta)) as Prisma.InputJsonValue;
+}
+
 export async function persistListingSource(input: {
   shopId: string;
   listingId?: string | null;
@@ -50,64 +56,93 @@ export async function persistListingSource(input: {
     : "";
   const sourceKey = inventorySourceKey(input.shopId, canonicalUrl, locatorHash);
   return withImportLease(input.lease, async (tx) => {
-  if (input.listingId && input.isPrimary) {
-    await tx.listingSource.updateMany({ where: { listingId: input.listingId, isPrimary: true, NOT: { sourceKey } }, data: { isPrimary: false } });
-  }
-  return tx.listingSource.upsert({
-    where: { sourceKey },
-    create: {
-      shopId: input.shopId,
-      listingId: input.listingId,
-      productId: input.productId,
-      url: itemUrl,
-      canonicalUrl,
-      sourceKey,
-      kind: input.kind ?? "DETAIL_PAGE",
-      locatorType: input.locatorType,
-      itemLocator: input.itemLocator,
-      locatorHash,
-      isPrimary: Boolean(input.isPrimary),
-      status: input.status,
-      origin: input.origin,
-      candidateName: input.item.shopProductName,
-      candidateUnit: input.item.unit,
-      candidateBrand: input.item.brand,
-      candidateImageUrl: input.item.imageUrl,
-      candidatePrice: input.item.price,
-      candidateInStock: input.item.inStock,
-      candidateMeta: input.item.rawMeta ? JSON.stringify(input.item.rawMeta).slice(0, 50_000) : null,
-      submittedById: input.submittedById,
-      harvestAttemptId: input.harvestAttemptId,
-      candidateCategoryId: input.classification?.categoryId,
-      classificationScore: input.classification?.score,
-      classificationMethod: input.classification?.method,
-      llmSuggestion: input.classification?.llmSuggestion,
-      lastSeenAt: new Date(),
-    },
-    update: {
-      listingId: input.listingId ?? undefined,
-      productId: input.productId ?? undefined,
-      url: itemUrl,
-      kind: input.kind ?? undefined,
-      locatorType: input.locatorType ?? undefined,
-      itemLocator: input.itemLocator ?? undefined,
-      isPrimary: input.isPrimary ?? undefined,
-      candidateName: input.item.shopProductName,
-      candidateUnit: input.item.unit,
-      candidateBrand: input.item.brand,
-      candidateImageUrl: input.item.imageUrl,
-      candidatePrice: input.item.price,
-      candidateInStock: input.item.inStock,
-      candidateMeta: input.item.rawMeta ? JSON.stringify(input.item.rawMeta).slice(0, 50_000) : undefined,
-      lastSeenAt: new Date(),
-      lastFetchStatus: "SUCCESS",
-      lastFetchedAt: new Date(),
-      harvestAttemptId: input.harvestAttemptId ?? undefined,
-      candidateCategoryId: input.classification?.categoryId ?? undefined,
-      classificationScore: input.classification?.score ?? undefined,
-      classificationMethod: input.classification?.method ?? undefined,
-      llmSuggestion: input.classification?.llmSuggestion ?? undefined,
-    },
-  });
+    const observedAt = new Date();
+    if (input.listingId && input.isPrimary) {
+      await tx.listingSource.updateMany({ where: { listingId: input.listingId, isPrimary: true, NOT: { sourceKey } }, data: { isPrimary: false } });
+    }
+    const source = await tx.listingSource.upsert({
+      where: { sourceKey },
+      create: {
+        shopId: input.shopId,
+        listingId: input.listingId,
+        productId: input.productId,
+        url: itemUrl,
+        canonicalUrl,
+        sourceKey,
+        kind: input.kind ?? "DETAIL_PAGE",
+        locatorType: input.locatorType,
+        itemLocator: input.itemLocator,
+        locatorHash,
+        isPrimary: Boolean(input.isPrimary),
+        status: input.status,
+        origin: input.origin,
+        candidateName: input.item.shopProductName,
+        candidateUnit: input.item.unit,
+        candidateBrand: input.item.brand,
+        candidateImageUrl: input.item.imageUrl,
+        candidatePrice: input.item.price,
+        candidateInStock: input.item.inStock,
+        candidateMeta: input.item.rawMeta ? JSON.stringify(input.item.rawMeta).slice(0, 50_000) : null,
+        submittedById: input.submittedById,
+        harvestAttemptId: input.harvestAttemptId,
+        candidateCategoryId: input.classification?.categoryId,
+        classificationScore: input.classification?.score,
+        classificationMethod: input.classification?.method,
+        llmSuggestion: input.classification?.llmSuggestion,
+        lastSeenAt: observedAt,
+      },
+      update: {
+        listingId: input.listingId ?? undefined,
+        productId: input.productId ?? undefined,
+        url: itemUrl,
+        kind: input.kind ?? undefined,
+        locatorType: input.locatorType ?? undefined,
+        itemLocator: input.itemLocator ?? undefined,
+        isPrimary: input.isPrimary ?? undefined,
+        candidateName: input.item.shopProductName,
+        candidateUnit: input.item.unit,
+        candidateBrand: input.item.brand,
+        candidateImageUrl: input.item.imageUrl,
+        candidatePrice: input.item.price,
+        candidateInStock: input.item.inStock,
+        candidateMeta: input.item.rawMeta ? JSON.stringify(input.item.rawMeta).slice(0, 50_000) : undefined,
+        lastSeenAt: observedAt,
+        lastFetchStatus: "SUCCESS",
+        lastFetchedAt: observedAt,
+        harvestAttemptId: input.harvestAttemptId ?? undefined,
+        candidateCategoryId: input.classification?.categoryId ?? undefined,
+        classificationScore: input.classification?.score ?? undefined,
+        classificationMethod: input.classification?.method ?? undefined,
+        llmSuggestion: input.classification?.llmSuggestion ?? undefined,
+      },
+    });
+
+    await tx.listingSourceObservation.create({
+      data: {
+        sourceId: source.id,
+        harvestAttemptId: input.harvestAttemptId,
+        observedAt,
+        matchKey: input.item.matchKey,
+        shopProductName: input.item.shopProductName,
+        url: itemUrl,
+        canonicalUrl,
+        price: input.item.price,
+        inStock: input.item.inStock,
+        imageUrl: input.item.imageUrl,
+        unit: input.item.unit,
+        brand: input.item.brand,
+        category: input.item.category,
+        description: input.item.description,
+        sku: input.item.sku,
+        barcode: input.item.barcode,
+        availabilityEvidence: input.item.availabilityEvidence,
+        rawMeta: snapshotRawMeta(input.item.rawMeta),
+        sourceKind: input.item.sourceKind,
+        locatorType: input.item.locatorType,
+        itemLocator: input.item.itemLocator,
+      },
+    });
+
+    return source;
   });
 }

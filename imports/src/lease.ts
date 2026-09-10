@@ -18,5 +18,12 @@ export async function withImportLease<T>(lease: ImportLease | undefined, operati
   return db.$transaction(async (tx) => {
     await assertImportLease(tx, lease);
     return operation(tx);
+  }, {
+    // Catalog batches deliberately fence every write against the durable job
+    // lease. Concurrent workers can briefly queue on those row locks, and the
+    // Prisma default five-second interactive timeout is too short for a busy
+    // local/import database even though the individual write is healthy.
+    maxWait: 10_000,
+    timeout: 20_000,
   });
 }

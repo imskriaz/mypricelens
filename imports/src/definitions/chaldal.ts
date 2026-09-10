@@ -1,152 +1,196 @@
-import { scrapePage, type ScrapeConfig } from "../scraper";
-import { scrapeHarvestPage } from "../core/browser";
-import {
-  hashItems,
-  bindItemsToTargets,
-  mapConcurrent,
-  normalizeItem,
-  selectTargetUrls,
-  sitemapUrls,
-  unitsCompatible,
-  parseAdapterConfig,
-} from "../core/helpers";
-import type { HarvestDriver, HarvestedItem } from "../core/types";
+import { fetchPublicDocument } from "../scraper";
+import { hashItems, mapConcurrent, normalizeItem, parseAdapterConfig, unitsCompatible } from "../core/helpers";
+import type { HarvestDriver, HarvestedItem, KnownListingTarget } from "../core/types";
 
-/** Sitemap URLs mix products, categories, brands and utility routes. */
-function isLikelyProductUrl(raw: string, hosts: string[]): boolean {
-  try {
-    const url = new URL(raw);
-    if (!hosts.some((host) => url.hostname === host || url.hostname.endsWith(`.${host}`)) || url.pathname === "/") return false;
-    const parts = url.pathname.split("/").filter(Boolean);
-    if (parts.length !== 1) return false;
-    const slug = parts[0].toLowerCase();
-    return !/^(?:category|categories|brand|brands|search|sitemap|cart|login|account|checkout|order|orders|offers|help|about|contact|stores|terms|privacy|blog|t|track|robots)(?:[-_]|$)/i.test(slug);
-  } catch {
-    return false;
-  }
+const ASYNC_STATE_PREFIX = "window.__reactAsyncStatePacket=";
+const DEFAULT_CATEGORY_URLS = [
+  "https://chaldal.com/flour",
+  "https://chaldal.com/oil",
+  "https://chaldal.com/dal-or-lentil",
+  "https://chaldal.com/fresh-vegetable",
+  "https://chaldal.com/fresh-fruit",
+  "https://chaldal.com/milk",
+  "https://chaldal.com/eggs",
+  "https://chaldal.com/meat-fish",
+  "https://chaldal.com/beverages",
+  "https://chaldal.com/cleaning",
+  "https://chaldal.com/personal-care",
+] as const;
+
+type JsonRecord = Record<string, unknown>;
+
+function record(value: unknown): JsonRecord | null {
+  return value !== null && typeof value === "object" && !Array.isArray(value) ? value as JsonRecord : null;
 }
 
-function isChallenge(error: unknown): boolean {
-  return error instanceof Error && /JS_CHALLENGE|CAPTCHA|ACCESS_DENIED|HTTP 403|HTTP 429/i.test(error.message);
+/** Chaldal serializes .NET decimals as four integer fields. */
+function decimalValue(value: unknown): number {
+  if (typeof value === "number") return value;
+  const source = record(value);
+  if (!source) return Number.NaN;
+  const lo = Number(source.Lo);
+  const mid = Number(source.Mid);
+  const hi = Number(source.Hi);
+  const signScale = Number(source.SignScale);
+  if (![lo, mid, hi, signScale].every(Number.isInteger)) return Number.NaN;
+  const magnitude = (BigInt(hi >>> 0) << 64n) + (BigInt(mid >>> 0) << 32n) + BigInt(lo >>> 0);
+  const scale = Math.abs(signScale);
+  if (scale > 28) return Number.NaN;
+  const parsed = Number(magnitude) / 10 ** scale;
+  return signScale < 0 ? -parsed : parsed;
 }
 
-type Scraped = { page: Awaited<ReturnType<typeof scrapePage>>; strategy: "HTTP" | "BROWSER" };
+function asyncState(html: string): unknown | null {
+  const start = html.indexOf(ASYNC_STATE_PREFIX);
+  if (start < 0) return null;
+  const valueStart = start + ASYNC_STATE_PREFIX.length;
+  const end = html.indexOf("</script>", valueStart);
+  if (end < 0) return null;
+  try { return JSON.parse(html.slice(valueStart, end).trim().replace(/;$/, "")); }
+  catch { return null; }
+}
 
-async function scrapeChaldal(rawUrl: string, mapping: ScrapeConfig, timeoutMs: number, browserFallback: boolean): Promise<Scraped> {
-  if (!browserFallback) return { page: await scrapePage(rawUrl, mapping, timeoutMs), strategy: "HTTP" };
-  return scrapeHarvestPage(rawUrl, mapping, timeoutMs, true);
+function productRecords(value: unknown): JsonRecord[] {
+  const products: JsonRecord[] = [];
+  const seen = new Set<string>();
+  const visit = (nested: unknown) => {
+    if (Array.isArray(nested)) { nested.forEach(visit); return; }
+    const node = record(nested);
+    if (!node) return;
+    if (node.ProductVariantId != null && typeof node.Name === "string" && (node.Price != null || node.DiscountedPrice != null)) {
+      const key = String(node.ProductVariantId);
+      if (!seen.has(key)) { seen.add(key); products.push(node); }
+      return;
+    }
+    Object.values(node).forEach(visit);
+  };
+  visit(value);
+  return products;
+}
+
+function hasStock(row: JsonRecord): boolean {
+  if (row.BlockSale === true) return false;
+  const availability = Array.isArray(row.ProductAvailabilityForSelectedWarehouse)
+    ? row.ProductAvailabilityForSelectedWarehouse
+    : [];
+  if (availability.some((entry) => Number(record(entry)?.Quantity ?? 0) > 0)) return true;
+  return Number(row.BaseProductQuantity ?? 0) > 0;
+}
+
+function mapProduct(row: JsonRecord, pageUrl: string): HarvestedItem | null {
+  const slug = typeof row.Slug === "string" ? row.Slug.trim() : "";
+  const name = typeof row.Name === "string" ? row.Name.trim() : "";
+  const price = decimalValue(row.DiscountedPrice) || decimalValue(row.Price);
+  if (!slug || !name || !Number.isFinite(price) || price <= 0) return null;
+  const picture = Array.isArray(row.PictureUrls) ? row.PictureUrls.find((value): value is string => typeof value === "string") : undefined;
+  const url = new URL(`/${slug.replace(/^\/+/, "")}`, pageUrl).toString();
+  const item = normalizeItem({
+    name,
+    price: String(price),
+    unit: typeof row.SubText === "string" ? row.SubText : "",
+    url,
+    image: picture ?? "",
+    availability: hasStock(row) ? "in stock" : "out of stock",
+    description: typeof row.LongDescription === "string" ? row.LongDescription : "",
+    sku: String(row.ProductVariantId),
+  }, pageUrl, slug);
+  if (!item) return null;
+  return {
+    ...item,
+    sourceKind: "DETAIL_PAGE",
+    locatorType: "PRODUCT_ID",
+    itemLocator: String(row.ProductVariantId),
+    rawMeta: {
+      productVariantId: row.ProductVariantId,
+      baseProductVariantId: row.BaseProductVariantId ?? null,
+      categoryIds: row.AllRecursiveCategoryIds ?? row.AllCategoryIds ?? [],
+      countryOriginCode: row.CountryOriginCode ?? null,
+    },
+  };
+}
+
+async function readPage(url: string, timeoutMs: number): Promise<HarvestedItem[]> {
+  const fetched = await fetchPublicDocument(url, timeoutMs);
+  const state = asyncState(fetched.text);
+  if (!state) throw new Error("CHALDAL_STATE: page did not contain the public product-state packet");
+  return productRecords(state).map((row) => mapProduct(row, fetched.url)).filter((item): item is HarvestedItem => Boolean(item));
+}
+
+function targetItem(items: HarvestedItem[], target: KnownListingTarget): HarvestedItem | null {
+  const locators = new Set(target.sources.map((source) => source.itemLocator).filter(Boolean));
+  const targetUrls = new Set([target.url, ...target.sources.map((source) => source.url)].filter(Boolean).map((raw) => {
+    try { return new URL(raw!).pathname.replace(/\/$/, ""); } catch { return ""; }
+  }));
+  return items.find((item) => item.itemLocator && locators.has(item.itemLocator))
+    ?? items.find((item) => item.url && targetUrls.has(new URL(item.url).pathname.replace(/\/$/, "")))
+    ?? (items.length === 1 ? items[0] : null);
 }
 
 export const chaldalDriver: HarvestDriver = {
   adapterKey: "chaldal",
-  version: "2026-09-07.2",
+  version: "2026-09-09.1",
   async harvest(input) {
     const config = parseAdapterConfig(input.adapterConfig);
-    const discoveryUrl = typeof config.discoveryUrl === "string" && config.discoveryUrl.trim() ? config.discoveryUrl : (() => { throw new Error("DEFINITION_CONFIG: discoveryUrl is required"); })();
-    const hosts = Array.isArray(config.hosts) ? config.hosts.filter((value): value is string => typeof value === "string" && Boolean(value.trim())).map((value) => value.toLowerCase().trim()) : [];
-    if (!hosts.length) throw new Error("DEFINITION_CONFIG: hosts is required");
-    const mapping = config.detailMapping && typeof config.detailMapping === "object" ? config.detailMapping as ScrapeConfig : (() => { throw new Error("DEFINITION_CONFIG: detailMapping is required"); })();
-    if (!Object.keys(mapping.selectors ?? {}).length) throw new Error("DEFINITION_CONFIG: detailMapping.selectors is required");
-    const browserFallback = config.browserFallback === true;
-    const urls = await sitemapUrls(discoveryUrl, input.timeoutMs);
+    const configured = Array.isArray(config.categoryUrls)
+      ? config.categoryUrls.filter((value): value is string => typeof value === "string" && /^https:\/\//.test(value))
+      : [];
+    const categoryUrls = configured.length ? [...new Set(configured)] : [...DEFAULT_CATEGORY_URLS];
 
-    // Maintenance/challenge HTML has no <loc>. Never advance inventory to a
-    // complete empty catalog in that case; the caller records the challenge.
-    if (!urls.length) throw new Error("JS_CHALLENGE: Chaldal sitemap returned no URLs (maintenance or browser challenge)");
-
-    const productUrls = [...new Set(urls.filter((url) => isLikelyProductUrl(url, hosts)))];
-
-    const readDetails = async (entries: { target?: (typeof input.targets)[number]; url: string }[]) => {
-      const failures: string[] = [];
-      let browserCount = 0;
-      const found = await mapConcurrent(entries, 4, async ({ target, url }): Promise<HarvestedItem | null> => {
-        try {
-          const fetched = await scrapeChaldal(url, mapping, input.timeoutMs, browserFallback);
-          if (fetched.strategy === "BROWSER") browserCount += 1;
-          const item = normalizeItem(fetched.page.items[0] ?? {}, fetched.page.url, target?.matchKey);
-          if (!item) return null;
-          if (target && !unitsCompatible(target.unit, item.unit)) {
-            failures.push(`${target.matchKey}: rejected mismatched unit at ${url}`);
-            return null;
-          }
-          return { ...item, sourceKind: "DETAIL_PAGE" as const, locatorType: "URL_PATTERN" as const, itemLocator: new URL(fetched.page.url).pathname };
-        } catch (error) {
-          failures.push(`${target?.matchKey ?? url}: ${error instanceof Error ? error.message : "fetch failed"}`);
-          return null;
-        }
-      });
-      return { items: found.filter((item): item is HarvestedItem => Boolean(item)), failures, browserCount };
-    };
-
-    // Approved products use their existing detail/list links first. This path
-    // is bounded and does not scan the entire sitemap for every price refresh.
     if (input.targets.length) {
-      const listPages = [...new Set(input.targets.flatMap((target) => target.sources
-        .filter((source) => source.kind === "LIST_PAGE" || source.kind === "CATEGORY_PAGE")
-        .map((source) => source.url)))];
-      const categoryMapping = config.categoryMapping && typeof config.categoryMapping === "object" ? config.categoryMapping as ScrapeConfig : (() => { throw new Error("DEFINITION_CONFIG: categoryMapping is required"); })();
-      if (!Object.keys(categoryMapping.selectors ?? {}).length) throw new Error("DEFINITION_CONFIG: categoryMapping.selectors is required");
-      const listResults = await mapConcurrent(listPages, 3, async (url) => {
-        try {
-          const fetched = await scrapeChaldal(url, categoryMapping, input.timeoutMs, browserFallback);
-          return fetched.page;
-        } catch { return null; }
+      const failures: string[] = [];
+      const found = await mapConcurrent(input.targets.slice(0, input.maxItems), 4, async (target) => {
+        const urls = [...new Set([target.url, ...target.sources.map((source) => source.url)].filter((value): value is string => Boolean(value)))];
+        for (const url of urls) {
+          try {
+            const item = targetItem(await readPage(url, input.timeoutMs), target);
+            if (!item) continue;
+            if (!unitsCompatible(target.unit, item.unit)) {
+              failures.push(`${target.matchKey}: rejected mismatched unit at ${url}`);
+              return null;
+            }
+            return { ...item, matchKey: target.matchKey };
+          } catch (error) {
+            failures.push(`${target.matchKey}: ${error instanceof Error ? error.message : "fetch failed"}`);
+          }
+        }
+        return null;
       });
-      const listItems = listResults.flatMap((page) => page?.items.flatMap((raw) => {
-        const item = page ? normalizeItem(raw, page.url) : null;
-        return item ? [{ ...item, sourceKind: "LIST_PAGE" as const, locatorType: "TEXT" as const, itemLocator: item.shopProductName }] : [];
-      }) ?? []);
-      const boundListItems = bindItemsToTargets(listItems, input.targets);
-      const boundKeys = new Set(boundListItems.map((item) => item.matchKey));
-      const selected = input.targets.filter((target) => !boundKeys.has(target.matchKey)).slice(0, input.maxItems)
-        .flatMap((target) => selectTargetUrls(target, urls, hosts).slice(0, 4).map((url) => ({ target, url })));
-      const result = await readDetails(selected);
-      const items = [...boundListItems, ...result.items].slice(0, input.maxItems);
+      const items = found.filter((item): item is HarvestedItem => Boolean(item));
       return {
         items,
-        strategy: result.browserCount ? "BROWSER" as const : "HTTP" as const,
-        requestedUrl: discoveryUrl,
-        finalUrl: discoveryUrl,
+        strategy: "HTTP",
+        requestedUrl: input.website,
+        finalUrl: input.website,
         responseHash: hashItems(items),
         adapterVersion: this.version,
-        failures: result.failures,
-        metadata: { sitemapUrls: urls.length, productUrls: productUrls.length, targets: input.targets.length, mappedTargets: selected.length, browserFallbacks: result.browserCount, failedTargets: result.failures.slice(0, 20) },
+        failures,
+        metadata: { targets: input.targets.length, harvested: items.length, failedTargets: failures.slice(0, 20) },
       };
     }
 
-    // Full catalog: walk product detail URLs directly. Cursor is a stable
-    // numeric offset, so category/marketing pages cannot consume the batch.
     const offset = Math.max(0, Number(input.cursor ?? 0) || 0);
-    const batch = productUrls.slice(offset, offset + Math.max(1, input.maxItems)).map((url) => ({ url }));
-    const result = await readDetails(batch);
-    const challenged = result.failures.some(isChallenge);
-    const nextOffset = offset + batch.length;
-    const exhausted = nextOffset >= productUrls.length;
-    // Retry only challenge/network failures. Stale or non-product sitemap
-    // entries (for example retired category slugs returning 404) are safe to
-    // consume; holding the cursor on those would retry the same dead URL
-    // forever and prevent the real catalog from being reached.
-    const nextCursor = challenged ? String(offset) : (exhausted ? null : String(nextOffset));
+    const batchUrls = categoryUrls.slice(offset, offset + 3);
+    const failures: string[] = [];
+    const pages = await mapConcurrent(batchUrls, 3, async (url) => {
+      try { return await readPage(url, input.timeoutMs); }
+      catch (error) { failures.push(`${url}: ${error instanceof Error ? error.message : "fetch failed"}`); return []; }
+    });
+    const unique = new Map<string, HarvestedItem>();
+    for (const item of pages.flat()) unique.set(item.itemLocator ?? item.matchKey, item);
+    const items = [...unique.values()].slice(0, input.maxItems);
+    const nextOffset = offset + batchUrls.length;
+    const exhausted = nextOffset >= categoryUrls.length;
     return {
-      items: result.items,
-      strategy: result.browserCount ? "BROWSER" as const : "HTTP" as const,
-      requestedUrl: discoveryUrl,
-      finalUrl: discoveryUrl,
-      responseHash: hashItems(result.items),
+      items,
+      strategy: "HTTP",
+      requestedUrl: batchUrls[0] ?? input.website,
+      finalUrl: batchUrls.at(-1) ?? input.website,
+      responseHash: hashItems(items),
       adapterVersion: this.version,
-      nextCursor,
-      catalogComplete: exhausted && !challenged,
-      failures: result.failures,
-      metadata: {
-        sitemapUrls: urls.length,
-        productUrls: productUrls.length,
-        offset,
-        requested: batch.length,
-        harvested: result.items.length,
-        skippedNonProducts: Math.max(0, batch.length - result.items.length - result.failures.length),
-        browserFallbacks: result.browserCount,
-        failedUrls: result.failures.slice(0, 20),
-      },
+      nextCursor: exhausted ? null : String(nextOffset),
+      catalogComplete: exhausted,
+      failures,
+      metadata: { categoryUrls: categoryUrls.length, offset, requested: batchUrls.length, harvested: items.length, failedUrls: failures.slice(0, 20) },
     };
   },
 };

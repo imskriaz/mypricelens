@@ -114,6 +114,7 @@ type SyncListing = {
   matchKey: string;
   shopProductName: string | null;
   url: string | null;
+  inStock: boolean;
   productId: string;
   product: { id: string; slug: string; name: string; unit: string; imageUrl?: string | null; brand?: string | null };
   sources: Array<{ url: string; kind: string; locatorType: string | null; itemLocator: string | null; fieldMap: string | null; isPrimary: boolean }>;
@@ -124,6 +125,7 @@ const syncListingSelect = {
   matchKey: true,
   shopProductName: true,
   url: true,
+  inStock: true,
   productId: true,
   product: { select: { id: true, slug: true, name: true, unit: true, imageUrl: true, brand: true } },
   sources: {
@@ -502,6 +504,10 @@ export async function runShopSyncLocal(shopId: string, trigger: "MANUAL" | "SCHE
       const prev = await db.priceRecord.findFirst({
         where: {
           listingId: existing.id,
+          // A provider item that is out of stock has no publishable price for
+          // today. Compare against the last in-stock snapshot before today so
+          // an unavailable/placeholder amount can never replace that price.
+          recordedAt: { lt: today },
           ...(mode === "live" ? { source: { in: [...PUBLISHED_PRICE_SOURCES] } } : {}),
         },
         orderBy: { recordedAt: "desc" },
@@ -520,6 +526,7 @@ export async function runShopSyncLocal(shopId: string, trigger: "MANUAL" | "SCHE
         continue;
       }
       const priceChanged = !prev || prev.price !== item.price;
+      const availabilityChanged = existing.inStock !== item.inStock;
       // Keep unavailable observations, but do not turn their often-placeholder
       // amounts into a price-change claim or trigger proof capture.
       const changeData = prev && priceChanged && prev.inStock && item.inStock && mode === "live" ? {
@@ -535,31 +542,43 @@ export async function runShopSyncLocal(shopId: string, trigger: "MANUAL" | "SCHE
         itemLocator: item.itemLocator,
         evidenceExcerpt: JSON.stringify({ name: item.shopProductName, price: item.price, inStock: item.inStock, unit: item.unit ?? existing.product.unit ?? "", url: item.url ?? shop.website, observedAt: new Date().toISOString() }),
       } : null;
-      const record = await db.$transaction(async (tx) => {
-        await assertImportLease(tx, lease);
-        const current = await tx.priceRecord.upsert({
-          where: { listingId_recordedAt: { listingId: existing.id, recordedAt: today } },
-          update: { price: item.price, inStock: item.inStock, source: snapshotSource, syncRunId: run.id, harvestAttemptId },
-          create: { listingId: existing.id, price: item.price, inStock: item.inStock, recordedAt: today, source: snapshotSource, syncRunId: run.id, harvestAttemptId },
-        });
-        if (changeData) {
-          const priceChange = await tx.priceChangeLog.create({ data: { ...changeData, priceRecordId: current.id, previousPriceRecordId: prev!.id === current.id ? null : prev!.id, harvestAttemptId, evidenceSha256: createHash("sha256").update(changeData.evidenceExcerpt).digest("hex") } });
-          await tx.importJob.create({
-            data: {
-              shopId,
-              priceChangeLogId: priceChange.id,
-              trigger: "SCHEDULED",
-              operation: "PRICE_PROOF",
-              priority: Math.max(1, shop.schedulePriority - 10),
-              maxAttempts: 6,
-              payload: JSON.stringify({ priceChangeLogId: priceChange.id }),
-            },
+      // PriceRecord is a sellable-price history, not an availability ledger.
+      // Keep the last in-stock record when the provider says OUT OF STOCK;
+      // append-only ListingSourceObservation still captures that raw fact.
+      let record: { id: string; price: number; inStock: boolean } | null = null;
+      if (item.inStock) {
+        record = await db.$transaction(async (tx) => {
+          await assertImportLease(tx, lease);
+          const current = await tx.priceRecord.upsert({
+            where: { listingId_recordedAt: { listingId: existing.id, recordedAt: today } },
+            update: { price: item.price, inStock: true, source: snapshotSource, syncRunId: run.id, harvestAttemptId },
+            create: { listingId: existing.id, price: item.price, inStock: true, recordedAt: today, source: snapshotSource, syncRunId: run.id, harvestAttemptId },
           });
-        }
-        return current;
-      });
-      persisted += 1;
-      const availabilityChanged = !prev || prev.inStock !== record.inStock;
+          if (changeData) {
+            const priceChange = await tx.priceChangeLog.create({ data: { ...changeData, priceRecordId: current.id, previousPriceRecordId: prev?.id ?? null, harvestAttemptId, evidenceSha256: createHash("sha256").update(changeData.evidenceExcerpt).digest("hex") } });
+            await tx.importJob.create({
+              data: {
+                shopId,
+                priceChangeLogId: priceChange.id,
+                trigger: "SCHEDULED",
+                operation: "PRICE_PROOF",
+                priority: Math.max(1, shop.schedulePriority - 10),
+                maxAttempts: 6,
+                payload: JSON.stringify({ priceChangeLogId: priceChange.id }),
+              },
+            });
+          }
+          return current;
+        });
+        persisted += 1;
+      } else {
+        // Remove only a same-day sync/simulation snapshot that may have been
+        // written by an earlier attempt; manual/API evidence is preserved.
+        await db.$transaction(async (tx) => {
+          await assertImportLease(tx, lease);
+          await tx.priceRecord.deleteMany({ where: { listingId: existing.id, recordedAt: today, source: snapshotSource } });
+        });
+      }
       if (priceChanged || availabilityChanged) updated += 1;
       if (prev) {
         // External/local proof is intentionally conditional on an actual price
@@ -584,9 +603,11 @@ export async function runShopSyncLocal(shopId: string, trigger: "MANUAL" | "SCHE
             });
           }
         }
-        if (prev.inStock !== item.inStock) {
+        if (availabilityChanged) {
           await log(run.id, "INFO", `Stock change — ${item.shopProductName}: ${prev.inStock ? "in stock → OUT OF STOCK" : "out of stock → back in stock"}`);
         }
+      } else if (availabilityChanged) {
+        await log(run.id, "INFO", `Stock change — ${item.shopProductName}: ${existing.inStock ? "in stock → OUT OF STOCK" : "out of stock → back in stock"}`);
       }
       if (mode === "live") {
         await withImportLease(lease, (tx) => tx.listing.update({
@@ -653,6 +674,7 @@ export async function runShopSyncLocal(shopId: string, trigger: "MANUAL" | "SCHE
       where: {
         shopId,
         status: "ACTIVE",
+        inStock: true,
         matchKey: { in: [...new Set(items.map((item) => item.matchKey))] },
         priceRecords: { none: { recordedAt: today } },
       },
@@ -661,9 +683,9 @@ export async function runShopSyncLocal(shopId: string, trigger: "MANUAL" | "SCHE
     const itemByMatchKey = new Map(items.map((i) => [i.matchKey, i]));
     for (const l of newListings) {
       const item = itemByMatchKey.get(l.matchKey);
-      if (!item) continue;
+      if (!item || !item.inStock) continue;
       await withImportLease(lease, (tx) => tx.priceRecord.create({
-        data: { listingId: l.id, price: item.price, inStock: item.inStock, recordedAt: today, source: snapshotSource, syncRunId: run.id, harvestAttemptId },
+        data: { listingId: l.id, price: item.price, inStock: true, recordedAt: today, source: snapshotSource, syncRunId: run.id, harvestAttemptId },
       }));
       persisted += 1;
       updated += 1;

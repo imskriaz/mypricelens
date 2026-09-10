@@ -6,6 +6,8 @@ import { makeMatchKey, slugify } from "@/lib/matching";
 import { invalidateMarketCache } from "@/lib/market";
 import { findOrCreateCategory } from "@/lib/community";
 import { inventorySourceKey, validatePublicInventoryUrl } from "@/lib/harvest/core/inventory";
+import { deriveExactCatalogIdentity } from "@/lib/catalog-identity";
+import { fallbackGenericName, fallbackGenericSlug } from "@/lib/generic-classification";
 
 // POST — a user lists their own product (origin COMMUNITY).
 // It gets a deterministic matchKey so a later provider sync of the same item
@@ -123,8 +125,22 @@ export async function POST(req: NextRequest) {
     // category pending → product also starts PENDING so it stays private until approved
     const status = categoryStatus === "PENDING" ? "PENDING" : "ACTIVE";
 
+    const category = await db.category.findUnique({
+      where: { id: categoryId },
+      select: { canonicalCategoryId: true, canonicalCategory: { select: { slug: true } } },
+    });
+    if (!category) return NextResponse.json({ error: "Category no longer exists" }, { status: 400 });
+    const fallbackSlug = fallbackGenericSlug(category.canonicalCategory.slug);
+    const generic = await db.genericProduct.upsert({
+      where: { categoryIdentityId_slug: { categoryIdentityId: category.canonicalCategoryId, slug: fallbackSlug } },
+      create: { categoryIdentityId: category.canonicalCategoryId, slug: fallbackSlug, name: fallbackGenericName(fallbackSlug), active: true },
+      update: { active: true },
+      select: { id: true },
+    });
+    const exactIdentity = deriveExactCatalogIdentity({ name, unit, brand });
+
     const product = await db.$transaction(async (tx) => {
-      const canonicalProduct = await tx.productIdentity.upsert({ where: { canonicalKey: `product:${matchKey}` }, create: { canonicalKey: `product:${matchKey}`, canonicalName: name, canonicalBrand: brand, canonicalUnit: unit }, update: { countryId: null } });
+      const canonicalProduct = await tx.productIdentity.upsert({ where: { canonicalKey: exactIdentity.canonicalKey }, create: { canonicalKey: exactIdentity.canonicalKey, canonicalName: name, canonicalBrand: brand, canonicalUnit: exactIdentity.normalizedUnit ?? unit, genericProductId: generic.id }, update: { countryId: null } });
       const created = await tx.product.create({ data: {
         canonicalProductId: canonicalProduct.id,
         countryId: country.id,

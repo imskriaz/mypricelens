@@ -38,7 +38,13 @@ async function main() {
           sources: listing.sources.map((source) => ({ url: source.url, kind: source.kind, locatorType: source.locatorType, itemLocator: source.itemLocator, fieldMap: source.fieldMap, isPrimary: source.isPrimary })),
         }));
       const operation = targets.length ? "PRICE_REFRESH" : "CATALOG_DISCOVERY";
-      const result = await harvestProvider({ id: shop.id, key: shop.key, website: shop.website, adapterKey: shop.adapterKey, adapterConfig: shop.adapterConfig, targets, timeoutMs: 8_000, maxItems: Math.max(1, targets.length), cursor: null, definition: shop.harvestDefinition ?? undefined });
+      // Discovery probes need a small window rather than a single URL because
+      // provider sitemaps commonly retain a few retired category/product URLs.
+      // The production cursor consumes those safely and continues; the probe
+      // should exercise that behavior instead of treating the first 404 as a
+      // failure of the whole importer.
+      const maxItems = targets.length ? targets.length : 8;
+      const result = await harvestProvider({ id: shop.id, key: shop.key, website: shop.website, adapterKey: shop.adapterKey, adapterConfig: shop.adapterConfig, targets, timeoutMs: 8_000, maxItems, cursor: null, definition: shop.harvestDefinition ?? undefined });
       const empty = result.items.length === 0 && result.catalogComplete !== true;
       rows.push({ country: shop.country.slug, shop: shop.name, operation, adapter: shop.adapterKey, status: empty ? "FAILED" : result.failures?.length ? "PARTIAL" : "SUCCESS", items: result.items.length, strategy: result.strategy, failure: result.failures?.[0] ?? (empty ? `EMPTY_${operation}: no valid products in bounded probe` : null), ms: Date.now() - started });
     } catch (error) {

@@ -5,11 +5,16 @@ const baseUrl = process.env.AUDIT_BASE_URL ?? "http://127.0.0.1:3012";
 const executablePath = process.env.AUDIT_BROWSER_PATH ?? chromium.executablePath();
 const enforce = process.env.BROWSER_BUDGET_ENFORCE === "true";
 const initialOnly = process.env.BROWSER_BUDGET_INITIAL_ONLY === "true";
+const routeFilter = process.env.BROWSER_BUDGET_ROUTE;
 const routes = [
   { path: "/bd", baselineGzip: 255_917, budgetGzip: 191_938 },
   { path: "/bd/marketplace/products", baselineGzip: 271_678, budgetGzip: 203_758 },
   { path: "/bd/activity", baselineGzip: 257_994, budgetGzip: 193_495 },
-];
+].filter((route) => !routeFilter || route.path === routeFilter);
+
+if (!routes.length) {
+  throw new Error(`Unknown BROWSER_BUDGET_ROUTE: ${routeFilter}`);
+}
 
 async function initialScripts(path) {
   const response = await fetch(`${baseUrl}${path}`, { headers: { "cache-control": "no-cache" } });

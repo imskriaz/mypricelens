@@ -2,12 +2,15 @@
 // Provider snapshots (auto) and community reports (user) are computed and
 // returned SEPARATELY. They are never merged into one number.
 import { db } from "./db";
+import { Prisma } from "@prisma/client";
 import { cache as requestCache } from "react";
 import { createHash } from "node:crypto";
 import { addDays, dayKey } from "./format";
 import { cache as sharedCache, invalidateCachePrefix } from "./cache";
 import { fmtUnitPrice } from "./units";
 import { isPublishedPriceFresh, publishedPriceCutoff, PUBLISHED_PRICE_SOURCES } from "./price-provenance";
+import { loadTargetedTrendRead } from "./trend-read";
+import { loadTargetedPriceChanges } from "./price-changes-read";
 
 // ---------------------------------------------------------------------------
 // Cache (30s TTL, invalidated on writes)
@@ -131,6 +134,7 @@ type ListingAgg = {
   productId: string;
   matchKey: string;
   url: string | null;
+  currentInStock: boolean;
   shop: ShopBrief;
   series: Map<string, { price: number; inStock: boolean }>;
   days: string[]; // sorted day keys
@@ -215,6 +219,7 @@ async function loadCountryData(countryId: string, productIds?: string[]): Promis
         productId: l.productId,
         matchKey: l.matchKey,
         url: l.url,
+        currentInStock: l.inStock,
         shop: l.shop,
         series: new Map(),
         days: [],
@@ -322,7 +327,10 @@ function latestOf(agg: ListingAgg): { day: string; price: number; inStock: boole
   for (let i = agg.days.length - 1; i >= 0; i--) {
     const day = agg.days[i];
     const rec = agg.series.get(day)!;
-    return { day, price: rec.price, inStock: rec.inStock };
+    // The listing is the current availability projection. PriceRecord keeps
+    // only sellable historical amounts, so override its availability bit with
+    // the latest listing state when deciding what suppliers can sell now.
+    return { day, price: rec.price, inStock: agg.currentInStock && rec.inStock };
   }
   return null;
 }
@@ -330,17 +338,6 @@ function latestOf(agg: ListingAgg): { day: string; price: number; inStock: boole
 function priceOn(agg: ListingAgg, day: string): number | null {
   const record = agg.series.get(day);
   return record?.inStock ? record.price : null;
-}
-
-function valueOnOrBefore(agg: ListingAgg, day: string): number | null {
-  // latest price on or before `day`
-  for (let i = agg.days.length - 1; i >= 0; i -= 1) {
-    const d = agg.days[i];
-    if (d > day) continue;
-    const record = agg.series.get(d)!;
-    return record.inStock ? record.price : null;
-  }
-  return null;
 }
 
 function bestSeriesFor(product: ProductAgg, axis: string[]): { d: string; v: number }[] {
@@ -490,91 +487,359 @@ export type ProductQuery = {
   perPage?: number;
 };
 
+type ProductRankRow = {
+  id: string | null;
+  total: bigint | number;
+  ordinal: bigint | number | null;
+};
+
+/**
+ * Catalog predicates shared by the list ranker and facets query. Keep this in
+ * SQL so an unfiltered page never materializes every country's product,
+ * listing, price-history and report row in the web process.
+ *
+ * Public country catalogs require country-local provider price evidence. A
+ * cross-country identity or an empty local Product projection is not enough
+ * to list an item in that country.
+ */
+function eligibleProductsSql(
+  countryId: string,
+  query: Pick<ProductQuery, "q" | "category" | "sub" | "shop" | "brand" | "unit">,
+): Prisma.Sql {
+  const predicates: Prisma.Sql[] = [
+    Prisma.sql`p."countryId" = ${countryId}`,
+    Prisma.sql`p."status" = 'ACTIVE'`,
+    Prisma.sql`EXISTS (
+      SELECT 1
+      FROM "Listing" priced_listing
+      JOIN "Shop" priced_shop ON priced_shop."id" = priced_listing."shopId"
+      JOIN "PriceRecord" priced_record ON priced_record."listingId" = priced_listing."id"
+      WHERE priced_listing."productId" = p."id"
+        AND priced_listing."status" = 'ACTIVE'
+        AND priced_shop."status" = 'ACTIVE'
+        AND priced_shop."countryId" = ${countryId}
+        AND priced_record."source" IN (${Prisma.join(PUBLISHED_PRICE_SOURCES.map((source) => Prisma.sql`${source}`))})
+    )`,
+  ];
+
+  const q = (query.q ?? "").trim();
+  if (q) {
+    predicates.push(Prisma.sql`(
+      STRPOS(LOWER(p."name"), LOWER(${q})) > 0
+      OR STRPOS(LOWER(COALESCE(p."brand", '')), LOWER(${q})) > 0
+      OR STRPOS(LOWER(COALESCE(parent_category."name", leaf_category."name")), LOWER(${q})) > 0
+      OR (parent_category."id" IS NOT NULL AND STRPOS(LOWER(leaf_category."name"), LOWER(${q})) > 0)
+    )`);
+  }
+  if (query.category) {
+    predicates.push(Prisma.sql`(
+      COALESCE(parent_category."slug", leaf_category."slug") = ${query.category}
+      OR (parent_category."id" IS NOT NULL AND leaf_category."slug" = ${query.category})
+    )`);
+  }
+  if (query.sub) predicates.push(Prisma.sql`leaf_category."slug" = ${query.sub}`);
+  if (query.shop) {
+    predicates.push(Prisma.sql`EXISTS (
+      SELECT 1
+      FROM "Listing" shop_listing
+      JOIN "Shop" selected_shop ON selected_shop."id" = shop_listing."shopId"
+      WHERE shop_listing."productId" = p."id"
+        AND shop_listing."status" = 'ACTIVE'
+        AND selected_shop."status" = 'ACTIVE'
+        AND selected_shop."countryId" = ${countryId}
+        AND selected_shop."slug" = ${query.shop}
+    )`);
+  }
+  if (query.brand) {
+    predicates.push(Prisma.sql`LOWER(COALESCE(p."brand", '')) = LOWER(${query.brand})`);
+  }
+  if (query.unit) predicates.push(Prisma.sql`p."unit" = ${query.unit}`);
+
+  return Prisma.sql`
+    SELECT p."id", p."name"
+    FROM "Product" p
+    JOIN "Category" leaf_category ON leaf_category."id" = p."categoryId"
+    LEFT JOIN "Category" parent_category ON parent_category."id" = leaf_category."parentId"
+    WHERE ${Prisma.join(predicates, " AND ")}
+  `;
+}
+
+function productRankOrder(sort: string | undefined): Prisma.Sql {
+  switch (sort) {
+    case "best-picks": return Prisma.sql`(
+      CASE WHEN rank_input.low_30 IS NOT NULL AND rank_input.low_30 <> 0 AND rank_input.best_price IS NOT NULL
+        THEN ((rank_input.low_30 - rank_input.best_price) / rank_input.low_30) * 200 ELSE 0 END
+      + GREATEST(0, -COALESCE(rank_input.day_pct, 0))
+      + CASE WHEN rank_input.consensus_count IS NOT NULL THEN 3 ELSE 0 END
+    ) DESC, rank_input."id" ASC`;
+    case "price-asc": return Prisma.sql`COALESCE(rank_input.best_price, 1000000000000) ASC, rank_input."id" ASC`;
+    case "price-desc": return Prisma.sql`COALESCE(rank_input.best_price, -1) DESC, rank_input."id" ASC`;
+    case "drop": return Prisma.sql`COALESCE(rank_input.day_pct, 999) ASC, rank_input."id" ASC`;
+    case "rise": return Prisma.sql`COALESCE(rank_input.day_pct, -999) DESC, rank_input."id" ASC`;
+    case "name": return Prisma.sql`rank_input."name" ASC, rank_input."id" ASC`;
+    case "community": return Prisma.sql`COALESCE(rank_input.consensus_count, 0) DESC, rank_input."id" ASC`;
+    case "popular": return Prisma.sql`COALESCE(rank_input.views, -1) DESC, rank_input."id" ASC`;
+    default:
+      return Prisma.sql`(
+        COALESCE(rank_input.consensus_count, 0) * 3
+        + ABS(COALESCE(rank_input.day_pct, 0))
+        + ABS(COALESCE(rank_input.week_pct, 0)) * 0.4
+        + COALESCE(rank_input.provider_count, 0) * 0.1
+      ) DESC, rank_input."id" ASC`;
+  }
+}
+
+async function getRankedProductIds(
+  country: CountryRow,
+  query: ProductQuery,
+  consensusWindow: number,
+  page: number,
+  perPage: number,
+): Promise<{ ids: string[]; total: number }> {
+  const now = new Date();
+  const historySince = addDays(now, -45);
+  const axisStart = addDays(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())), -29);
+  const axisEnd = addDays(axisStart, 29);
+  const freshCutoffDay = dayKey(publishedPriceCutoff(now.getTime()));
+  const reportCutoff = new Date(now.getTime() - consensusWindow * 86_400_000);
+  const offset = (page - 1) * perPage;
+  const publishedSources = Prisma.join(PUBLISHED_PRICE_SOURCES.map((source) => Prisma.sql`${source}`));
+  const eligibility = eligibleProductsSql(country.id, query);
+  const order = productRankOrder(query.sort);
+  const sort = query.sort;
+  const needsCurrent = sort == null || !["drop", "rise", "name", "community", "popular"].includes(sort)
+    || query.inStock === true || query.minPrice != null || query.maxPrice != null;
+  const needsDaily = sort == null || !["price-asc", "price-desc", "name", "community", "popular"].includes(sort);
+  const needsConsensus = sort == null || !["price-asc", "price-desc", "drop", "rise", "name", "popular"].includes(sort)
+    || query.hasCommunity === true;
+  const currentColumns = needsCurrent
+    ? Prisma.sql`current_summary.best_price, current_summary.provider_count`
+    : Prisma.sql`NULL::double precision AS best_price, NULL::int AS provider_count`;
+  const dailyColumns = needsDaily
+    ? Prisma.sql`daily_summary.day_pct, daily_summary.week_pct, daily_summary.low_30`
+    : Prisma.sql`NULL::double precision AS day_pct, NULL::double precision AS week_pct, NULL::double precision AS low_30`;
+  const consensusColumn = needsConsensus
+    ? Prisma.sql`consensus_summary.consensus_count`
+    : Prisma.sql`NULL::int AS consensus_count`;
+  const currentJoin = needsCurrent
+    ? Prisma.sql`LEFT JOIN current_summary ON current_summary.product_id = eligible."id"`
+    : Prisma.empty;
+  const dailyJoin = needsDaily
+    ? Prisma.sql`LEFT JOIN daily_summary ON daily_summary.product_id = eligible."id"`
+    : Prisma.empty;
+  const consensusJoin = needsConsensus
+    ? Prisma.sql`LEFT JOIN consensus_summary ON consensus_summary.product_id = eligible."id"`
+    : Prisma.empty;
+  const postFilters: Prisma.Sql[] = [];
+  if (query.inStock) postFilters.push(Prisma.sql`rank_input.best_price IS NOT NULL`);
+  if (query.hasCommunity) postFilters.push(Prisma.sql`rank_input.consensus_count IS NOT NULL`);
+  if (query.minPrice != null) postFilters.push(Prisma.sql`rank_input.best_price >= ${query.minPrice}`);
+  if (query.maxPrice != null) postFilters.push(Prisma.sql`rank_input.best_price <= ${query.maxPrice}`);
+  const postFilterSql = postFilters.length
+    ? Prisma.sql`WHERE ${Prisma.join(postFilters, " AND ")}`
+    : Prisma.empty;
+
+  const rows = await db.$queryRaw<ProductRankRow[]>(Prisma.sql`
+    WITH eligible AS MATERIALIZED (${eligibility}),
+    provider_daily AS MATERIALIZED (
+      SELECT DISTINCT ON (
+        listing."id",
+        (price."recordedAt" AT TIME ZONE 'UTC')::date
+      )
+        listing."productId" AS product_id,
+        listing."id" AS listing_id,
+        (price."recordedAt" AT TIME ZONE 'UTC')::date AS price_day,
+        price."price" AS price,
+        price."inStock" AS in_stock,
+        price."recordedAt" AS recorded_at
+      FROM "Listing" listing
+      JOIN eligible ON eligible."id" = listing."productId"
+      JOIN "Shop" shop ON shop."id" = listing."shopId" AND shop."status" = 'ACTIVE'
+      JOIN "PriceRecord" price ON price."listingId" = listing."id"
+      WHERE listing."status" = 'ACTIVE'
+        AND shop."countryId" = ${country.id}
+        AND price."recordedAt" >= ${historySince}
+        AND price."source" IN (${publishedSources})
+      ORDER BY listing."id", (price."recordedAt" AT TIME ZONE 'UTC')::date, price."recordedAt" DESC
+    ),
+    current_provider AS (
+      SELECT DISTINCT ON (provider_daily.listing_id)
+        provider_daily.product_id,
+        provider_daily.listing_id,
+        provider_daily.price_day,
+        provider_daily.price,
+        provider_daily.in_stock
+      FROM provider_daily
+      ORDER BY provider_daily.listing_id, provider_daily.price_day DESC, provider_daily.recorded_at DESC
+    ),
+    current_summary AS (
+      SELECT
+        current_provider.product_id,
+        COUNT(*) FILTER (WHERE current_provider.price_day >= ${freshCutoffDay}::date)::int AS provider_count,
+        MIN(current_provider.price) FILTER (
+          WHERE current_provider.price_day >= ${freshCutoffDay}::date AND current_provider.in_stock
+        ) AS best_price
+      FROM current_provider
+      GROUP BY current_provider.product_id
+    ),
+    daily_best AS (
+      SELECT
+        provider_daily.product_id,
+        provider_daily.price_day,
+        MIN(provider_daily.price) AS best_price
+      FROM provider_daily
+      WHERE provider_daily.in_stock
+        AND provider_daily.price_day BETWEEN ${axisStart}::date AND ${axisEnd}::date
+      GROUP BY provider_daily.product_id, provider_daily.price_day
+    ),
+    daily_arrays AS (
+      SELECT
+        daily_best.product_id,
+        ARRAY_AGG(daily_best.best_price ORDER BY daily_best.price_day DESC) AS prices_desc,
+        COUNT(*)::int AS price_days,
+        MIN(daily_best.best_price) AS low_30
+      FROM daily_best
+      GROUP BY daily_best.product_id
+    ),
+    daily_summary AS (
+      SELECT
+        daily_arrays.product_id,
+        CASE
+          WHEN daily_arrays.price_days >= 2 AND daily_arrays.prices_desc[2] > 0
+          THEN ((daily_arrays.prices_desc[1] - daily_arrays.prices_desc[2]) / daily_arrays.prices_desc[2]) * 100
+          ELSE NULL
+        END AS day_pct,
+        CASE
+          WHEN daily_arrays.price_days >= 1
+            AND daily_arrays.prices_desc[
+              CASE WHEN daily_arrays.price_days >= 8 THEN 8 ELSE daily_arrays.price_days END
+            ] > 0
+          THEN (
+            (daily_arrays.prices_desc[1] - daily_arrays.prices_desc[
+              CASE WHEN daily_arrays.price_days >= 8 THEN 8 ELSE daily_arrays.price_days END
+            ])
+            / daily_arrays.prices_desc[
+              CASE WHEN daily_arrays.price_days >= 8 THEN 8 ELSE daily_arrays.price_days END
+            ]
+          ) * 100
+          ELSE NULL
+        END AS week_pct,
+        daily_arrays.low_30
+      FROM daily_arrays
+    ),
+    report_bins AS (
+      SELECT
+        report."productId" AS product_id,
+        ROUND(report."price"::numeric) AS rounded_price,
+        COUNT(*)::int AS report_count,
+        MAX(report."createdAt") AS last_at
+      FROM "UserReport" report
+      JOIN eligible ON eligible."id" = report."productId"
+      WHERE report."createdAt" >= ${reportCutoff}
+      GROUP BY report."productId", ROUND(report."price"::numeric)
+    ),
+    consensus_summary AS (
+      SELECT ranked.product_id, ranked.report_count AS consensus_count
+      FROM (
+        SELECT
+          report_bins.*,
+          ROW_NUMBER() OVER (
+            PARTITION BY report_bins.product_id
+            ORDER BY report_bins.report_count DESC, report_bins.last_at DESC, report_bins.rounded_price ASC
+          ) AS choice
+        FROM report_bins
+      ) ranked
+      WHERE ranked.choice = 1
+    ),
+    rank_input AS (
+      SELECT
+        eligible."id",
+        eligible."name",
+        ${currentColumns},
+        ${dailyColumns},
+        ${consensusColumn},
+        metric."views" AS views
+      FROM eligible
+      ${currentJoin}
+      ${dailyJoin}
+      ${consensusJoin}
+      LEFT JOIN "ProductMetric" metric ON metric."productId" = eligible."id"
+    ),
+    filtered AS (
+      SELECT * FROM rank_input
+      ${postFilterSql}
+    ),
+    ranked AS (
+      SELECT
+        rank_input."id",
+        ROW_NUMBER() OVER (ORDER BY ${order}) AS ordinal
+      FROM filtered AS rank_input
+    ),
+    totals AS (SELECT COUNT(*)::int AS total FROM filtered)
+    SELECT ranked."id", totals.total, ranked.ordinal
+    FROM totals
+    LEFT JOIN ranked
+      ON ranked.ordinal > ${offset}
+      AND ranked.ordinal <= ${offset + perPage}
+    ORDER BY ranked.ordinal ASC NULLS LAST
+  `);
+  return {
+    ids: rows.flatMap((row) => row.id ? [row.id] : []),
+    total: Number(rows[0]?.total ?? 0),
+  };
+}
+
 export async function getProductCards(
   country: CountryRow,
   query: ProductQuery,
   consensusWindow = 30
 ): Promise<{ items: ProductCard[]; total: number; page: number; perPage: number }> {
-  const data = await loadCountryData(country.id);
-  const axis = data.axis;
-  // Apply catalog-only filters before computing price series and consensus.
-  let aggItems = data.products.filter((p) => p.status === "ACTIVE");
-  if (query.shop) {
-    aggItems = aggItems.filter((p) => p.listings.some((l) => l.shop.slug === query.shop));
-  }
-  const q = (query.q ?? "").trim().toLowerCase();
-  if (q) {
-    aggItems = aggItems.filter(
-      (p) =>
-        p.name.toLowerCase().includes(q) ||
-        (p.brand ?? "").toLowerCase().includes(q) ||
-        p.categoryName.toLowerCase().includes(q) ||
-        (p.subName ?? "").toLowerCase().includes(q)
-    );
-  }
-  // category filter matches the TOP-LEVEL slug — a product inside any
-  // subcategory of that category is included
-  if (query.category) {
-    aggItems = aggItems.filter(
-      (p) => p.categorySlug === query.category || p.subSlug === query.category
-    );
-  }
-  if (query.sub) {
-    aggItems = aggItems.filter((p) => (p.subSlug ?? p.categorySlug) === query.sub);
-  }
-  // meta-map facets — brand / unit / price range work TOGETHER with category
-  if (query.brand) {
-    const b = query.brand.toLowerCase();
-    aggItems = aggItems.filter((p) => (p.brand ?? "").toLowerCase() === b);
-  }
-  if (query.unit) {
-    aggItems = aggItems.filter((p) => p.unit === query.unit);
-  }
-  let items = aggItems.map((p) => toCard(p, data, axis, consensusWindow, country.currencySymbol));
-  if (query.inStock) items = items.filter((p) => p.bestInStock);
-  if (query.hasCommunity) items = items.filter((p) => p.consensus);
-  if (query.minPrice != null) items = items.filter((p) => p.bestPrice != null && p.bestPrice >= query.minPrice!);
-  if (query.maxPrice != null) items = items.filter((p) => p.bestPrice != null && p.bestPrice <= query.maxPrice!);
-
-  switch (query.sort) {
-    case "price-asc":
-      items.sort((a, b) => (a.bestPrice ?? 1e12) - (b.bestPrice ?? 1e12));
-      break;
-    case "price-desc":
-      items.sort((a, b) => (b.bestPrice ?? -1) - (a.bestPrice ?? -1));
-      break;
-    case "drop":
-      items.sort((a, b) => (a.dayPct ?? 999) - (b.dayPct ?? 999));
-      break;
-    case "rise":
-      items.sort((a, b) => (b.dayPct ?? -999) - (a.dayPct ?? -999));
-      break;
-    case "name":
-      items.sort((a, b) => a.name.localeCompare(b.name));
-      break;
-    case "community":
-      items.sort((a, b) => (b.consensus?.count ?? 0) - (a.consensus?.count ?? 0));
-      break;
-    case "popular":
-      // impression matrix — most viewed products first
-      items.sort((a, b) => (b.views ?? -1) - (a.views ?? -1));
-      break;
-    default: {
-      // trending: activity score = community reports + |day change| + provider coverage
-      const score = (p: ProductCard) =>
-        (p.consensus?.count ?? 0) * 3 +
-        Math.abs(p.dayPct ?? 0) +
-        (p.weekPct != null ? Math.abs(p.weekPct) * 0.4 : 0) +
-        p.providerCount * 0.1;
-      items.sort((a, b) => score(b) - score(a));
-    }
-  }
-
   const perPage = query.perPage ?? 24;
   const page = Math.max(1, query.page ?? 1);
-  const total = items.length;
-  const start = (page - 1) * perPage;
-  return { items: items.slice(start, start + perPage), total, page, perPage };
+  const key = createHash("sha256").update(JSON.stringify([
+    country.id,
+    query.q ?? null,
+    query.category ?? null,
+    query.sub ?? null,
+    query.shop ?? null,
+    query.brand ?? null,
+    query.unit ?? null,
+    query.minPrice ?? null,
+    query.maxPrice ?? null,
+    query.sort ?? null,
+    query.inStock ?? null,
+    query.hasCommunity ?? null,
+    page,
+    perPage,
+    consensusWindow,
+  ])).digest("base64url");
+
+  return cached(`product-cards:${key}`, async () => {
+    const ranked = await getRankedProductIds(country, query, consensusWindow, page, perPage);
+    if (!ranked.ids.length) return { items: [], total: ranked.total, page, perPage };
+
+    // Only displayed products pay the cost of loading 30-day chart history,
+    // reports and listing/shop projections. Ranking still ran over the full
+    // eligible set before pagination in PostgreSQL.
+    const data = await loadCountryData(country.id, ranked.ids);
+    const cardsById = new Map(
+      data.products
+        .filter((product) => product.status === "ACTIVE")
+        .map((product) => [
+          product.id,
+          toCard(product, data, data.axis, consensusWindow, country.currencySymbol),
+        ]),
+    );
+    return {
+      items: ranked.ids.flatMap((id) => {
+        const card = cardsById.get(id);
+        return card ? [card] : [];
+      }),
+      total: ranked.total,
+      page,
+      perPage,
+    };
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -594,73 +859,123 @@ export type ProductFacets = {
   totalProducts: number;
 };
 
+type ProductFacetSqlRow = {
+  kind: "summary" | "shop" | "brand" | "unit";
+  slug: string | null;
+  name: string | null;
+  color: string | null;
+  count: number | bigint;
+  price_min: number | null;
+  price_max: number | null;
+};
+
 export async function getProductsFacets(
   country: CountryRow,
   ctx: { category?: string; sub?: string } = {}
 ): Promise<ProductFacets> {
-  const data = await loadCountryData(country.id);
-  const active = data.products.filter((p) => p.status === "ACTIVE");
-  const scoped = active.filter((p) => {
-    if (ctx.sub) return (p.subSlug ?? p.categorySlug) === ctx.sub;
-    if (ctx.category) return p.categorySlug === ctx.category || p.subSlug === ctx.category;
-    return true;
+  const key = createHash("sha256").update(JSON.stringify([
+    country.id,
+    ctx.category ?? null,
+    ctx.sub ?? null,
+  ])).digest("base64url");
+  return cached(`product-facets:${key}`, async () => {
+    const eligibility = eligibleProductsSql(country.id, ctx);
+    const historySince = addDays(new Date(), -45);
+    const publishedSources = Prisma.join(PUBLISHED_PRICE_SOURCES.map((source) => Prisma.sql`${source}`));
+    const rows = await db.$queryRaw<ProductFacetSqlRow[]>(Prisma.sql`
+      WITH scoped AS MATERIALIZED (${eligibility}),
+      latest_provider AS (
+        SELECT DISTINCT ON (listing."id")
+          listing."productId" AS product_id,
+          price."price" AS price,
+          price."inStock" AS in_stock
+        FROM "Listing" listing
+        JOIN scoped ON scoped."id" = listing."productId"
+        JOIN "Shop" shop ON shop."id" = listing."shopId" AND shop."status" = 'ACTIVE'
+        JOIN "PriceRecord" price ON price."listingId" = listing."id"
+        WHERE listing."status" = 'ACTIVE'
+          AND shop."countryId" = ${country.id}
+          AND price."recordedAt" >= ${historySince}
+          AND price."source" IN (${publishedSources})
+        ORDER BY listing."id", price."recordedAt" DESC
+      ),
+      best_provider AS (
+        SELECT latest_provider.product_id, MIN(latest_provider.price) AS best_price
+        FROM latest_provider
+        WHERE latest_provider.in_stock
+        GROUP BY latest_provider.product_id
+      ),
+      shop_facets AS (
+        SELECT
+          shop."slug" AS slug,
+          shop."name" AS name,
+          shop."color" AS color,
+          COUNT(DISTINCT listing."productId")::int AS count
+        FROM "Listing" listing
+        JOIN scoped ON scoped."id" = listing."productId"
+        JOIN "Shop" shop ON shop."id" = listing."shopId" AND shop."status" = 'ACTIVE'
+        WHERE listing."status" = 'ACTIVE'
+          AND shop."countryId" = ${country.id}
+        GROUP BY shop."id", shop."slug", shop."name", shop."color"
+      ),
+      brand_facets AS (
+        SELECT product."brand" AS name, COUNT(*)::int AS count
+        FROM "Product" product
+        JOIN scoped ON scoped."id" = product."id"
+        WHERE product."brand" IS NOT NULL AND product."brand" <> ''
+        GROUP BY product."brand"
+      ),
+      unit_facets AS (
+        SELECT product."unit" AS name, COUNT(*)::int AS count
+        FROM "Product" product
+        JOIN scoped ON scoped."id" = product."id"
+        GROUP BY product."unit"
+      )
+      SELECT
+        'summary'::text AS kind,
+        NULL::text AS slug,
+        NULL::text AS name,
+        NULL::text AS color,
+        COUNT(scoped."id")::int AS count,
+        MIN(best_provider.best_price) AS price_min,
+        MAX(best_provider.best_price) AS price_max
+      FROM scoped
+      LEFT JOIN best_provider ON best_provider.product_id = scoped."id"
+      UNION ALL
+      SELECT 'shop', shop_facets.slug, shop_facets.name, shop_facets.color, shop_facets.count, NULL, NULL
+      FROM shop_facets
+      UNION ALL
+      SELECT 'brand', NULL, brand_facets.name, NULL, brand_facets.count, NULL, NULL
+      FROM brand_facets
+      UNION ALL
+      SELECT 'unit', NULL, unit_facets.name, NULL, unit_facets.count, NULL, NULL
+      FROM unit_facets
+    `);
+    const summary = rows.find((row) => row.kind === "summary");
+    const shops = rows
+      .filter((row) => row.kind === "shop" && row.slug && row.name && row.color)
+      .map((row) => ({ slug: row.slug!, name: row.name!, color: row.color!, count: Number(row.count) }))
+      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+    const brands = rows
+      .filter((row) => row.kind === "brand" && row.name)
+      .map((row) => ({ name: row.name!, count: Number(row.count) }))
+      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
+      .slice(0, 14);
+    const units = rows
+      .filter((row) => row.kind === "unit" && row.name)
+      .map((row) => ({ name: row.name!, count: Number(row.count) }))
+      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
+      .slice(0, 14);
+    return {
+      shops,
+      shopsTotal: shops.length,
+      brands,
+      units,
+      priceMin: summary?.price_min == null ? null : Math.floor(summary.price_min),
+      priceMax: summary?.price_max == null ? null : Math.ceil(summary.price_max),
+      totalProducts: Number(summary?.count ?? 0),
+    };
   });
-
-  // shop coverage counts
-  const shopCount = new Map<string, number>();
-  for (const p of scoped) {
-    const seen = new Set<string>();
-    for (const l of p.listings) {
-      if (seen.has(l.shop.id)) continue;
-      seen.add(l.shop.id);
-      shopCount.set(l.shop.id, (shopCount.get(l.shop.id) ?? 0) + 1);
-    }
-  }
-  const shopMeta = new Map(data.shops.map((s) => [s.id, s]));
-  const shops = [...shopCount.entries()]
-    .map(([id, count]) => {
-      const s = shopMeta.get(id);
-      return s ? { slug: s.slug, name: s.name, color: s.color, count } : null;
-    })
-    .filter((x): x is NonNullable<typeof x> => x != null)
-    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
-
-  // brand + unit facets
-  const brandCount = new Map<string, number>();
-  for (const p of scoped) {
-    if (!p.brand) continue;
-    brandCount.set(p.brand, (brandCount.get(p.brand) ?? 0) + 1);
-  }
-  const unitCount = new Map<string, number>();
-  for (const p of scoped) {
-    unitCount.set(p.unit, (unitCount.get(p.unit) ?? 0) + 1);
-  }
-
-  // price range over best prices
-  const prices = scoped
-    .map((p) => {
-      const latest = p.listings.map((l) => latestOf(l)).filter((x): x is NonNullable<typeof x> => x != null);
-      const inStock = latest.filter((x) => x.inStock);
-      const pool = inStock;
-      return pool.length ? Math.min(...pool.map((x) => x.price)) : null;
-    })
-    .filter((x): x is number => x != null);
-
-  return {
-    shops,
-    shopsTotal: shops.length,
-    brands: [...brandCount.entries()]
-      .map(([name, count]) => ({ name, count }))
-      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
-      .slice(0, 14),
-    units: [...unitCount.entries()]
-      .map(([name, count]) => ({ name, count }))
-      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
-      .slice(0, 14),
-    priceMin: prices.length ? Math.floor(Math.min(...prices)) : null,
-    priceMax: prices.length ? Math.ceil(Math.max(...prices)) : null,
-    totalProducts: scoped.length,
-  };
 }
 
 // ---------------------------------------------------------------------------
@@ -757,6 +1072,10 @@ export type ProductDetail = {
     keywords: string[];
     priceMin: number | null;
     priceMax: number | null;
+  } | null;
+  classification: {
+    generic: { slug: string; name: string; path: string; trendName: string } | null;
+    features: { key: string; value: string }[];
   } | null;
   countryComparisons: {
     countrySlug: string;
@@ -856,12 +1175,15 @@ const getPublicProductDetail = requestCache(async (
   consensusWindow: number,
 ): Promise<ProductDetail | null> => {
   const target = await db.product.findFirst({
-    where: { countryId: country.id, slug, status: { not: "HIDDEN" } },
+    where: {
+      countryId: country.id, slug, status: { not: "HIDDEN" },
+      listings: { some: { status: "ACTIVE", shop: { status: "ACTIVE", countryId: country.id }, priceRecords: { some: { source: { in: [...PUBLISHED_PRICE_SOURCES] } } } } },
+    },
     select: { id: true, categoryId: true },
   });
   if (!target) return null;
   const relatedIds = await db.product.findMany({
-    where: { countryId: country.id, categoryId: target.categoryId, status: "ACTIVE", id: { not: target.id } },
+    where: { countryId: country.id, categoryId: target.categoryId, status: "ACTIVE", id: { not: target.id }, listings: { some: { status: "ACTIVE", shop: { status: "ACTIVE", countryId: country.id }, priceRecords: { some: { source: { in: [...PUBLISHED_PRICE_SOURCES] } } } } } },
     select: { id: true },
   });
   // Detail needs the selected product and same-leaf related cards, not every
@@ -871,7 +1193,7 @@ const getPublicProductDetail = requestCache(async (
   if (!product) return null;
   const axis = data.axis;
 
-  const providers: ProviderRow[] = product.listings
+  const providerOffers: ProviderRow[] = product.listings
     .map((l) => {
       const latest = latestOf(l);
       if (!latest || !isPublishedPriceFresh(latest.day)) return null;
@@ -894,8 +1216,25 @@ const getPublicProductDetail = requestCache(async (
         series,
       } satisfies ProviderRow;
     })
-    .filter((x): x is ProviderRow => x != null)
-    .sort((a, b) => a.price - b.price);
+    .filter((x): x is ProviderRow => x != null);
+
+  // A shop can expose the same exact item through more than one source URL
+  // (for example a list-page card and a detail page). Keep those raw listings
+  // and observations for auditability, but expose one deterministic supplier
+  // offer in the public product projection: prefer in-stock, then the lowest
+  // current price, then the stable URL tie-breaker.
+  const providerByShop = new Map<string, ProviderRow>();
+  for (const offer of providerOffers) {
+    const key = offer.shop.id;
+    const current = providerByShop.get(key);
+    if (!current ||
+      (offer.inStock && !current.inStock) ||
+      (offer.inStock === current.inStock && (offer.price < current.price ||
+        (offer.price === current.price && (offer.url ?? "").localeCompare(current.url ?? "") < 0)))) {
+      providerByShop.set(key, offer);
+    }
+  }
+  const providers = [...providerByShop.values()].sort((a, b) => a.price - b.price || a.shop.name.localeCompare(b.shop.name));
 
   const inStockPool = providers.filter((p) => p.inStock);
   const best = inStockPool[0] ?? null;
@@ -1019,6 +1358,47 @@ const getPublicProductDetail = requestCache(async (
     };
   }
 
+  const identityMeta = product.canonicalProductId
+    ? await db.productIdentity.findUnique({
+      where: { id: product.canonicalProductId },
+      select: {
+        genericProduct: {
+          select: {
+            slug: true, name: true,
+            parent: { select: { slug: true, name: true, parent: { select: { slug: true, name: true } } } },
+          },
+        },
+        features: {
+          orderBy: [{ key: "asc" }, { source: "asc" }, { createdAt: "asc" }],
+          select: { key: true, value: true, source: true },
+        },
+      },
+    })
+    : null;
+  const genericLeaf = identityMeta?.genericProduct ?? null;
+  const genericNames = genericLeaf
+    ? [genericLeaf.parent?.parent?.name, genericLeaf.parent?.name, genericLeaf.name].filter((value): value is string => Boolean(value))
+    : [];
+  const featurePriority = new Map([["ADMIN", 3], ["PROVIDER", 2], ["COMMUNITY", 1]]);
+  const featureByKey = new Map<string, { key: string; value: string; priority: number }>();
+  for (const feature of identityMeta?.features ?? []) {
+    const priority = featurePriority.get(feature.source) ?? 0;
+    if ((featureByKey.get(feature.key)?.priority ?? -1) < priority) {
+      featureByKey.set(feature.key, { key: feature.key, value: feature.value, priority });
+    }
+  }
+  const classification: ProductDetail["classification"] = identityMeta
+    ? {
+      generic: genericLeaf ? {
+        slug: genericLeaf.slug,
+        name: genericLeaf.name,
+        path: genericNames.join(" > "),
+        trendName: genericLeaf.parent?.parent?.name ?? genericLeaf.parent?.name ?? genericLeaf.name,
+      } : null,
+      features: [...featureByKey.values()].map(({ key, value }) => ({ key, value })),
+    }
+    : null;
+
   const dayKeys = product.listings.flatMap((l) => l.days).sort();
   const firstTracked = dayKeys.length ? dayKeys[0] : null;
 
@@ -1052,6 +1432,7 @@ const getPublicProductDetail = requestCache(async (
       const variantData = countryData.get(variant.country.id)!;
       const aggregate = variantData.products.find((entry) => entry.id === variant.id);
       if (!aggregate) continue;
+      if (!aggregate.listings.some((listing) => listing.days.length > 0)) continue;
       const card = toCard(aggregate, variantData, variantData.axis, consensusWindow, variant.country.currencySymbol);
       const latestDays = aggregate.listings.flatMap((listing) => listing.days).sort();
       const sourceRate = fxRates?.[variant.country.currency];
@@ -1118,6 +1499,7 @@ const getPublicProductDetail = requestCache(async (
     viewerTarget: null,
     trace: traceLimited,
     meta,
+    classification,
     countryComparisons,
   };
 });
@@ -1145,138 +1527,34 @@ export async function getPriceChanges(
   opts: { date?: string; dir?: "all" | "up" | "down"; category?: string; mode?: "day" | "range"; from?: string; to?: string },
   limit = 200
 ): Promise<{ date: string; from: string; to: string; mode: "day" | "range"; rows: ChangeRow[]; ups: number; downs: number; flats: number; availableDates: string[] }> {
-  const data = await loadCountryData(country.id);
-  const axis = data.axis;
-  const mode: "day" | "range" = opts.mode === "range" ? "range" : "day";
-
-  // ---- range mode: compare ANY two dates (from → to) -------------------
-  if (mode === "range") {
-    const sorted = [...axis].sort();
-    let to = opts.to && sorted.includes(opts.to) ? opts.to : sorted[sorted.length - 1];
-    let from = opts.from && sorted.includes(opts.from) ? opts.from : sorted[0];
-    if (from > to) [from, to] = [to, from];
-
-    const rows: ChangeRow[] = [];
-    for (const p of data.products) {
-      if (p.status !== "ACTIVE") continue;
-      for (const l of p.listings) {
-        const cur = l.series.get(to);
-        if (!cur) continue;
-        // value at (or before) the 'from' date is the baseline
-        const baseVal = valueOnOrBefore(l, from);
-        if (baseVal == null || baseVal === cur.price) continue;
-        if (opts.category && p.categorySlug !== opts.category) continue;
-        const change = cur.price - baseVal;
-        const pct = (change / baseVal) * 100;
-        if (opts.dir === "up" && change <= 0) continue;
-        if (opts.dir === "down" && change >= 0) continue;
-        rows.push({
-          productId: p.id,
-          productSlug: p.slug,
-          productName: p.name,
-          emoji: p.emoji,
-          unit: p.unit,
-          categorySlug: p.categorySlug,
-          categoryName: p.categoryName,
-          shop: l.shop,
-          from: baseVal,
-          to: cur.price,
-          change,
-          pct,
-        });
-      }
-    }
-    rows.sort((a, b) => Math.abs(b.pct) - Math.abs(a.pct));
-    const ups = rows.filter((r) => r.change > 0).length;
-    const downs = rows.filter((r) => r.change < 0).length;
-    const allCount = data.products.reduce(
-      (acc, p) => acc + p.listings.filter((l) => l.series.has(to)).length,
-      0
-    );
-    return {
-      date: to,
-      from,
-      to,
-      mode,
-      rows: rows.slice(0, limit),
-      ups,
-      downs,
-      flats: Math.max(0, allCount - ups - downs),
-      availableDates: axis.slice().reverse(),
-    };
-  }
-
-  // ---- day mode: latest snapshot vs previous day ------------------------
-  let date = opts.date ?? axis[axis.length - 1];
-  if (!axis.includes(date)) {
-    // find nearest earlier date
-    const earlier = axis.filter((d) => data.products.some((p) => p.listings.some((l) => l.series.has(d))));
-    date = earlier.length ? earlier[earlier.length - 1] : axis[axis.length - 1];
-  }
-  const prevDate = [...axis].reverse().find((d) => d < date) ?? null;
-
-  const rows: ChangeRow[] = [];
-  for (const p of data.products) {
-    if (p.status !== "ACTIVE") continue;
-    for (const l of p.listings) {
-      const cur = l.series.get(date);
-      if (!cur) continue;
-      const prevVal = prevDate ? valueOnOrBefore(l, prevDate) : null;
-      if (prevVal == null || prevVal === cur.price) continue;
-      if (opts.category && p.categorySlug !== opts.category) continue;
-      const change = cur.price - prevVal;
-      const pct = (change / prevVal) * 100;
-      if (opts.dir === "up" && change <= 0) continue;
-      if (opts.dir === "down" && change >= 0) continue;
-      rows.push({
-        productId: p.id,
-        productSlug: p.slug,
-        productName: p.name,
-        emoji: p.emoji,
-        unit: p.unit,
-        categorySlug: p.categorySlug,
-        categoryName: p.categoryName,
-        shop: l.shop,
-        from: prevVal,
-        to: cur.price,
-        change,
-        pct,
-      });
-    }
-  }
-  rows.sort((a, b) => Math.abs(b.pct) - Math.abs(a.pct));
-
-  const ups = rows.filter((r) => r.change > 0).length;
-  const downs = rows.filter((r) => r.change < 0).length;
-  const allCount = data.products.reduce(
-    (acc, p) => acc + p.listings.filter((l) => l.series.has(date)).length,
-    0
-  );
-
-  return {
-    date,
-    from: prevDate ?? date,
-    to: date,
-    mode,
-    rows: rows.slice(0, limit),
-    ups,
-    downs,
-    flats: Math.max(0, allCount - ups - downs),
-    availableDates: axis.slice().reverse(),
-  };
+  return cached(`price-changes:${country.id}:${createHash("sha256").update(JSON.stringify([opts, limit])).digest("base64url")}`,
+    () => loadTargetedPriceChanges(country.id, opts, limit));
 }
 
 // ---------------------------------------------------------------------------
 // Trends
 // ---------------------------------------------------------------------------
+export type TrendMover = {
+  groupKey: string;
+  genericSlug: string | null;
+  name: string;
+  emoji: string;
+  dayPct: number;
+  product: ProductCard;
+};
+
 export type TrendsData = {
   marketIndex: { d: string; v: number }[];
-  categoryIndexes: { slug: string; name: string; emoji: string; series: { d: string; v: number }[]; change7: number | null }[];
+  categoryIndexes: { slug: string; name: string; emoji: string; series: { d: string; v: number }[]; change7: number | null; count: number }[];
+  /** Exact representative cards retained for home-page and detail drill-down compatibility. */
   moversUp: ProductCard[];
   moversDown: ProductCard[];
-  volatile: { name: string; slug: string; emoji: string; vol: number; unit: string }[];
+  /** Generic-first mover rows used on the trends surface. */
+  moverGroupsUp: TrendMover[];
+  moverGroupsDown: TrendMover[];
+  volatile: { groupKey: string; genericSlug: string | null; name: string; slug: string; productName: string; emoji: string; vol: number; unit: string }[];
   shopIndexes: { name: string; slug: string; color: string; series: { d: string; v: number }[]; change7: number | null; listings: number }[];
-  stats: { products: number; dropping: number; rising: number; avgDayPct: number | null };
+  stats: { products: number; trendGroups: number; genericGroups: number; groupedProducts: number; dropping: number; rising: number; avgDayPct: number | null };
 };
 
 function pctChangeLast(series: { d: string; v: number }[], span: number): number | null {
@@ -1309,96 +1587,37 @@ function indexSeries(input: { d: string; v: number }[][]): { d: string; v: numbe
 }
 
 export async function getTrends(country: CountryRow, consensusWindow = 30): Promise<TrendsData> {
-  const data = await loadCountryData(country.id);
-  const axis = data.axis;
-  const cards = data.products.filter((p) => p.status === "ACTIVE").map((p) => toCard(p, data, axis, consensusWindow, country.currencySymbol));
-
-  const marketIndex = indexSeries(cards.map((c) => c.spark));
-
-  const catMap = new Map<string, { name: string; emoji: string; series: { d: string; v: number }[] }>();
-  for (const c of cards) {
-    const cur = catMap.get(c.categorySlug) ?? { name: c.categoryName, emoji: c.categoryEmoji, series: [] };
-    catMap.set(c.categorySlug, cur);
-  }
-  const seriesByCat = new Map<string, { d: string; v: number }[][]>();
-  for (const p of data.products.filter((p) => p.status === "ACTIVE")) {
-    const arr = seriesByCat.get(p.categorySlug) ?? [];
-    arr.push(bestSeriesFor(p, axis));
-    seriesByCat.set(p.categorySlug, arr);
-  }
-  const categoryIndexes = [...catMap.entries()]
-    .map(([slug, meta]) => {
-      const series = indexSeries(seriesByCat.get(slug) ?? []);
-      return { slug, name: meta.name, emoji: meta.emoji, series, change7: pctChangeLast(series, 7) };
-    })
-    .filter((c) => c.series.length > 1)
-    .sort((a, b) => (b.change7 ?? 0) - (a.change7 ?? 0));
-
-  const moversDown = [...cards].filter((c) => (c.dayPct ?? 0) < 0).sort((a, b) => (a.dayPct ?? 0) - (b.dayPct ?? 0)).slice(0, 6);
-  const moversUp = [...cards].filter((c) => (c.dayPct ?? 0) > 0).sort((a, b) => (b.dayPct ?? 0) - (a.dayPct ?? 0)).slice(0, 6);
-
-  const volatile = data.products
-    .filter((p) => p.status === "ACTIVE" && p.listings.length)
-    .map((p) => {
-      const series = bestSeriesFor(p, axis);
-      const rets: number[] = [];
-      for (let i = 1; i < series.length; i++) {
-        if (series[i - 1].v > 0) rets.push((series[i].v - series[i - 1].v) / series[i - 1].v);
-      }
-      const mean = rets.length ? rets.reduce((a, b) => a + b, 0) / rets.length : 0;
-      const vol = rets.length
-        ? Math.sqrt(rets.reduce((a, b) => a + (b - mean) * (b - mean), 0) / rets.length) * 100
-        : 0;
-      return { name: p.name, slug: p.slug, emoji: p.emoji, unit: p.unit, vol: +vol.toFixed(2) };
-    })
-    .sort((a, b) => b.vol - a.vol)
-    .slice(0, 6);
-
-  // shop price index: avg of (price / first-day price) * 100 across its listings
-  const shopAgg = new Map<string, { name: string; slug: string; color: string; perListing: { d: string; v: number }[][]; listings: number }>();
-  for (const p of data.products.filter((p) => p.status === "ACTIVE")) {
-    for (const l of p.listings) {
-      const first = l.days.length ? l.series.get(l.days[0])!.price : null;
-      if (!first) continue;
-      const series: { d: string; v: number }[] = [];
-      for (const day of l.days) {
-        const price = l.series.get(day)!.price;
-        series.push({ d: day, v: +(price / first).toFixed(4) });
-      }
-      const cur = shopAgg.get(l.shop.id) ?? { name: l.shop.name, slug: l.shop.slug, color: l.shop.color, perListing: [], listings: 0 };
-      cur.perListing.push(series);
-      cur.listings += 1;
-      shopAgg.set(l.shop.id, cur);
-    }
-  }
-  const shopIndexes = [...shopAgg.values()]
-    .map((s) => {
-      const byDay = new Map<string, number[]>();
-      for (const series of s.perListing) {
-        for (const pt of series) {
-          const arr = byDay.get(pt.d) ?? [];
-          arr.push(pt.v);
-          byDay.set(pt.d, arr);
-        }
-      }
-      const days = [...byDay.keys()].sort();
-      const series = days.map((d) => ({
-        d,
-        v: +(byDay.get(d)!.reduce((a, b) => a + b, 0) / byDay.get(d)!.length * 100).toFixed(2),
-      }));
-      return { name: s.name, slug: s.slug, color: s.color, series, change7: pctChangeLast(series, 7), listings: s.listings };
-    })
-    .sort((a, b) => b.listings - a.listings);
-
-  const dayPcts = cards.map((c) => c.dayPct).filter((p): p is number => p != null);
-  const stats = {
-    products: cards.length,
-    dropping: dayPcts.filter((p) => p < 0).length,
-    rising: dayPcts.filter((p) => p > 0).length,
-    avgDayPct: dayPcts.length ? +(dayPcts.reduce((a, b) => a + b, 0) / dayPcts.length).toFixed(2) : null,
-  };
-
-  return { marketIndex, categoryIndexes, moversUp, moversDown, volatile, shopIndexes, stats };
+  return cached(`trends-read:${country.id}:${consensusWindow}`, async () => {
+    const read = await loadTargetedTrendRead(country.id);
+    const moverIds = [...new Set([...read.moverUpIds, ...read.moverDownIds])];
+    const data = moverIds.length ? await loadCountryData(country.id, moverIds) : null;
+    const cardsById = new Map((data?.products ?? []).map((product) => [
+      product.id,
+      toCard(product, data!, data!.axis, consensusWindow, country.currencySymbol),
+    ]));
+    const hydrateMoverGroups = (groups: typeof read.moverGroupsUp): TrendMover[] => groups.flatMap((group) => {
+      const product = cardsById.get(group.representativeProductId);
+      return product ? [{
+        groupKey: group.groupKey,
+        genericSlug: group.genericSlug,
+        name: group.name,
+        emoji: group.emoji,
+        dayPct: group.dayPct,
+        product,
+      }] : [];
+    });
+    return {
+      marketIndex: read.marketIndex,
+      categoryIndexes: read.categoryIndexes,
+      moversUp: read.moverUpIds.flatMap((id) => cardsById.has(id) ? [cardsById.get(id)!] : []),
+      moversDown: read.moverDownIds.flatMap((id) => cardsById.has(id) ? [cardsById.get(id)!] : []),
+      moverGroupsUp: hydrateMoverGroups(read.moverGroupsUp),
+      moverGroupsDown: hydrateMoverGroups(read.moverGroupsDown),
+      volatile: read.volatile,
+      shopIndexes: read.shopIndexes,
+      stats: read.stats,
+    };
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -1428,7 +1647,66 @@ export type HomeData = {
 };
 
 export async function getHomeData(country: CountryRow, consensusWindow = 30): Promise<HomeData> {
-  return cached(`home:${country.id}:${consensusWindow}`, () => loadHomeData(country, consensusWindow), 30_000);
+  return cached(`home:${country.id}:${consensusWindow}`, () => loadHomeDataTargeted(country, consensusWindow), 30_000);
+}
+
+async function loadHomeDataTargeted(country: CountryRow, consensusWindow: number): Promise<HomeData> {
+  const reportSince = addDays(new Date(), -35);
+  const todayStart = new Date();
+  todayStart.setUTCHours(0, 0, 0, 0);
+  const todayEnd = addDays(todayStart, 1);
+  const publishedSources = Prisma.join(PUBLISHED_PRICE_SOURCES.map((source) => Prisma.sql`${source}`));
+  const [trends, best, popular, consensus, categories, shops, reports, reports30, todayUpdates] = await Promise.all([
+    getTrends(country, consensusWindow),
+    getProductCards(country, { sort: "best-picks", inStock: true, perPage: 6 }, consensusWindow),
+    getProductCards(country, { sort: "popular", perPage: 6 }, consensusWindow),
+    getProductCards(country, { sort: "community", hasCommunity: true, perPage: 3 }, consensusWindow),
+    getCategoryTree(country),
+    db.shop.count({ where: { countryId: country.id, status: "ACTIVE", listings: { some: { status: "ACTIVE" } } } }),
+    db.userReport.findMany({
+      where: { product: { countryId: country.id }, createdAt: { gte: reportSince } },
+      orderBy: { createdAt: "desc" },
+      take: 6,
+      select: { id: true, user: { select: { name: true } }, product: { select: { name: true, slug: true, emoji: true } }, price: true, note: true, createdAt: true },
+    }),
+    db.userReport.count({ where: { product: { countryId: country.id }, createdAt: { gte: reportSince } } }),
+    db.$queryRaw<Array<{ count: bigint | number }>>(Prisma.sql`
+      SELECT COUNT(DISTINCT listing."id")::int AS count
+      FROM "Listing" listing
+      JOIN "Shop" shop ON shop."id" = listing."shopId"
+      JOIN "PriceRecord" price ON price."listingId" = listing."id"
+      JOIN "Product" product ON product."id" = listing."productId"
+      WHERE listing."status" = 'ACTIVE' AND shop."status" = 'ACTIVE' AND shop."countryId" = ${country.id}
+        AND product."status" = 'ACTIVE' AND price."recordedAt" >= ${todayStart} AND price."recordedAt" < ${todayEnd}
+        AND price."source" IN (${publishedSources})
+    `),
+  ]);
+  const categoryHeat = categories.map((category) => {
+    const trend = trends.categoryIndexes.find((item) => item.slug === category.slug);
+    return { slug: category.slug, name: category.name, emoji: category.emoji, change7: trend?.change7 ?? null, count: category.count };
+  }).sort((a, b) => (b.change7 ?? -999) - (a.change7 ?? -999));
+  return {
+    stats: {
+      products: trends.stats.products,
+      shops,
+      todayUpdates: Number(todayUpdates[0]?.count ?? 0),
+      reports30: reports30,
+    },
+    bestPicks: best.items,
+    drops: trends.moversDown,
+    trending: popular.items.filter((item) => (item.views ?? 0) > 0).slice(0, 6),
+    marketIndex: trends.marketIndex,
+    marketChange7: pctChangeLast(trends.marketIndex, 7),
+    categoryHeat,
+    communityPulse: reports.map((report) => ({
+      id: report.id, userName: report.user.name, productName: report.product.name,
+      productSlug: report.product.slug, emoji: report.product.emoji, price: report.price,
+      note: report.note, createdAt: report.createdAt.toISOString(),
+    })),
+    topConsensus: consensus.items,
+    categories: categories.map((category) => ({ slug: category.slug, name: category.name, emoji: category.emoji, count: category.count })).sort((a, b) => b.count - a.count),
+    exchange: null,
+  };
 }
 
 async function loadHomeData(country: CountryRow, consensusWindow = 30): Promise<HomeData> {
@@ -1644,18 +1922,32 @@ export async function getCategoryTree(country: CountryRow): Promise<CategoryNode
 }
 
 async function loadCategoryTree(country: CountryRow): Promise<CategoryNode[]> {
-  const data = await loadCountryData(country.id);
-  const cats = await db.category.findMany({
-    where: { countryId: country.id, status: "ACTIVE", parentId: null },
-    orderBy: { sortOrder: "asc" },
-    include: { children: { where: { status: "ACTIVE" }, orderBy: { sortOrder: "asc" }, include: { meta: true } }, meta: true },
-  });
-
-  const countByLeaf = new Map<string, number>();
-  for (const p of data.products) {
-    if (p.status !== "ACTIVE") continue;
-    countByLeaf.set(p.leafSlug, (countByLeaf.get(p.leafSlug) ?? 0) + 1);
-  }
+  const [cats, countRows] = await Promise.all([
+    db.category.findMany({
+      where: { countryId: country.id, status: "ACTIVE", parentId: null },
+      orderBy: { sortOrder: "asc" },
+      include: { children: { where: { status: "ACTIVE" }, orderBy: { sortOrder: "asc" }, include: { meta: true } }, meta: true },
+    }),
+    db.$queryRaw<Array<{ slug: string; count: bigint | number }>>(Prisma.sql`
+      SELECT category."slug" AS slug, COUNT(product."id")::int AS count
+      FROM "Category" category
+      LEFT JOIN "Product" product
+        ON product."categoryId" = category."id"
+       AND product."countryId" = ${country.id}
+       AND product."status" = 'ACTIVE'
+       AND EXISTS (
+         SELECT 1 FROM "Listing" priced_listing
+         JOIN "Shop" priced_shop ON priced_shop."id"=priced_listing."shopId"
+         JOIN "PriceRecord" priced_record ON priced_record."listingId"=priced_listing.id
+         WHERE priced_listing."productId"=product.id AND priced_listing.status='ACTIVE'
+           AND priced_shop.status='ACTIVE' AND priced_shop."countryId"=${country.id}
+           AND priced_record.source IN (${Prisma.join(PUBLISHED_PRICE_SOURCES.map((source) => Prisma.sql`${source}`))})
+       )
+      WHERE category."countryId" = ${country.id} AND category."status" = 'ACTIVE'
+      GROUP BY category."id", category."slug"
+    `),
+  ]);
+  const countByLeaf = new Map(countRows.map((row) => [row.slug, Number(row.count)]));
 
   const parseArr = (raw: string | null | undefined): string[] => {
     if (!raw) return [];

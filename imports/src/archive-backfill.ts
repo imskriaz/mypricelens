@@ -325,6 +325,15 @@ async function main() {
       }
       totals.verified++;
 
+      // An archive capture can contain a stale/placeholder amount while the
+      // item is unavailable. Keep the capture audit trail in the archive
+      // workflow, but never turn that amount into a published PriceRecord;
+      // the previous in-stock snapshot remains the last known supplier cost.
+      if (!verified.item.inStock) {
+        console.log(`${apply ? "APPLY" : "DRY"} ${listing.shop.key} ${listing.product.name} ${dayKey.slice(0, 10)} unavailable — no price snapshot`);
+        continue;
+      }
+
       const databasePrevious = await db.priceRecord.findFirst({
         where: { listingId: listing.id, recordedAt: { lt: day }, source: { in: [...PUBLISHED_PRICE_SOURCES] } },
         orderBy: { recordedAt: "desc" },

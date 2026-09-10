@@ -2,9 +2,10 @@ import { Suspense } from "react";
 import { db } from "@/lib/db";
 import { ProductsTable } from "@/components/admin/products-table";
 import { CategoriesTable } from "@/components/admin/categories-table";
+import { GenericProductsTable } from "@/components/admin/generic-products-table";
 import { TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { UrlTabs } from "@/components/ui/url-tabs";
-import { Package, Shapes } from "lucide-react";
+import { Package, Shapes, Tags } from "lucide-react";
 import { requireAdmin, getAdminCountryIds } from "@/lib/auth";
 
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
@@ -29,7 +30,7 @@ export default async function AdminProductsPage({
     ...(origin ? { origin } : {}),
     ...(status ? { status } : {}),
   };
-  const [products, productTotal, categories, countries, shops] = await Promise.all([
+  const [products, productTotal, categories, countries, shops, generics] = await Promise.all([
     db.product.findMany({
       where: productWhere,
       include: {
@@ -55,6 +56,7 @@ export default async function AdminProductsPage({
     }),
     db.country.findMany({ where: countryIds ? { id: { in: countryIds } } : {}, select: { id: true, name: true, flag: true }, orderBy: { name: "asc" } }),
     db.shop.findMany({ where: countryIds ? { countryId: { in: countryIds } } : {}, select: { id: true, countryId: true, name: true, color: true }, orderBy: { name: "asc" } }),
+    db.genericProduct.findMany({ where: { categoryIdentity: countryIds ? { categories: { some: { countryId: { in: countryIds } } } } : undefined }, include: { categoryIdentity: { select: { name: true } }, _count: { select: { products: true } } }, orderBy: [{ active: "desc" }, { name: "asc" }] }),
   ]);
 
   const pendingCats = categories.filter((c) => c.status === "PENDING").length;
@@ -68,7 +70,7 @@ export default async function AdminProductsPage({
         </p>
       </div>
 
-      <UrlTabs defaultValue="products" values={["products", "categories"]} param="view" className="space-y-4">
+      <UrlTabs defaultValue="products" values={["products", "categories", "generics"]} param="view" className="space-y-4">
         <TabsList className="h-10 rounded-full p-1">
           <TabsTrigger value="products" className="rounded-full px-4 text-[13px] font-medium">
             <Package className="mr-1.5 size-3.5" /> Products
@@ -79,6 +81,7 @@ export default async function AdminProductsPage({
               <span className="ml-1.5 rounded-full bg-primary px-1.5 py-0.5 text-[10px] font-bold text-primary-foreground">{pendingCats}</span>
             ) : null}
           </TabsTrigger>
+          <TabsTrigger value="generics" className="rounded-full px-4 text-[13px] font-medium"><Tags className="mr-1.5 size-3.5" /> Generic products</TabsTrigger>
         </TabsList>
 
         <TabsContent value="products" className="space-y-0">
@@ -109,6 +112,11 @@ export default async function AdminProductsPage({
               categories={categories.map((category) => ({ id: category.id, countryId: category.countryId, name: category.name }))}
             />
           </Suspense>
+        </TabsContent>
+
+        <TabsContent value="generics" className="space-y-3">
+          <p className="text-xs text-muted-foreground">Edit the product-level generic label, keywords and public visibility. Exact shop products remain separate.</p>
+          <GenericProductsTable generics={generics.map((generic) => ({ id: generic.id, slug: generic.slug, name: generic.name, keywords: generic.keywords, active: generic.active, categoryName: generic.categoryIdentity.name, products: generic._count.products }))} />
         </TabsContent>
 
         <TabsContent value="categories" className="space-y-0">

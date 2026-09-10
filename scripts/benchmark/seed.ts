@@ -118,11 +118,14 @@ async function main() {
     const multiplier = [100, 2.1, 5.7, 6.4, 2.7][countryIndex];
     for (let shopOffset = 0; shopOffset < 3; shopOffset++) for (let day = 44; day >= 0; day--) {
       const basePrice = 12 + (localIndex % 180) * 0.7 + shopOffset * 1.25;
+      // PriceRecord stores sellable prices only. Out-of-stock state remains
+      // on the listing/observation and must not create a placeholder amount.
+      if ((localIndex + day + shopOffset) % 31 === 0) continue;
       priceBatch.push({
         id: `bench-price-${countries[countryIndex].slug}-${pad(localIndex)}-${shopOffset}-${pad(day, 2)}`,
         listingId: `bench-listing-${countries[countryIndex].slug}-${pad(localIndex)}-${shopOffset}`,
         price: Number((basePrice * multiplier * (1 + ((localIndex + day + shopOffset) % 9 - 4) / 100)).toFixed(2)),
-        inStock: (localIndex + day + shopOffset) % 31 !== 0, recordedAt: at(base, day), source: "SYNC", createdAt: at(base, day),
+        inStock: true, recordedAt: at(base, day), source: "SYNC", createdAt: at(base, day),
       });
       if (priceBatch.length >= PRICE_BATCH) { await db.priceRecord.createMany({ data: priceBatch }); priceBatch = []; }
     }

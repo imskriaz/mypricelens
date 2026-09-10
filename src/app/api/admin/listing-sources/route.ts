@@ -20,14 +20,34 @@ export async function GET(req: NextRequest) {
     ...(query ? { OR: [{ candidateName: { contains: query, mode: "insensitive" as const } }, { canonicalUrl: { contains: query, mode: "insensitive" as const } }] } : {}),
   };
   const [rows, total] = await Promise.all([
-    db.listingSource.findMany({ where, include: { shop: { select: { name: true, countryId: true, country: { select: { flag: true } } } }, product: { select: { name: true } } }, orderBy: [{ status: "desc" }, { lastSeenAt: "desc" }, { id: "desc" }], skip: (page - 1) * 100, take: 100 }),
+    db.listingSource.findMany({
+      where,
+      include: {
+        shop: { select: { name: true, countryId: true, country: { select: { flag: true } } } },
+        product: {
+          select: {
+            name: true,
+            categoryId: true,
+            canonicalProduct: {
+              select: {
+                genericProductId: true,
+                features: { where: { source: "ADMIN" }, select: { key: true, value: true } },
+              },
+            },
+          },
+        },
+      },
+      orderBy: [{ status: "desc" }, { lastSeenAt: "desc" }, { id: "desc" }],
+      skip: (page - 1) * 100,
+      take: 100,
+    }),
     db.listingSource.count({ where }),
   ]);
   return NextResponse.json({
     page,
     total,
     hasMore: page * 100 < total,
-    sources: rows.map((source) => ({ id: source.id, shopId: source.shopId, shopName: source.shop.name, shopFlag: source.shop.country.flag, countryId: source.shop.countryId, listingId: source.listingId, productId: source.productId, productName: source.product?.name ?? null, url: source.url, kind: source.kind, itemLocator: source.itemLocator, status: source.status, origin: source.origin, decision: source.decision, candidateName: source.candidateName, candidateUnit: source.candidateUnit, candidateBrand: source.candidateBrand, candidateImageUrl: source.candidateImageUrl, candidatePrice: source.candidatePrice, candidateInStock: source.candidateInStock, candidateMeta: source.candidateMeta, candidateCategoryId: source.candidateCategoryId, classificationScore: source.classificationScore, classificationMethod: source.classificationMethod, llmSuggestion: source.llmSuggestion, isPrimary: source.isPrimary, lastSeenAt: source.lastSeenAt.toISOString() })),
+    sources: rows.map((source) => ({ id: source.id, shopId: source.shopId, shopName: source.shop.name, shopFlag: source.shop.country.flag, countryId: source.shop.countryId, listingId: source.listingId, productId: source.productId, productName: source.product?.name ?? null, productCategoryId: source.product?.categoryId ?? null, url: source.url, kind: source.kind, itemLocator: source.itemLocator, status: source.status, origin: source.origin, decision: source.decision, candidateName: source.candidateName, candidateUnit: source.candidateUnit, candidateBrand: source.candidateBrand, candidateImageUrl: source.candidateImageUrl, candidatePrice: source.candidatePrice, candidateInStock: source.candidateInStock, candidateMeta: source.candidateMeta, candidateCategoryId: source.candidateCategoryId, classificationScore: source.classificationScore, classificationMethod: source.classificationMethod, llmSuggestion: source.llmSuggestion, genericProductId: source.product?.canonicalProduct?.genericProductId ?? null, features: Object.fromEntries(source.product?.canonicalProduct?.features.map((feature) => [feature.key, feature.value]) ?? []), isPrimary: source.isPrimary, lastSeenAt: source.lastSeenAt.toISOString() })),
   });
 }
 

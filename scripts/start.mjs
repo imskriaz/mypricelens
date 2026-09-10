@@ -5,6 +5,7 @@ import { resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { config } from "dotenv";
 import { requireLocalPostgresUrl } from "../src/lib/database-url.mjs";
+import { markReleaseFailed, selectRelease } from "./release-selection.mjs";
 
 const workspace = process.cwd();
 // Deployment-provided values take precedence; .env.local supplies only values
@@ -19,16 +20,9 @@ const releaseRoot = resolve(workspace, ".next-releases");
 const activeReleaseAtBoot = existsSync(resolve(releaseRoot, ".active-release"))
   ? readFileSync(resolve(releaseRoot, ".active-release"), "utf8").trim()
   : "";
-const releases = existsSync(releaseRoot)
-  ? readdirSync(releaseRoot, { withFileTypes: true })
-      .filter((entry) => entry.isDirectory() && /^release-/.test(entry.name))
-      .map((entry) => entry.name)
-      // The active marker predates completion markers and is already a record
-      // of a successfully selected release. New candidates require the marker.
-      .filter((name) => name === activeReleaseAtBoot || existsSync(resolve(releaseRoot, name, ".release-complete")))
-      .sort().reverse()
-  : [];
-const release = releases.find((name) => existsSync(resolve(releaseRoot, name, "standalone", "server.js")));
+// New candidates must be complete and not quarantined. The active marker is a
+// record of a previously healthy release, so it remains the rollback fallback.
+const release = selectRelease(releaseRoot, activeReleaseAtBoot);
 const distDir = release ? `.next-releases/${release}` : ".next";
 process.env.PRICELENS_RELEASE_ID = release ?? "development";
 const server = resolve(workspace, distDir, "standalone", "server.js");
@@ -75,7 +69,10 @@ if (release) {
     } catch { /* server may still be binding the port */ }
     await new Promise((resolveWait) => setTimeout(resolveWait, 200));
   }
-  if (!healthy) throw new Error(`Release ${release} did not pass its HTTP health check; it was not promoted.`);
+  if (!healthy) {
+    if (release !== activeReleaseAtBoot) markReleaseFailed(releaseRoot, release);
+    throw new Error(`Release ${release} did not pass its HTTP health check; it was not promoted.`);
+  }
   const previousRelease = activeReleaseAtBoot;
   writeFileSync(resolve(releaseRoot, ".active-release"), `${release}\n`);
   for (const entry of readdirSync(releaseRoot, { withFileTypes: true })) {

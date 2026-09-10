@@ -98,7 +98,7 @@ export async function maintainImportQueue(): Promise<void> {
       WHERE "status" IN ('ONLINE','DRAINING')
         AND "lastHeartbeatAt" < (CURRENT_TIMESTAMP AT TIME ZONE 'UTC') - INTERVAL '90 seconds'
     `);
-  });
+  }, { maxWait: 10_000, timeout: 20_000 });
   await recoverPendingPriceProofJobs();
 }
 
@@ -108,6 +108,7 @@ export async function claimImportJob(workerId: string, capabilities: string[] = 
     const rows = await tx.$queryRaw<ClaimedImportJob[]>(Prisma.sql`
     WITH candidate AS (
       SELECT j."id" FROM "ImportJob" j
+      JOIN "Shop" shop_lock ON shop_lock."id"=j."shopId"
       WHERE ((j."status"='QUEUED' AND j."scheduledFor" <= (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')) OR (j."status"='RUNNING' AND j."heartbeatAt" < (CURRENT_TIMESTAMP AT TIME ZONE 'UTC') - INTERVAL '5 minutes'))
         AND j."attempts" < j."maxAttempts" AND j."operation" = ANY(${capabilities}::text[])
         -- A shop may be pinned to a worker for locality, but a dead/stale
@@ -124,12 +125,13 @@ export async function claimImportJob(workerId: string, capabilities: string[] = 
           )
         )
         AND NOT EXISTS (SELECT 1 FROM "ImportJob" a WHERE a."shopId"=j."shopId" AND a."id"<>j."id" AND a."status"='RUNNING' AND a."heartbeatAt" >= (CURRENT_TIMESTAMP AT TIME ZONE 'UTC') - INTERVAL '5 minutes')
-      ORDER BY j."priority" DESC, j."scheduledFor" ASC, j."createdAt" ASC FOR UPDATE SKIP LOCKED LIMIT 1
+      ORDER BY j."priority" DESC, j."scheduledFor" ASC, j."createdAt" ASC
+      FOR UPDATE OF j, shop_lock SKIP LOCKED LIMIT 1
     )
     UPDATE "ImportJob" j SET "status"='RUNNING', "lockedBy"=${workerId}, "lockedAt"=(CURRENT_TIMESTAMP AT TIME ZONE 'UTC'), "heartbeatAt"=(CURRENT_TIMESTAMP AT TIME ZONE 'UTC'), "leaseToken"=${token}, "startedAt"=COALESCE(j."startedAt", (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')), "attempts"=j."attempts"+1, "updatedAt"=(CURRENT_TIMESTAMP AT TIME ZONE 'UTC') FROM candidate WHERE j."id"=candidate."id" RETURNING j."id",j."shopId",j."trigger",j."operation",j."payload",j."attempts",j."maxAttempts",j."assignedWorkerId",j."priceChangeLogId",j."leaseToken"`);
     if (rows[0]) await tx.importWorker.update({ where: { id: workerId }, data: { lastJobAt: new Date(), status: "ONLINE", lastHeartbeatAt: new Date() } });
     return rows[0] ?? null;
-  });
+  }, { maxWait: 10_000, timeout: 20_000 });
 }
 
 export async function rescheduleImportJob(job: ClaimedImportJob, workerId: string, scheduledFor: Date, output?: unknown): Promise<void> {
@@ -169,7 +171,7 @@ export async function completeImportJob(job: ClaimedImportJob, workerId: string,
     }
     if (!continuation) return null;
     return tx.importJob.create({ data: { shopId: job.shopId, trigger: job.trigger, operation: job.operation, priority: 50, maxAttempts: job.maxAttempts, assignedWorkerId: job.assignedWorkerId ?? null, payload: job.payload, scheduledFor: new Date() } });
-  });
+  }, { maxWait: 10_000, timeout: 20_000 });
 }
 
 export async function failImportJob(job: ClaimedImportJob, workerId: string, error: unknown) {
@@ -185,5 +187,5 @@ export async function failImportJob(job: ClaimedImportJob, workerId: string, err
     }
     const updated = await tx.importJob.updateMany({ where: { id: job.id, status: "RUNNING", lockedBy: workerId, leaseToken: job.leaseToken }, data: retry ? { status: "QUEUED", scheduledFor: new Date(Date.now() + delay * 60_000), lockedBy: null, leaseToken: null, lockedAt: null, heartbeatAt: null, syncRunId: null, error: message } : { status: "FAILED", finishedAt: new Date(), heartbeatAt: new Date(), lockedBy: null, leaseToken: null, error: message } });
     if (updated.count !== 1) throw new Error("Import job lease was lost before failure handling");
-  });
+  }, { maxWait: 10_000, timeout: 20_000 });
 }

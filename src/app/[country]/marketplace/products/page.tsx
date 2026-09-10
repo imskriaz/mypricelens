@@ -1,18 +1,19 @@
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
-import { ChevronLeft, ChevronRight, PackageX } from "lucide-react";
-import { getCountry, getProductCards, getCategoryTree, getProductsFacets } from "@/lib/market";
+import { PackageX } from "lucide-react";
+import { getCountry, getCategoryTree, getProductsFacets } from "@/lib/market";
+import { getGenericProductCards } from "@/lib/generic-product";
 import { getSiteConfig } from "@/lib/config";
 import { getCurrentUser } from "@/lib/auth";
 import { makeT } from "@/lib/i18n";
 import { getLang } from "@/lib/i18n-server";
-import { ProductRow } from "@/components/site/product-row";
+import { GenericProductRow } from "@/components/site/generic-product-row";
 import { ProductsFilters } from "@/components/site/filters";
 import { SubmitProductButton } from "@/components/site/submit-product";
 import { AdSlot } from "@/components/site/ad-slot";
 import { MarketplaceTabs } from "@/components/site/section-nav";
 import { CountryFlag } from "@/components/site/country-flag";
+import { InfiniteGenericProductList } from "@/components/site/infinite-generic-product-list";
 import { db } from "@/lib/db";
 
 type Params = {
@@ -50,23 +51,19 @@ export default async function ProductsPage({ params, searchParams }: Params) {
   const sort = one(sp.sort) ?? "trending";
   const inStock = one(sp.stock) === "1";
   const hasCommunity = one(sp.community) === "1";
-  const page = Math.max(1, Number(one(sp.page) ?? "1") || 1);
-  const perPage = Number(config["display.rowsPerPage"] ?? 24);
-  const consensusWindow = Number(config["community.consensusWindowDays"] ?? 30);
+  const page = Math.min(10_000, Math.max(1, Number(one(sp.page) ?? "1") || 1));
+  const configuredPerPage = Number(config["display.rowsPerPage"] ?? 24);
+  const perPage = Math.min(60, Math.max(1, Number.isFinite(configuredPerPage) ? configuredPerPage : 24));
 
   const [list, user, tree, facets, shops] = await Promise.all([
-    getProductCards(
-      country,
-      {
+    getGenericProductCards(country.id, {
         q, category, sub, sort, inStock, hasCommunity, page, perPage,
         shop: shop || undefined,
         brand: brand || undefined,
         unit: unit || undefined,
         minPrice: minPrice ? Number(minPrice) : undefined,
         maxPrice: maxPrice ? Number(maxPrice) : undefined,
-      },
-      consensusWindow
-    ),
+      }),
     getCurrentUser(),
     getCategoryTree(country),
     // facets re-derive with the active category/sub so modal options update together
@@ -82,7 +79,7 @@ export default async function ProductsPage({ params, searchParams }: Params) {
   const activeSub = activeCat?.subs.find((s) => s.slug === sub) ?? null;
 
   const totalPages = Math.max(1, Math.ceil(list.total / list.perPage));
-  const mkPageUrl = (p: number) => {
+  const productQuery = () => {
     const next = new URLSearchParams();
     if (q) next.set("q", q);
     if (category) next.set("category", category);
@@ -95,6 +92,10 @@ export default async function ProductsPage({ params, searchParams }: Params) {
     if (sort !== "trending") next.set("sort", sort);
     if (inStock) next.set("stock", "1");
     if (hasCommunity) next.set("community", "1");
+    return next;
+  };
+  const mkPageUrl = (p: number) => {
+    const next = productQuery();
     if (p > 1) next.set("page", String(p));
     return `/${country.slug}/marketplace/products${next.toString() ? "?" + next.toString() : ""}`;
   };
@@ -167,10 +168,20 @@ export default async function ProductsPage({ params, searchParams }: Params) {
         <div className="space-y-1.5">
           {list.items.map((p, i) => (
             <div key={p.id} className="space-y-1.5">
-              <ProductRow product={p} country={c} />
+              <GenericProductRow item={p} country={c} />
               {i === 11 ? <AdSlot placement="products-mid" variant="card" /> : null}
             </div>
           ))}
+          <InfiniteGenericProductList
+            key={`${page}:${productQuery().toString()}`}
+            country={c}
+            initialIds={list.items.map((item) => item.id)}
+            initialPage={page}
+            totalPages={totalPages}
+            queryString={productQuery().toString()}
+            previousPageUrl={page > 1 ? mkPageUrl(page - 1) : null}
+            nextPageUrl={page < totalPages ? mkPageUrl(page + 1) : null}
+          />
         </div>
       ) : (
         <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed py-12 text-center">
@@ -192,25 +203,6 @@ export default async function ProductsPage({ params, searchParams }: Params) {
         </div>
       )}
 
-      {totalPages > 1 ? (
-        <nav className="flex items-center justify-center gap-1.5 pt-2" aria-label="Pagination">
-          <Link
-            href={mkPageUrl(Math.max(1, page - 1))}
-            aria-disabled={page <= 1}
-            className={`flex size-9 items-center justify-center rounded-full border bg-card ${page <= 1 ? "pointer-events-none opacity-40" : "hover:bg-accent"}`}
-          >
-            <ChevronLeft className="size-4" />
-          </Link>
-          <span className="px-2 text-sm tabular-nums text-muted-foreground">Page {page} / {totalPages}</span>
-          <Link
-            href={mkPageUrl(Math.min(totalPages, page + 1))}
-            aria-disabled={page >= totalPages}
-            className={`flex size-9 items-center justify-center rounded-full border bg-card ${page >= totalPages ? "pointer-events-none opacity-40" : "hover:bg-accent"}`}
-          >
-            <ChevronRight className="size-4" />
-          </Link>
-        </nav>
-      ) : null}
     </div>
   );
 }

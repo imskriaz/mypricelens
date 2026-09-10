@@ -291,13 +291,19 @@ export async function harvestConfiguredApi(api: JsonApiConfig, input: ShopAdapte
   if (api.nextCursorPath && input.cursor != null && nextValue != null && String(nextValue) === String(input.cursor)) {
     throw new Error("CATALOG_CURSOR: provider returned the same continuation cursor; stopping to prevent an infinite crawl");
   }
+  const current = cursorNumber(input, api);
+  if (api.pagination?.type === "page" && nextValue != null && String(nextValue) !== "") {
+    const numericNext = Number(nextValue);
+    if (Number.isFinite(numericNext) && numericNext <= current) {
+      throw new Error(`CATALOG_CURSOR: provider returned non-forward page cursor ${numericNext} after ${current}`);
+    }
+  }
   const completeValue = api.completePath ? bool(first(payload, api.completePath)) : null;
   const complete = seedIndex != null
     ? seedIndex + 1 >= seedCount
     : api.singlePage
       ? true
       : completeValue ?? (api.nextCursorPath ? nextValue == null || String(nextValue) === "" : baseRows.length < input.maxItems);
-  const current = cursorNumber(input, api);
   const fallbackNext = api.pagination?.type === "page" ? current + (api.pagination.step ?? 1) : current + rows.length;
   const nextCursor = complete ? null : seedIndex != null ? String(seedIndex + 1) : nextValue != null ? String(nextValue) : String(fallbackNext);
   return {
@@ -309,6 +315,11 @@ export async function harvestConfiguredApi(api: JsonApiConfig, input: ShopAdapte
     nextCursor,
     catalogComplete: complete,
     failures: [] as string[],
-    metadata: { transport: "configured-api", method, session: api.session === true, rows: rows.length, harvested: items.length, itemsPath: api.itemsPath, ...(seedIndex == null ? {} : { partition: seedIndex + 1, partitions: seedCount }) },
+    metadata: {
+      transport: "configured-api", method, session: api.session === true,
+      rows: rows.length, harvested: items.length, itemsPath: api.itemsPath,
+      cursor: input.cursor ?? null, nextCursor,
+      ...(seedIndex == null ? {} : { partition: seedIndex + 1, partitions: seedCount }),
+    },
   };
 }

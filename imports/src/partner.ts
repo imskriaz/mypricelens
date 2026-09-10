@@ -19,26 +19,34 @@ export async function applyQueuedShopPrices(userId: string, shopKey: string, ite
     const listing = await db.listing.findUnique({ where: { shopId_matchKey: { shopId: shop.id, matchKey: key } } });
     if (listing) {
       await withImportLease(lease, async (tx) => {
-        await tx.priceRecord.upsert({ where: { listingId_recordedAt: { listingId: listing.id, recordedAt: today } }, create: { listingId: listing.id, price, inStock: item.inStock ?? true, recordedAt: today, source: "API" }, update: { price, inStock: item.inStock ?? true, source: "API" } });
-        await tx.listing.update({ where: { id: listing.id }, data: { lastSeenAt: new Date(), inStock: item.inStock ?? true, imageUrl: item.imageUrl && /^https?:\/\//.test(item.imageUrl) ? item.imageUrl : undefined } });
+        const inStock = item.inStock ?? true;
+        if (inStock) {
+          await tx.priceRecord.upsert({ where: { listingId_recordedAt: { listingId: listing.id, recordedAt: today } }, create: { listingId: listing.id, price, inStock: true, recordedAt: today, source: "API" }, update: { price, inStock: true, source: "API" } });
+        } else {
+          await tx.priceRecord.deleteMany({ where: { listingId: listing.id, recordedAt: today, source: "API" } });
+        }
+        await tx.listing.update({ where: { id: listing.id }, data: { lastSeenAt: new Date(), inStock, imageUrl: item.imageUrl && /^https?:\/\//.test(item.imageUrl) ? item.imageUrl : undefined } });
       });
       updated++;
     } else {
       const product = await db.product.findFirst({ where: { countryId: shop.countryId, matchKey: key, status: "ACTIVE" } });
       if (!product) { errors.push(`no product matches "${key}"`); continue; }
       await withImportLease(lease, async (tx) => {
+        const inStock = item.inStock ?? true;
         // Upsert the listing so two distinct partner payloads arriving at the
         // same time cannot race on the shop/matchKey unique constraint.
         const newListing = await tx.listing.upsert({
           where: { shopId_matchKey: { shopId: shop.id, matchKey: key } },
-          create: { productId: product.id, shopId: shop.id, matchKey: key, shopProductName: product.name, url: shop.website, imageUrl: item.imageUrl && /^https?:\/\//.test(item.imageUrl) ? item.imageUrl : null, inStock: item.inStock ?? true, status: "ACTIVE" },
-          update: { productId: product.id, inStock: item.inStock ?? true, status: "ACTIVE", ...(item.imageUrl && /^https?:\/\//.test(item.imageUrl) ? { imageUrl: item.imageUrl } : {}) },
+          create: { productId: product.id, shopId: shop.id, matchKey: key, shopProductName: product.name, url: shop.website, imageUrl: item.imageUrl && /^https?:\/\//.test(item.imageUrl) ? item.imageUrl : null, inStock, status: "ACTIVE" },
+          update: { productId: product.id, inStock, status: "ACTIVE", ...(item.imageUrl && /^https?:\/\//.test(item.imageUrl) ? { imageUrl: item.imageUrl } : {}) },
         });
-        await tx.priceRecord.upsert({
-          where: { listingId_recordedAt: { listingId: newListing.id, recordedAt: today } },
-          create: { listingId: newListing.id, price, inStock: item.inStock ?? true, recordedAt: today, source: "API" },
-          update: { price, inStock: item.inStock ?? true, source: "API" },
-        });
+        if (inStock) {
+          await tx.priceRecord.upsert({
+            where: { listingId_recordedAt: { listingId: newListing.id, recordedAt: today } },
+            create: { listingId: newListing.id, price, inStock: true, recordedAt: today, source: "API" },
+            update: { price, inStock: true, source: "API" },
+          });
+        }
       });
       created++;
     }

@@ -71,12 +71,16 @@ model ProductIdentity {
   reviewedAt     DateTime?
   countryId      String?
   country        Country?  @relation(fields: [countryId], references: [id], onDelete: SetNull)
+  genericProductId String
+  genericProduct   GenericProduct     @relation(fields: [genericProductId], references: [id], onDelete: Restrict)
   products       Product[]
+  features       ProductFeature[]
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @default(now()) @updatedAt
 
   @@index([canonicalName, canonicalBrand, canonicalUnit])
   @@index([mergeStatus, confidence])
+  @@index([genericProductId, mergeStatus])
 }
 
 // External article feeds are kept separate from user-authored CommunityPost
@@ -685,8 +689,53 @@ model CategoryIdentity {
   emoji      String     @default("📦")
   sortOrder  Int        @default(0)
   categories Category[]
+  genericProducts GenericProduct[]
   createdAt  DateTime   @default(now())
   updatedAt  DateTime   @updatedAt
+}
+
+// Country-neutral grouping above exact ProductIdentity records. A scraped
+// shop item remains auditable through ListingSource, exact variants remain
+// distinct ProductIdentity rows, and broad comparison/navigation happens at
+// this explicitly separate hierarchy (for example Rice > Basmati Rice).
+model GenericProduct {
+  id                 String           @id @default(cuid())
+  categoryIdentityId String
+  categoryIdentity   CategoryIdentity @relation(fields: [categoryIdentityId], references: [id], onDelete: Restrict)
+  parentId           String?
+  parent             GenericProduct?  @relation("GenericProductTree", fields: [parentId], references: [id], onDelete: SetNull)
+  children           GenericProduct[] @relation("GenericProductTree")
+  slug               String
+  name               String
+  keywords           String           @default("[]")
+  sortOrder          Int              @default(0)
+  active             Boolean          @default(true)
+  products           ProductIdentity[]
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+
+  @@unique([categoryIdentityId, slug])
+  @@index([categoryIdentityId, active, sortOrder])
+  @@index([parentId, active, sortOrder])
+}
+
+// Non-hierarchical characteristics belong on the exact product identity.
+// This permits brand, variety, pack size, origin, dietary claims, etc. without
+// forcing them into the generic-product tree.
+model ProductFeature {
+  id                String          @id @default(cuid())
+  productIdentityId String
+  productIdentity   ProductIdentity @relation(fields: [productIdentityId], references: [id], onDelete: Cascade)
+  key               String
+  value             String
+  normalizedValue   String
+  source            String          @default("PROVIDER") // PROVIDER | ADMIN | COMMUNITY
+  confidence        Float?
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+
+  @@unique([productIdentityId, key, normalizedValue])
+  @@index([key, normalizedValue])
 }
 
 model CategoryMeta {
@@ -741,6 +790,10 @@ model Product {
 
   @@unique([countryId, slug])
   @@unique([countryId, matchKey])
+  // A real-world product has one local catalog row per country. Different
+  // shops may use different names/match keys, but they must converge on the
+  // same country row through the global ProductIdentity.
+  @@unique([countryId, canonicalProductId])
   @@index([countryId, status, categoryId])
   @@index([categoryId])
   @@index([submittedById, createdAt])
@@ -792,10 +845,11 @@ model Listing {
   @@index([shopId, status])
 }
 
-// Fetchable provider inventory. A canonical shop listing may have several
-// source pages. LIST_PAGE sources retain an item locator for shops that do not
-// expose detail pages. Unassigned discoveries stay PENDING until an admin
-// merges them into an existing product or approves a new canonical product.
+// Stable source pointer and current projection for fetchable provider
+// inventory. LIST_PAGE sources retain an item locator for shops that do not
+// expose detail pages. Each fetch is preserved separately in
+// ListingSourceObservation; classification links this source to its exact item
+// identity without merging the provider's raw observations.
 model ListingSource {
   id                   String          @id @default(cuid())
   shopId               String
@@ -815,7 +869,7 @@ model ListingSource {
   isPrimary            Boolean         @default(false)
   status               String          @default("PENDING") // PENDING | ACTIVE | REJECTED | DEAD
   origin               String          @default("DISCOVERED") // DISCOVERED | USER | ADMIN | SEED
-  decision             String? // MERGE_LISTING | CREATE_LISTING | CREATE_PRODUCT | REJECT | DUPLICATE
+  decision             String? // Free-form workflow result; legacy merge/create values remain readable
   candidateName        String?
   candidateUnit        String?
   candidateBrand       String?
@@ -842,6 +896,7 @@ model ListingSource {
   lastError            String?
   createdAt            DateTime        @default(now())
   updatedAt            DateTime        @updatedAt
+  observations         ListingSourceObservation[]
 
   @@unique([shopId, url, locatorHash])
   @@index([shopId, status, kind])
@@ -851,6 +906,42 @@ model ListingSource {
   @@index([submittedById, createdAt])
   @@index([harvestAttemptId])
   @@index([candidateCategoryId])
+}
+
+// Immutable evidence captured every time an importer observes a shop item.
+// ListingSource is the mutable current view used by the catalog workflow;
+// these rows preserve the provider's individual observations without merging
+// them with canonical products or community reports.
+model ListingSourceObservation {
+  id                   String          @id @default(cuid())
+  sourceId             String
+  source               ListingSource   @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  harvestAttemptId     String?
+  harvestAttempt       HarvestAttempt? @relation(fields: [harvestAttemptId], references: [id], onDelete: SetNull)
+  observedAt           DateTime        @default(now())
+  matchKey             String
+  shopProductName      String
+  url                  String
+  canonicalUrl         String
+  price                Float
+  inStock              Boolean
+  imageUrl             String?
+  unit                 String?
+  brand                String?
+  category             String?
+  description          String?
+  sku                  String?
+  barcode              String?
+  availabilityEvidence String?
+  rawMeta              Json?
+  sourceKind           String?
+  locatorType          String?
+  itemLocator          String?
+  createdAt            DateTime        @default(now())
+
+  @@index([sourceId, observedAt])
+  @@index([harvestAttemptId])
+  @@index([observedAt])
 }
 
 // ---------------------------------------------------------------------------
@@ -1233,6 +1324,8 @@ model ImportJob {
   result       String?
   syncRunId    String?   @unique
   syncRun      SyncRun?  @relation(fields: [syncRunId], references: [id], onDelete: SetNull)
+  priceChangeLogId String? @unique
+  priceChangeLog   PriceChangeLog? @relation(fields: [priceChangeLogId], references: [id], onDelete: Cascade)
   error        String?
   createdAt    DateTime  @default(now())
   startedAt    DateTime?
@@ -1240,6 +1333,7 @@ model ImportJob {
   updatedAt    DateTime  @updatedAt
 
   @@index([status, scheduledFor, priority])
+  @@index([operation, status, scheduledFor, priority])
   @@index([shopId, operation, status, createdAt])
   @@index([shopId, status, heartbeatAt])
   @@index([lockedBy, heartbeatAt])
@@ -1283,6 +1377,7 @@ model HarvestAttempt {
   priceRecords   PriceRecord[]
   priceChanges   PriceChangeLog[]
   listingSources ListingSource[]
+  sourceObservations ListingSourceObservation[]
 
   @@index([shopId, startedAt])
   @@index([syncRunId])
@@ -1319,6 +1414,7 @@ model PriceChangeLog {
   screenshotPath        String?
   screenshotWorkerId    String?
   screenshotWorker      ImportWorker?    @relation(fields: [screenshotWorkerId], references: [id], onDelete: SetNull)
+  proofJob               ImportJob?
   driveFileId           String?
   driveWebViewLink      String?
   driveUploadedAt       DateTime?
